@@ -395,7 +395,21 @@ public final class ReportColumnLayout {
         // with controlled scale-font, never a silent tail cut.
         // Total is then solved inside the usable width by shrink
         // priority.
-        boolean contentAware = visible.stream()
+        // RETEST2-F mirror of the FE solver: authored widths that
+        // fit the usable width with every column at/above its
+        // content floor stand exactly; redistribution only funds
+        // a below-floor column or a total past usable, and then
+        // reports WIDTH_REDISTRIBUTED instead of moving silently.
+        boolean keepAuthored = sum(authored) <= usableMm + EPS
+                && visible.stream().allMatch(c ->
+                        c.preferredMm() >= c.minMm() - 0.05
+                        && c.preferredMm() >= (c.shrinkPriority() == 0
+                                ? c.contentMm()
+                                : c.contentFloorMm()) - 0.05);
+        if (keepAuthored) {
+            base = authored.clone();
+        }
+        boolean contentAware = !keepAuthored && visible.stream()
                 .anyMatch(c -> c.contentMm() > 0);
         if (contentAware) {
             double[] target = base.clone();
@@ -494,6 +508,16 @@ public final class ReportColumnLayout {
             // width. Reclaim from text instead.
             reclaimForNumeric(visible, base, target, min, authored,
                     usableMm);
+            for (int i = 0; i < n; i++) {
+                if (Math.abs(base[i] - authored[i]) > 0.05) {
+                    diagnostics.add(new Diagnostic(
+                            "WIDTH_REDISTRIBUTED", -1, false,
+                            "Rộng cột đã tự điều chỉnh theo nội dung"
+                                    + " vì có cột chưa đủ rộng hoặc"
+                                    + " tổng vượt vùng in"));
+                    break;
+                }
+            }
         }
         double baseTotal = sum(base);
         double minTotal = sum(min);

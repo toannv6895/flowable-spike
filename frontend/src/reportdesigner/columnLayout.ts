@@ -861,8 +861,38 @@ export function solveTableLayout(
   // Content-aware redistribution, mirror of the server solver:
   // low-content columns release surplus, money/text expand toward
   // measured content capped relative to authored width.
+  // RETEST2-F: authored widths that already fit the usable
+  // width with every column at/above its content floor are the
+  // author's geometry — keep them exactly (45/75/60 must not
+  // drift to 45/44.1/90.9). Redistribution only funds a column
+  // below its floor or solves a total past usable, and then it
+  // reports WIDTH_REDISTRIBUTED instead of moving silently.
+  const authoredWidths = specs.map((s) =>
+    s.column.preferredWidth?.value ?? s.column.width.value);
+  const usableLeaves0 = Math.max(0, usable0 - rowNumberMm);
+  const keepAuthored = contentProfile !== undefined
+    && contentProfile.size > 0 && table?.widthMode !== "AUTHORED"
+    && authoredWidths.reduce((a, b) => a + b, 0)
+      <= usableLeaves0 + EPS
+    && specs.every((spec, i) => {
+      const content = contentProfile.get(spec.column.key);
+      if ((spec.column.minWidth?.value ?? 0)
+          > authoredWidths[i] + 0.05) return false;
+      if (!content) return true;
+      // Numeric columns must fit their measured maximum, not
+      // just the scale-font floor; wrapping text only its floor.
+      return authoredWidths[i] >= (content.numeric
+        ? content.desiredMm : content.floorMm) - 0.05;
+    });
+  if (keepAuthored) {
+    specs.forEach((spec, i) => {
+      spec.base = authoredWidths[i];
+      width[i] = authoredWidths[i];
+    });
+  }
   const contentAware = contentProfile !== undefined
-    && contentProfile.size > 0 && table?.widthMode !== "AUTHORED";
+    && contentProfile.size > 0 && table?.widthMode !== "AUTHORED"
+    && !keepAuthored;
   if (contentAware) {
     const usableLeaves = Math.max(0, usable0 - rowNumberMm);
     const target = [...width];
@@ -976,6 +1006,11 @@ export function solveTableLayout(
       });
       pool -= grant;
     }
+  }
+  if (contentAware && width.some((w, i) =>
+      Math.abs(w - authoredWidths[i]) > 0.05)) {
+    diagnostics.push({ code: "WIDTH_REDISTRIBUTED", error: false,
+      message: modelT("reportDesigner.columnWidthRedistributed") });
   }
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
   const shrinkable = (i: number) =>

@@ -212,6 +212,9 @@ class ReportContentWidthSolverTest {
         Map<String, Double> widths = solvedWidths(def, rows);
         long ms = (System.nanoTime() - t0) / 1_000_000;
         assertTrue(ms < 5000, "profile ms " + ms);
-        assertTrue(widths.get("qty") < 22, widths.toString());
+        // RETEST2-F: tiny content fits authored widths, so
+        // authored geometry stands instead of silent
+        // redistribution (qty stays 22).
+        assertEquals(22, widths.get("qty"), 0.05);
     }
 }

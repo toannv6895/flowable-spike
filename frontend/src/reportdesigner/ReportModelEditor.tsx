@@ -333,6 +333,11 @@ export function ReportModelEditor({ identity, model, saveTabId,
       setSavedJson(JSON.stringify(definition));
       if (!definition.dataset.sourceKey) {
         toastWarning(t('reportPanels.modelDraftNoSource'));
+      } else if (strict.length > 0) {
+        // Draft saved with layout issues: say so, never a plain
+        // success that hides the publish/export block.
+        toastWarning(t('reportPanels.modelSavedWithIssues',
+          [strict.length]));
       } else {
         toastSuccess(t('reportPanels.modelSaved'));
       }

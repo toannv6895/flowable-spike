@@ -297,7 +297,15 @@ public class ReportDefinitionService implements ReportDefinitionPort {
             "REPORT_DATASET_SOURCE_KEY",
             "REPORT_DATASET_FIELDS",
             "REPORT_TABLE_LAYOUT",
-            "REPORT_TABLE_SPLIT_UNSUPPORTED");
+            "REPORT_TABLE_SPLIT_UNSUPPORTED",
+            // RETEST2-F mirror of FE DRAFT_ONLY_ISSUE_CODES:
+            // overlap / past-printable geometry saves as draft,
+            // publish/render/export stay strict.
+            "REPORT_ELEMENT_OVERLAP",
+            "REPORT_ELEMENT_OVERFLOW",
+            "REPORT_ELEMENT_COLUMN_OVERFLOW",
+            "REPORT_ELEMENT_BAND_OVERFLOW",
+            "REPORT_ELEMENT_FONT_HEIGHT");
 
     private static void validateDraft(
             Map<String, Object> definition) {

@@ -396,6 +396,11 @@ export const DRAFT_ONLY_ISSUE_CODES = new Set([
   // Wide-table layout is work-in-progress: draft saves, publish
   // and export stay fail-closed with the named-column error.
   "TABLE_LAYOUT", "TABLE_SPLIT",
+  // RETEST2-F: overlap / past-printable geometry is also
+  // work-in-progress. Blocking the draft save lost the author's
+  // work on reload; the issue list still names each element,
+  // and publish/export/print stay fail-closed (strictIssues).
+  "ELEMENT_OVERLAP", "ELEMENT_OVERFLOW",
 ]);
 
 export function draftBlockingIssues(
@@ -4459,6 +4464,10 @@ export function validateLocal(
           } else if (diagnostic.code === "FLOOR_OVERFLOW") {
             issues.push({ code: "TABLE_FLOOR", severity: "warning",
               ...at, property: "table",
+              message: diagnostic.message });
+          } else if (diagnostic.code === "WIDTH_REDISTRIBUTED") {
+            issues.push({ code: "TABLE_WIDTH_REDISTRIBUTED",
+              severity: "warning", ...at, property: "table",
               message: diagnostic.message });
           } else if (diagnostic.code === "CONTENT_UNDERFUNDED") {
             // S16: was dropped silently; the message is already
