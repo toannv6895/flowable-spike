@@ -957,6 +957,76 @@ public class FormDefinitionValidator {
      * when present, progress takes an optional variable reference and/or a
      * static numeric {@code value} in 0-100 and is never required.
      */
+    /**
+     * Security checks for one component, shared with Page through
+     * FormValidationService (Robert 30/12/2026). Same private validators
+     * the form path runs for display components; column linkTemplate
+     * scheme is checked on any component carrying columns (datatable on
+     * Page included). Children are the caller's recursion, not done here.
+     */
+    public List<ValidationProblem> securityProblems(JsonNode component,
+                                                    String type) {
+        List<ValidationProblem> problems = new ArrayList<>();
+        if (component == null || type == null) {
+            return problems;
+        }
+        switch (type) {
+            case ComponentTypes.IMAGE -> {
+                if (isBlank(text(component, FormFields.SRC))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Image component requires a non-blank string src"));
+                } else if (!isSafeImageSrc(text(component, FormFields.SRC))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Image src must be an http/https URL, a relative "
+                                    + "path or a data:image URL"));
+                }
+            }
+            case ComponentTypes.ACTION_BUTTON -> validateAction(component, problems);
+            case ComponentTypes.BUTTON -> validateButton(component, problems);
+            case ComponentTypes.LINK -> validateLink(component, problems);
+            case ComponentTypes.EXPRESSION_BUTTON ->
+                    validateExpressionButton(component, problems);
+            case ComponentTypes.SERVICE_BUTTON ->
+                    validateServiceButton(component, problems);
+            case ComponentTypes.IFRAME -> {
+                if (!isSafeIframeSrc(text(component, FormFields.SRC), false)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
+                            "Iframe src is required and must be an https URL "
+                                    + "or a relative path"));
+                }
+            }
+            case ComponentTypes.PDF_VIEWER -> {
+                JsonNode src = component.get(FormFields.SRC);
+                if (src != null && !src.isNull()
+                        && !isSafeIframeSrc(text(component, FormFields.SRC), true)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
+                            "Pdf viewer src must be an http/https URL or a relative path"));
+                }
+            }
+            case ComponentTypes.IMAGE_GALLERY ->
+                    validateImageGallery(component, problems);
+            default -> {
+                // Other types: column linkTemplate check below still applies.
+            }
+        }
+        JsonNode columns = component.get(FormFields.COLUMNS);
+        if (columns != null && columns.isArray()) {
+            for (int i = 0; i < columns.size(); i++) {
+                JsonNode column = columns.get(i);
+                if (column == null || !column.isObject()) {
+                    continue;
+                }
+                String linkTemplate = text(column, FormFields.LINK_TEMPLATE);
+                if (!isBlank(linkTemplate) && !isSafeLinkTemplate(linkTemplate)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                            "columns[" + i + "] linkTemplate must be an "
+                                    + "http/https/mailto/tel URL or a relative path"));
+                }
+            }
+        }
+        return problems;
+    }
+
     private void validateDisplayComponent(JsonNode component, String type,
                                           List<ValidationProblem> problems,
                                           Set<String> componentIds, Set<String> variables,

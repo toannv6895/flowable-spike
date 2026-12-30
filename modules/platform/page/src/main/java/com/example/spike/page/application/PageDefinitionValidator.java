@@ -160,6 +160,12 @@ public class PageDefinitionValidator {
             formValidator.p0GridProblems(component, type)
                     .forEach(problem -> problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
+            // Security checks same as forms (URL scheme/script literal/
+            // linkTemplate): Page previously accepted javascript: hrefs
+            // and free-form scripts that Form rejects (Robert 30/12/2026).
+            formValidator.securityProblems(component, type)
+                    .forEach(problem -> problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
             validateBlockOptions(component, type, problems);
             validateBindings(component, problems);
             JsonNode datasource = component.get(PageFields.PAGE_DATASOURCE);

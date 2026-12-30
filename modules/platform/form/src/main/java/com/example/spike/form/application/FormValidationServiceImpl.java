@@ -75,4 +75,10 @@ public class FormValidationServiceImpl implements FormValidationService {
         }
         return problems;
     }
+
+    @Override
+    public List<ValidationProblem> securityProblems(JsonNode component,
+                                                    String type) {
+        return formValidator.securityProblems(component, type);
+    }
 }

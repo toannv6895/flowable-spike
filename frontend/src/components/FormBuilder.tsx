@@ -9,6 +9,10 @@ import React, {
   useState,
 } from 'react';
 import { Identity } from '../api/types';
+import {
+  builderDraftKey, clearBuilderDraft, decideBuilderDraft,
+  readBuilderDraft, writeBuilderDraft,
+} from './formBuilderDraft';
 import { DS_TOKENS } from '../designSystem';
 import {
   CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
@@ -292,6 +296,65 @@ export function FormBuilder({
   const [treeDropId, setTreeDropId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
+  // Nháp cục bộ (Robert 30/12/2026): autosave khi dirty, khôi phục khi
+  // mở lại, Ctrl+S/lưu nháp tay, beforeunload chặn mất việc. Deploy vẫn
+  // là hành động phát hành riêng, không tự deploy khi lưu nháp.
+  const draftStorageKey = builderDraftKey(
+    identity.tenant, identity.user, modelType, schema.key);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const restoredDraftFor = useRef<string | null>(null);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  const schemaRef = useRef(schema);
+  schemaRef.current = schema;
+  const deployedVersionRef = useRef<unknown>(null);
+  deployedVersionRef.current = deployedVersion;
+  const saveDraftNow = useCallback((): boolean => {
+    const ok = writeBuilderDraft(
+      draftStorageKey, schemaRef.current, deployedVersionRef.current);
+    if (ok) setDraftSavedAt(Date.now());
+    return ok;
+  }, [draftStorageKey]);
+  // Autosave debounce 800ms khi có sửa chưa deploy.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const timer = window.setTimeout(() => { saveDraftNow(); }, 800);
+    return () => window.clearTimeout(timer);
+  }, [dirty, schema, saveDraftNow]);
+  // Khôi phục nháp khi vừa tải definition sạch (mount/mở definition).
+  useEffect(() => {
+    if (dirty) return;
+    const guard = `${draftStorageKey}@${String(deployedVersion)}`;
+    if (restoredDraftFor.current === guard) return;
+    const draft = readBuilderDraft(draftStorageKey);
+    const decision = decideBuilderDraft(draft, schema, deployedVersion);
+    if (decision === 'none') return;
+    restoredDraftFor.current = guard;
+    if (decision === 'discard-same') {
+      clearBuilderDraft(draftStorageKey);
+    } else if (decision === 'discard-stale') {
+      clearBuilderDraft(draftStorageKey);
+      setMessage(tr('formBuilder.draftDiscardedStale'));
+    } else if (draft) {
+      setDirty(true);
+      onSchemaChange(draft.schema, { dirty: true });
+      setMessage(tr('formBuilder.draftRestored'));
+    }
+    // schema/onSchemaChange của lần tải sạch này là mốc so sánh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, draftStorageKey, deployedVersion]);
+  // Reload/đóng cửa sổ khi dirty: flush nháp đồng bộ + hỏi xác nhận.
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      writeBuilderDraft(
+        draftStorageKey, schemaRef.current, deployedVersionRef.current);
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [draftStorageKey]);
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
   const undoStack = useRef<FormSchema[]>([]);
   const redoStack = useRef<FormSchema[]>([]);
@@ -422,6 +485,13 @@ export function FormBuilder({
       const editing = Boolean(target?.closest(
         'input, textarea, select, [contenteditable="true"]'));
       const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === 's') {
+        // Ctrl+S lưu nháp cục bộ (không deploy/phát hành).
+        event.preventDefault();
+        setMessage(saveDraftNow()
+          ? tr('formBuilder.draftSaved') : tr('formBuilder.draftSaveFailed'));
+        return;
+      }
       if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         if (!editing) { event.preventDefault(); undo(); }
       } else if (mod && (event.key.toLowerCase() === 'y'
@@ -442,7 +512,8 @@ export function FormBuilder({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, duplicateSelected, removeSelected, selectedId, schema]);
+  }, [undo, redo, duplicateSelected, removeSelected, selectedId, schema,
+    saveDraftNow]);
   const applyComponents = (components: FormComponent[]) =>
     applySchema({ ...schema, components });
   const patchSelected = (patch: Partial<FormComponent>) => {
@@ -659,6 +730,8 @@ export function FormBuilder({
         : normalizeFormDefinition(body, schema.key)) ?? schema;
       const version = (body as { version?: unknown })?.version;
       undoStack.current = []; redoStack.current = []; syncHistoryCounts();
+      clearBuilderDraft(draftStorageKey);
+      setDraftSavedAt(null);
       setDirty(false); setDeployedVersion(version ?? null);
       onSchemaChange(deployed, { dirty: false });
       setProblems([]);
@@ -830,6 +903,8 @@ export function FormBuilder({
           <DsIconBtn label={tr('formBuilder.formSettings')} active={settingsOpen}
             onClick={() => setSettingsOpen(true)} icon={<SettingOutlined />} dataIcon="gear" />
           <span className="builder-topbar-sep" aria-hidden />
+          <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy || !dirty} aria-label={tr('formBuilder.saveDraft')} title={draftSavedAt ? tr('formBuilder.draftSavedAt', [new Date(draftSavedAt).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US')]) : tr('formBuilder.saveDraft')} onClick={() => setMessage(saveDraftNow() ? tr('formBuilder.draftSaved') : tr('formBuilder.draftSaveFailed'))}>
+            {tr('formBuilder.saveDraft')}</Btn>
           <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy} aria-label={tr('common.validate')} onClick={() => void validate()}>
             {tr('common.validate')}</Btn>
           <Btn variant="primary" className="builder-deploy" disabled={busy} onClick={() => void deploy()}><RocketOutlined aria-hidden /> {tr('common.deploy')}</Btn>

@@ -35,4 +35,13 @@ public interface FormValidationService {
 
     /** P0 slice B element config (gridData/propertyGrid/splitter/masterDetail). */
     List<ValidationProblem> p0GridProblems(JsonNode component, String type);
+
+    /**
+     * Security-relevant per-component checks shared by Form and Page
+     * (Robert 30/12/2026): link/image/iframe/pdf URL schemes, action and
+     * expression script literal-only, image gallery URLs, and column
+     * linkTemplate scheme. Page previously ran none of these, so the
+     * same component JSON deployed on Page and was rejected on Form.
+     */
+    List<ValidationProblem> securityProblems(JsonNode component, String type);
 }
