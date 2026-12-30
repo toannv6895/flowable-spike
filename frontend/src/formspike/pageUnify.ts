@@ -85,6 +85,13 @@ function blockToComponent(block: PageBlock): FormComponent {
     ...(block.exportCsv ? { exportCsv: true } : {}),
     ...(block.sorts ? { sorts: block.sorts } : {}),
     ...(block.pollingSeconds ? { pollingSeconds: block.pollingSeconds } : {}),
+    // 5 field grid/ledger của block cũ: params -> gridParams (tên ở
+    // FormComponent), còn lại copy nguyên; drop là mất cấu hình báo cáo.
+    ...(block.rowDefs ? { rowDefs: block.rowDefs } : {}),
+    ...(block.columnDefs ? { columnDefs: block.columnDefs } : {}),
+    ...(block.cellDefs ? { cellDefs: block.cellDefs } : {}),
+    ...(block.params ? { gridParams: block.params } : {}),
+    ...(block.ledger ? { ledger: block.ledger } : {}),
   };
   switch (block.type) {
     case 'heading': return { ...base, type: 'heading' };
@@ -94,7 +101,7 @@ function blockToComponent(block: PageBlock): FormComponent {
         ...base, type: 'text', variable: 'keyword',
         placeholder: block.label,
       };
-    case 'detail': return { ...base, type: 'scopeDetail' };
+    case 'detail': return { ...base, type: 'scopeDetail', ...data };
     case 'kpi':
       return {
         ...base, type: 'kpi', ...data,
@@ -140,4 +147,43 @@ export function legacyPageToUnified(page: PageSchema): UnifiedPageSchema {
       ? { expressionSemanticsVersion: page.expressionSemanticsVersion }
       : {}),
   };
+}
+
+/** Datasource deploy: static frontend giữ `items`, backend contract là
+ *  `options`; parameters/field khác giữ nguyên. */
+function deployDatasource(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const ds = value as Record<string, unknown>;
+  if (ds.type !== 'static' || !Array.isArray(ds.items)) return deployValue(ds);
+  const { items, ...rest } = ds;
+  return {
+    ...deployValue(rest) as Record<string, unknown>,
+    options: items.length > 0 ? items : (rest.options ?? items),
+  };
+}
+
+function deployValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(deployValue);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .map(([key, entry]) => [
+      key,
+      key === 'pageDatasource' || key === 'datasource'
+        ? deployDatasource(entry)
+        : deployValue(entry),
+    ]));
+}
+
+/**
+ * Payload deploy/validate page (format hợp nhất): converter legacy +
+ * map static items -> options ở mọi cấp lồng (tabs/sections/detail...),
+ * không mutate schema đang sửa trong builder.
+ */
+export function deployPagePayload(
+  page: PageSchema | UnifiedPageSchema,
+): UnifiedPageSchema {
+  const unified = 'modelType' in page && page.modelType === 'page'
+    ? { ...page, outcomes: [] }
+    : legacyPageToUnified(page as PageSchema);
+  return deployValue(unified) as UnifiedPageSchema;
 }

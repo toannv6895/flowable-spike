@@ -157,6 +157,9 @@ export function withDatasourceType(
     case 'cases':
     case 'processes':
       return { type, url: datasource.url };
+    default:
+      // Type lạ giữ nguyên tên, chỉ giữ url suy ra.
+      return { type, url: datasource.url } as PageDatasource;
   }
 }
 
@@ -167,9 +170,9 @@ export function withDatasourceType(
  *  normalize phía frontend đọc exportCsv/pollingSeconds/filterField. */
 function datasourcePayload(datasource: PageDatasource): Record<string, unknown> {
   const { url: _url, ...rest } = datasource;
-  return rest.type === 'static'
-    ? { type: 'static' as const, options: rest.items }
-    : { ...rest };
+  if (rest.type !== 'static') return { ...rest };
+  const { items, ...staticRest } = rest;
+  return { ...staticRest, type: 'static' as const, options: items };
 }
 
 export function pageDefinitionPayload(page: PageSchema): Record<string, unknown> {
