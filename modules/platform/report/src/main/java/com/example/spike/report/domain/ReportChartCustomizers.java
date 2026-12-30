@@ -114,33 +114,48 @@ public final class ReportChartCustomizers {
         }
     }
 
+    /** Authored value-axis step/range (paired C4). Shared by
+     *  both category customisers: series colours are always
+     *  stamped, so LabelsColors is the one that actually runs
+     *  and CategoryLabels alone never applied the bounds. */
+    static void applyValueAxis(CategoryPlot plot,
+            JRChart jrChart) {
+        if (plot.getRangeAxis() instanceof NumberAxis na) {
+            String step = jrChart.getPropertiesMap()
+                    .getProperty("ux28.valueAxisStep");
+            String min = jrChart.getPropertiesMap()
+                    .getProperty("ux28.valueAxisMin");
+            String max = jrChart.getPropertiesMap()
+                    .getProperty("ux28.valueAxisMax");
+            try {
+                if (step != null && Double.parseDouble(step) > 0) {
+                    na.setTickUnit(new NumberTickUnit(
+                            Double.parseDouble(step)));
+                }
+                // Authored bounds must stick: without
+                // autoRange off JFreeChart recomputes the
+                // range from data and the authored max
+                // prints as 500 (FG5-F C4).
+                if (min != null || max != null) {
+                    na.setAutoRange(false);
+                }
+                if (min != null) na.setLowerBound(
+                        Double.parseDouble(min));
+                if (max != null) na.setUpperBound(
+                        Double.parseDouble(max));
+            } catch (NumberFormatException ignored) {
+                // schema fences numbers
+            }
+        }
+    }
+
     /** Category labels: rotate instead of ellipsis truncation. */
     public static final class CategoryLabels
             implements JRChartCustomizer {
         @Override
         public void customize(JFreeChart chart, JRChart jrChart) {
             if (chart.getPlot() instanceof CategoryPlot plot) {
-                // Paired C4: authored value-axis step/range.
-                if (plot.getRangeAxis() instanceof NumberAxis na) {
-                    String step = jrChart.getPropertiesMap()
-                            .getProperty("ux28.valueAxisStep");
-                    String min = jrChart.getPropertiesMap()
-                            .getProperty("ux28.valueAxisMin");
-                    String max = jrChart.getPropertiesMap()
-                            .getProperty("ux28.valueAxisMax");
-                    try {
-                        if (step != null && Double.parseDouble(step) > 0) {
-                            na.setTickUnit(new NumberTickUnit(
-                                    Double.parseDouble(step)));
-                        }
-                        if (min != null) na.setLowerBound(
-                                Double.parseDouble(min));
-                        if (max != null) na.setUpperBound(
-                                Double.parseDouble(max));
-                    } catch (NumberFormatException ignored) {
-                        // schema fences numbers
-                    }
-                }
+                applyValueAxis(plot, jrChart);
                 plot.getDomainAxis().setTickLabelFont(
                         new Font("DejaVu Sans", Font.PLAIN, 7));
                 plot.getDomainAxis().setMaximumCategoryLabelLines(3);
@@ -192,6 +207,7 @@ public final class ReportChartCustomizers {
                             .getProperty("ux28.showDataLabels"));
             java.util.List<Color> paints = seriesPaints(jrChart);
             if (chart.getPlot() instanceof CategoryPlot plot) {
+                applyValueAxis(plot, jrChart);
                 plot.getDomainAxis().setTickLabelFont(
                         new Font("DejaVu Sans", Font.PLAIN, 7));
                 plot.getDomainAxis().setMaximumCategoryLabelLines(3);

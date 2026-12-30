@@ -519,6 +519,7 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   oddRowColor: "#ffffff",
   evenRowColor: "#f6f9fb",
   footerBackgroundColor: "#ffffff",
+  groupBackgroundColor: "#ffffff",
   footerBold: true,
   footerSpacingMm: 0,
   cellPaddingPt: 4,

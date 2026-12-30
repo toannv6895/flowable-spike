@@ -107,6 +107,40 @@ class Ux28Round6ChartImageTest {
         assertTrue(pdf.length > 1000, "chart PDF too small");
     }
 
+    /** FG5-F C4 seeded: authored value-axis min/max/step
+     *  must stick even when data exceeds the max; JFreeChart
+     *  auto-range recomputed 0-500 over an authored 0-250. */
+    @Test
+    void authoredValueAxisBoundsStick() {
+        var dataset =
+                new org.jfree.data.category.DefaultCategoryDataset();
+        dataset.addValue(450, "Doanh thu", "T4");
+        org.jfree.chart.JFreeChart chart =
+                org.jfree.chart.ChartFactory.createBarChart(
+                        "Doanh thu", "Tháng", "Triệu đồng",
+                        dataset);
+        var jr = new net.sf.jasperreports.charts.design
+                .JRDesignChart(null,
+                        net.sf.jasperreports.charts.type
+                                .ChartTypeEnum.BAR);
+        jr.getPropertiesMap().setProperty(
+                "ux28.valueAxisMin", "0");
+        jr.getPropertiesMap().setProperty(
+                "ux28.valueAxisMax", "250");
+        jr.getPropertiesMap().setProperty(
+                "ux28.valueAxisStep", "50");
+        new com.example.spike.report.domain
+                .ReportChartCustomizers.LabelsColors()
+                .customize(chart, jr);
+        var axis = (org.jfree.chart.axis.NumberAxis) chart
+                .getCategoryPlot().getRangeAxis();
+        assertEquals(0.0, axis.getLowerBound());
+        assertEquals(250.0, axis.getUpperBound());
+        assertEquals(50.0, axis.getTickUnit().getSize());
+        assertTrue(!axis.isAutoRange(),
+                "authored bounds disable auto-range");
+    }
+
     @Test
     void imageFitAltValidateAndRenderEachMode() throws Exception {
         for (String fit : List.of("CONTAIN", "FILL", "CLIP")) {
