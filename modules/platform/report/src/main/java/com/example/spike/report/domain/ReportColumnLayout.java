@@ -838,8 +838,12 @@ public final class ReportColumnLayout {
                 }
                 continue;
             }
+            // Feasible one-line header exempt from readable cap
+            // (FE mirror): safety margin at 10pt put case07
+            // header at 36.2mm, cap left it wrapping.
             double cap = Math.max(RECLAIM_READABLE_MM,
-                    authored[i] * 1.25);
+                    Math.max(authored[i] * 1.25,
+                            Math.min(column.headerMm(), 45)));
             if (column.maxMm() > 0) {
                 cap = Math.min(cap, column.maxMm());
             }
@@ -1253,7 +1257,8 @@ public final class ReportColumnLayout {
         // print, so line estimation keeps the same safety margin
         // the intrinsic sizer funds.
         double available = Math.max(1, widthMm - cellPaddingMm
-                - ReportIntrinsicSizing.HEADER_SAFETY_MM);
+                - ReportIntrinsicSizing.headerSafetyMm(
+                        headerFontPt));
         int lines = 0;
         for (String paragraph : Normalizer.normalize(label,
                 Normalizer.Form.NFC).split("\\n", -1)) {

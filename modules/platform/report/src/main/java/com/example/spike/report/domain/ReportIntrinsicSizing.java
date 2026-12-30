@@ -51,6 +51,16 @@ public final class ReportIntrinsicSizing {
     /** Border pens + pt rounding Jasper subtracts from a cell. */
     public static final double HEADER_SAFETY_MM = 0.8;
 
+    /** Safety margin grows with header font size: at 14.4pt
+     *  (G2 case06 fit-to-page) the flat 0.8mm under-measured
+     *  printed headers by 5-10% and funded widths still wrapped
+     *  in the PDF. 0.3mm per pt above the 9pt baseline gives
+     *  2.42mm at 14.4pt; FE mirror headerSafetyMm. */
+    public static double headerSafetyMm(double headerFontPt) {
+        return HEADER_SAFETY_MM
+                + Math.max(0, headerFontPt - 9) * 0.3;
+    }
+
     /** Characters after which print may break a text run. The
      *  separator stays with the segment before it, matching how
      *  a hyphenated code wraps. */
@@ -218,7 +228,8 @@ public final class ReportIntrinsicSizing {
         // a small safety margin so a funded one-line header
         // really prints on one line.
         double headerDesired = Math.min(header.maxContentMm()
-                + HEADER_SAFETY_MM, MAX_HEADER_DESIRED_MM);
+                + headerSafetyMm(headerFontPt),
+                MAX_HEADER_DESIRED_MM);
         double desired = oneLine
                 ? Math.max(maxContent, headerDesired)
                 : Math.max(p95, headerDesired);
@@ -242,7 +253,8 @@ public final class ReportIntrinsicSizing {
                 round1(maxContent), round1(p95), round1(floor),
                 ceil1(desired), oneLine,
                 ceil1(headerDesired),
-                ceil1(header.minContentMm() + HEADER_SAFETY_MM));
+                ceil1(header.minContentMm()
+                        + headerSafetyMm(headerFontPt)));
     }
 
     /** Sum of column floors: when this exceeds the usable width

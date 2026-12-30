@@ -157,11 +157,19 @@ const plainText = (text: string) =>
 /** Word-boundary header wrap, measured: greedy words per line, a
  *  token wider than the cell breaks by measured characters,
  *  explicit newlines force a line. Mirror of the server. */
+/** Header safety grows with font size (BE mirror
+ *  ReportIntrinsicSizing.headerSafetyMm): flat 0.8mm
+ *  under-measured 14.4pt headers by 5-10% (G2 case06). */
+export function headerSafetyMm(headerFontPt = 9): number {
+  return 0.8 + Math.max(0, headerFontPt - 9) * 0.3;
+}
+
 export function headerLines(label: string, widthMm: number,
   cellPaddingMm = DEFAULT_CELL_PADDING_MM,
   headerFontPt = 9): number {
   if (!(label ?? "").trim()) return 1;
-  const available = Math.max(1, widthMm - cellPaddingMm - 0.8);
+  const available = Math.max(1, widthMm - cellPaddingMm
+    - headerSafetyMm(headerFontPt));
   let lines = 0;
   for (const paragraph of label.split("\n")) {
     const plain = plainText(paragraph).trim();
@@ -774,7 +782,7 @@ export function contentProfileFromRows(
     // HEADER_SAFETY_MM: exact-fit headers wrap in print.
     const headerFull = measureTextMm(column.label ?? "", true,
         colHeaderFontPt)
-      + paddingMm + 0.8;
+      + paddingMm + headerSafetyMm(colHeaderFontPt);
     const headerMm = headerFull <= 45 ? headerFull
       : Math.max(...(column.label ?? "").split(/\s+/)
           .map((w) => measureTextMm(w, true, colHeaderFontPt)
@@ -782,7 +790,7 @@ export function contentProfileFromRows(
     const headerFloor = Math.max(0,
       ...intrinsicSegments(column.label ?? "")
         .map((seg) => measureTextMm(seg, true, colHeaderFontPt)
-          + paddingMm + 0.8));
+          + paddingMm + headerSafetyMm(colHeaderFontPt)));
     if (widths.length === 0) {
       const floor = Math.max(5, Math.min(headerMm, 45));
       out.set(column.key, { desiredMm: floor, floorMm: floor, numeric,
@@ -1015,9 +1023,13 @@ export function solveTableLayout(
       // funded to at most 36mm at full font size (authored wider
       // stays); beyond that the font scales and
       // CONTENT_UNDERFUNDED warns instead of starving text.
+      // A feasible one-line header (<45mm) is exempt from the
+      // 36mm readable-money cap: safety margin at 10pt put
+      // case07 header at 36.2mm and the cap left it wrapping.
       let cap = spec.priority === 0
         ? Math.min(usableLeaves * 0.8,
-            Math.max(36, authoredWidth))
+            Math.max(36, authoredWidth,
+              Math.min(content.headerMm ?? 0, 45)))
         : Math.min(authoredWidth * (wrap ? 1.6 : 1.35),
             usableLeaves * (wrap ? 0.5 : 0.8));
       const max = spec.column.maxWidth?.value ?? 0;

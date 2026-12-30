@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyReport } from "./designerModel";
-import { contentProfileFromRows, headerLines, solveTableLayout } from "./columnLayout";
+import { contentProfileFromRows, headerLines, headerSafetyMm, solveTableLayout } from "./columnLayout";
 import type { ReportElement } from "./reportTypes";
 const mm = (value: number) => ({ value, unit: "mm" as const });
 function case07() {
@@ -45,5 +45,14 @@ describe("DEV-C header wrap G2 case07", () => {
     const theo = layout.leaves.find((l) => l.key === "theo")!;
     expect(headerLines("SL theo chứng từ", theo.widthMm,
       2 * 2 * 25.4 / 72, 10)).toBe(1);
+  });
+});
+
+describe("header safety margin scales with font", () => {
+  it("flat at 9pt, grows at fit-to-page sizes", () => {
+    expect(headerSafetyMm(9)).toBeCloseTo(0.8);
+    expect(headerSafetyMm(10)).toBeCloseTo(1.1);
+    expect(headerSafetyMm(14.4)).toBeCloseTo(2.42);
+    expect(headerSafetyMm(6)).toBeCloseTo(0.8);
   });
 });

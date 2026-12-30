@@ -10,6 +10,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import com.example.spike.report.domain.ReportContentProfile;
+import com.example.spike.report.domain.ReportIntrinsicSizing;
 import com.example.spike.report.domain.ReportTableLayout;
 
 /** DEV-C 2026-12-30: G2 case07 header wrap (SL theo chung tu
@@ -156,5 +157,17 @@ class ReportFg2DevCHeaderTest {
                     leaf.key() + " header one line w="
                             + leaf.widthMm());
         }
+    }
+
+    @Test
+    void headerSafetyScalesWithFont() {
+        assertEquals(0.8,
+                ReportIntrinsicSizing.headerSafetyMm(9), 1e-9);
+        assertEquals(1.1,
+                ReportIntrinsicSizing.headerSafetyMm(10), 1e-9);
+        assertEquals(2.42,
+                ReportIntrinsicSizing.headerSafetyMm(14.4), 1e-9);
+        assertEquals(0.8,
+                ReportIntrinsicSizing.headerSafetyMm(6), 1e-9);
     }
 }
