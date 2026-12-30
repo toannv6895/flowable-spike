@@ -208,12 +208,20 @@ export type TocProps = {
 
 export type CheckboxProps = { label: string };
 
-export type GaugeProps = { min: number; max: number; label?: string };
+export type GaugeProps = {
+  min: number; max: number; label?: string;
+  /** K-13 scale ticks (Bold Interval): 2..20, default 6. */
+  tickCount?: number;
+};
 
 export type SparklineProps = {
   categoryExpression?: Expression;
   valueExpression?: Expression;
   valueField?: string;
+  /** K-12 axis/markers (Bold Axis): defaults axis off,
+   *  markers on, the classic sparkline look. */
+  showAxis?: boolean;
+  showMarkers?: boolean;
 };
 
 export type MapProps = {
@@ -223,6 +231,8 @@ export type MapProps = {
   regionField?: string;
   valueField?: string;
   aggregation?: "SUM" | "COUNT";
+  /** K-14 legend (Bold Legend): default on. */
+  showLegend?: boolean;
 };
 
 /** Exactly one target (PARITY28-A+E): external url on the
@@ -578,6 +588,11 @@ export type SpiProps = {
 export type ReportElement = {
   key: string;
   type: ElementType;
+  /** K-01/02/05 authored Name (Bold/Active Basic): designer
+   *  identity shown in panel/lists; key stays the stable id. */
+  name?: string;
+  /** K-11 page-break switch: disabled prints no break. */
+  pageBreak?: { disabled?: boolean };
   x: Length;
   y: Length;
   width: Length;
@@ -675,8 +690,16 @@ export type ReportParameter = {
   type: ReportParameterType | string;
   required: boolean;
   defaultValue?: string | number | boolean | null;
-  /** ENUM only: the closed value set the server binds against. */
+  /** Available values (K-04): when declared, the closed value
+   *  set the server binds against for every type; ENUM
+   *  additionally requires the list. */
   options?: ParameterOption[];
+  /** K-04 Prompt: question shown when running, separate from
+   *  the parameter Name/label. */
+  prompt?: string;
+  /** K-04: blank string / null accepted despite required. */
+  allowBlank?: boolean;
+  allowNull?: boolean;
   sensitive?: boolean;
   filter?: { field: string; op: FilterOperator | string };
 };
@@ -779,6 +802,10 @@ export type ReportStyle = {
   backgroundColor?: string;
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   border?: boolean;
+  /** K-01/02/05 border depth: stroke colour/width/style. */
+  borderColor?: string;
+  borderWidthPt?: number;
+  borderStyle?: "SOLID" | "DASHED" | "DOTTED";
 };
 
 /** Pageless (continuous scroll) view: sections reference existing bands

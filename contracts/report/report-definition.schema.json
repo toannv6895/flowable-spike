@@ -79,6 +79,23 @@
     "barcode": {
       "additionalProperties": false,
       "properties": {
+        "captionPosition": {
+          "default": "BELOW",
+          "enum": [
+            "BELOW",
+            "ABOVE",
+            "NONE"
+          ]
+        },
+        "errorLevel": {
+          "default": "M",
+          "enum": [
+            "L",
+            "M",
+            "Q",
+            "H"
+          ]
+        },
         "showText": {
           "default": true,
           "type": "boolean"
@@ -570,6 +587,20 @@
         "matrix": {
           "$ref": "#/$defs/matrix"
         },
+        "name": {
+          "maxLength": 100,
+          "type": "string"
+        },
+        "pageBreak": {
+          "additionalProperties": false,
+          "properties": {
+            "disabled": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
         "pageNumber": {
           "additionalProperties": false,
           "properties": {
@@ -805,6 +836,12 @@
         },
         "min": {
           "type": "number"
+        },
+        "tickCount": {
+          "default": 6,
+          "maximum": 20,
+          "minimum": 2,
+          "type": "integer"
         }
       },
       "required": [
@@ -954,6 +991,10 @@
         "regionField": {
           "type": "string"
         },
+        "showLegend": {
+          "default": true,
+          "type": "boolean"
+        },
         "valueField": {
           "type": "string"
         }
@@ -1069,6 +1110,14 @@
     "parameter": {
       "additionalProperties": false,
       "properties": {
+        "allowBlank": {
+          "default": false,
+          "type": "boolean"
+        },
+        "allowNull": {
+          "default": false,
+          "type": "boolean"
+        },
         "defaultValue": {},
         "filter": {
           "additionalProperties": false,
@@ -1102,6 +1151,10 @@
         "label": {
           "maxLength": 200,
           "minLength": 1,
+          "type": "string"
+        },
+        "prompt": {
+          "maxLength": 200,
           "type": "string"
         },
         "options": {
@@ -1204,6 +1257,14 @@
         "valueExpression": {
           "$ref": "#/$defs/expression"
         },
+        "showAxis": {
+          "default": false,
+          "type": "boolean"
+        },
+        "showMarkers": {
+          "default": true,
+          "type": "boolean"
+        },
         "valueField": {
           "type": "string"
         }
@@ -1230,6 +1291,23 @@
         },
         "border": {
           "type": "boolean"
+        },
+        "borderColor": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "borderStyle": {
+          "default": "SOLID",
+          "enum": [
+            "SOLID",
+            "DASHED",
+            "DOTTED"
+          ]
+        },
+        "borderWidthPt": {
+          "maximum": 6,
+          "minimum": 0.25,
+          "type": "number"
         },
         "color": {
           "pattern": "^#[0-9A-Fa-f]{6}$",

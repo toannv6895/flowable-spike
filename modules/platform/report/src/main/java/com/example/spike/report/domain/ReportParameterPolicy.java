@@ -128,11 +128,23 @@ public final class ReportParameterPolicy {
             Object raw = given.containsKey(key) ? given.get(key)
                     : param.get("defaultValue");
             if (raw == null) {
-                if (Boolean.TRUE.equals(param.get("required"))) {
+                // K-04: allowNull is the explicit escape from
+                // required; without it a missing required value
+                // still fails closed.
+                if (Boolean.TRUE.equals(param.get("required"))
+                        && !Boolean.TRUE.equals(
+                                param.get("allowNull"))) {
                     throw new InvalidParameter(
                             "Thiếu tham số bắt buộc: " + key);
                 }
                 continue;
+            }
+            if ("".equals(raw)
+                    && Boolean.TRUE.equals(param.get("required"))
+                    && !Boolean.TRUE.equals(
+                            param.get("allowBlank"))) {
+                throw new InvalidParameter(
+                        "Thiếu tham số bắt buộc: " + key);
             }
             Object coerced = coerce(key, param, raw);
             values.put(key, coerced);
@@ -248,7 +260,12 @@ public final class ReportParameterPolicy {
                         String.valueOf(raw).trim()).toString();
                 default -> String.valueOf(raw);
             };
-            if ("ENUM".equals(type)) {
+            // K-04 available values: a declared options list is
+            // the closed value set for every type, not only
+            // ENUM (which additionally requires the list).
+            if ("ENUM".equals(type)
+                    || (param.get("options") instanceof List<?> opts
+                        && !opts.isEmpty())) {
                 requireOption(key, param, coerced);
             }
             return coerced;

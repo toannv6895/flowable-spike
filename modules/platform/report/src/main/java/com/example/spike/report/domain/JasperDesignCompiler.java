@@ -512,6 +512,24 @@ public final class JasperDesignCompiler {
                 jr.setBackcolor(Color.decode(str(style.get("backgroundColor"))));
                 jr.setMode(ModeEnum.OPAQUE);
             }
+            // K-01/02/05 border depth: colour/width/style ride
+            // the style line pen so LINE, SHAPE and the
+            // CONTAINER frame print the authored stroke.
+            if (str(style.get("borderColor")) != null) {
+                jr.getLinePen().setLineColor(
+                        Color.decode(str(style.get("borderColor"))));
+            }
+            if (style.get("borderWidthPt") instanceof Number w) {
+                jr.getLinePen().setLineWidth(w.floatValue());
+            }
+            String borderStyle = str(style.get("borderStyle"));
+            if (borderStyle != null) {
+                jr.getLinePen().setLineStyle(switch (borderStyle) {
+                    case "DASHED" -> LineStyleEnum.DASHED;
+                    case "DOTTED" -> LineStyleEnum.DOTTED;
+                    default -> LineStyleEnum.SOLID;
+                });
+            }
             design.addStyle(jr);
         }
     }
@@ -1628,6 +1646,13 @@ public final class JasperDesignCompiler {
             }
             case "CONTAINER" -> group.accept(containerElement(ctx, element, x, y, width, height, style));
             case "PAGE_BREAK" -> {
+                // K-11 Disabled: authored break stays in the
+                // definition but prints nothing.
+                if (Boolean.TRUE.equals(
+                        map(element.get("pageBreak"))
+                                .get("disabled"))) {
+                    break;
+                }
                 JRDesignBreak pageBreak = new JRDesignBreak(ctx.design());
                 pageBreak.setType(BreakTypeEnum.PAGE);
                 place(pageBreak, x, y, width, Math.max(1, height), style, element);
@@ -1993,6 +2018,12 @@ public final class JasperDesignCompiler {
         JRDesignChart jr = newChart(ctx, element, ChartTypeEnum.LINE,
                 x, y, width, height, style);
         jr.setShowLegend(Boolean.FALSE);
+        jr.getPropertiesMap().setProperty("ux28.sparkMarkers",
+                String.valueOf(!Boolean.FALSE.equals(
+                        sparkline.get("showMarkers"))));
+        jr.getPropertiesMap().setProperty("ux28.sparkAxis",
+                String.valueOf(Boolean.TRUE.equals(
+                        sparkline.get("showAxis"))));
         jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers$Sparkline");
         jr.setDataset(categoryDataset(
                 compileExpr(map(sparkline.get("categoryExpression"))),
@@ -2043,8 +2074,10 @@ public final class JasperDesignCompiler {
                         "REPORT_GAUGE_COMPILE: không dựng được đồng hồ đo", e);
             }
             plot.setUnits("");
-            plot.setTickCount(6);
-            plot.setTickInterval((max - min) / 5.0);
+            int tickCount = gauge.get("tickCount") instanceof Number n
+                    ? Math.max(2, Math.min(20, n.intValue())) : 6;
+            plot.setTickCount(tickCount);
+            plot.setTickInterval((max - min) / (tickCount - 1.0));
             JRDesignValueDisplay display = new JRDesignValueDisplay(null, jr);
             display.setMask(str(element.get("format")) == null
                     ? "#,##0.##" : str(element.get("format")));
@@ -2077,7 +2110,8 @@ public final class JasperDesignCompiler {
         Map<String, Object> mapProps = map(element.get("map"));
         JRDesignChart jr = newChart(ctx, element, ChartTypeEnum.SCATTER,
                 x, y, width, height, style);
-        jr.setShowLegend(Boolean.TRUE);
+        jr.setShowLegend(!Boolean.FALSE.equals(
+                mapProps.get("showLegend")));
         jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers$CoordinateMap");
         JRDesignXyDataset dataset = new JRDesignXyDataset(null);
         aggregateDataset(dataset);
@@ -2404,7 +2438,7 @@ public final class JasperDesignCompiler {
         border.setY(0);
         border.setWidth(width);
         border.setHeight(height);
-        border.setStyleNameReference("base");
+        border.setStyleNameReference(style);
         frame.addElement(border);
         List<Map<String, Object>> children =
                 list(map(element.get("container")).get("children"));

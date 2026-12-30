@@ -48,7 +48,8 @@ import {
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
-  autoAnchorTocEntries, updateBand, updateElement,
+  autoAnchorTocEntries, tocEntriesFromBookmarks,
+  updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
 } from "./designerModel";
@@ -74,7 +75,8 @@ import { hyperlinkUrlIssue } from "./reportTypes";
 import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
-import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
+import { StyleBookmarkPanel, bookmarkAnchors }
+  from "./StyleBookmarkPanel";
 import { PropSection, PROP_ADVANCED_REQUEST_EVENT }
   from "./PropSection";
 import {
@@ -1179,13 +1181,30 @@ export default function ReportDesigner({
       );
     }
     switch (element.type) {
-      case "LINE":
+      case "LINE": {
+        const stroke = `${Math.max(1,
+          Math.round((style?.borderWidthPt ?? 0.75) * 96 / 72))}px `
+          + `${(style?.borderStyle ?? "SOLID").toLowerCase()} `
+          + `${style?.borderColor ?? "var(--ds-text)"}`;
         return element.direction === "VERTICAL"
-          ? <span className="rd-line-v" aria-hidden />
-          : <span className="rd-line" aria-hidden />;
+          ? <span className="rd-line-v" aria-hidden
+              style={{ borderLeft: stroke }} />
+          : <span className="rd-line" aria-hidden
+              style={{ borderTop: stroke }} />;
+      }
       case "SHAPE":
         return <span aria-hidden className={"rd-mock-shape shape-"
-          + (element.shapeKind ?? "RECTANGLE").toLowerCase()} />;
+          + (element.shapeKind ?? "RECTANGLE").toLowerCase()}
+          style={{
+            background: style?.backgroundColor,
+            border: style?.border === false ? "none"
+              : `${Math.max(1, Math.round(
+                  (style?.borderWidthPt ?? 0.75) * 96 / 72))}px `
+                + `${(style?.borderStyle ?? "SOLID")
+                    .toLowerCase()} `
+                + `${style?.borderColor
+                    ?? "var(--ds-text-muted)"}`,
+          }} />;
       case "PAGE_NUMBER": return <span>{element.pageNumber?.mode === "CURRENT_TOTAL" ? t('reportDesigner.pageNumberSampleTotal') : t('reportDesigner.pageNumberSample')}</span>;
       case "IMAGE": {
         const param = element.expression?.kind === "PARAMETER"
@@ -1959,7 +1978,9 @@ export default function ReportDesigner({
         );
       }
       case "PAGE_BREAK":
-        return <span className="rd-mock-pagebreak" aria-hidden>
+        return <span className="rd-mock-pagebreak" aria-hidden
+          style={element.pageBreak?.disabled
+            ? { opacity: 0.35 } : undefined}>
           <ScissorOutlined aria-hidden />
         </span>;
       case "TOC": {
@@ -2003,7 +2024,17 @@ export default function ReportDesigner({
         const children = element.container?.children
           ?? element.container?.elements ?? [];
         return (
-          <span className="rd-mock-container rd-container-geo">
+          <span className="rd-mock-container rd-container-geo"
+            style={{
+              background: style?.backgroundColor,
+              border: style?.border === false ? "none"
+                : `${Math.max(1, Math.round(
+                    (style?.borderWidthPt ?? 0.75) * 96 / 72))}px `
+                  + `${(style?.borderStyle ?? "SOLID")
+                      .toLowerCase()} `
+                  + `${style?.borderColor
+                      ?? "var(--ds-border-mid)"}`,
+            }}>
             {children.length === 0
               ? t('reportDesigner.containerPlaceholder')
               : children.map((child) => (
@@ -4704,6 +4735,98 @@ export default function ReportDesigner({
     </>
   );
 
+  // K-01/02/05/11 round10 Basic rows: Name first, then
+  // border/background/dimensions (consensus Bold+Active);
+  // every row writes schema the compiler eats.
+  const nameRow = primary && propRow(
+    t('reportDesigner.elementName'), (
+    <Input size="small" className="rd-grow" disabled={locked}
+      aria-label={t('reportDesigner.elementName')}
+      maxLength={100}
+      placeholder={ELEMENT_LABEL[primary.type]}
+      value={primary.name ?? ""}
+      onChange={(e) => patchPrimary({
+        name: e.target.value || undefined,
+      }, `element-name:${primary.key}`)} />
+  ), undefined, { id: "element.name",
+    changed: !!primary.name?.trim() });
+  const dimensionsRow = primary && propRow(
+    t('reportDesigner.dimensions'), (
+    <span className="rd-muted" data-dimensions="">
+      {`${Math.round(primary.width.value * 10) / 10} × `
+        + `${Math.round(primary.height.value * 10) / 10} mm`}
+    </span>
+  ), undefined, { id: "element.dimensions" });
+  const borderRows = primary && (<>
+    {propRow(t('reportDesigner.borderStyle'), (
+      <Segmented size="small" block disabled={locked}
+        aria-label={t('reportDesigner.borderStyle')}
+        value={primaryStyle?.borderStyle ?? "SOLID"}
+        onChange={(borderStyle) => patchStyle({
+          border: true,
+          borderStyle: borderStyle as
+            "SOLID" | "DASHED" | "DOTTED",
+        })}
+        options={[
+          { value: "SOLID",
+            label: t('reportDesigner.borderSolid') },
+          { value: "DASHED",
+            label: t('reportDesigner.borderDashed') },
+          { value: "DOTTED",
+            label: t('reportDesigner.borderDotted') },
+        ]} />
+    ), undefined, { id: "border.style",
+      changed: (primaryStyle?.borderStyle ?? "SOLID")
+        !== "SOLID" })}
+    {colorRow(t('reportDesigner.borderColor'),
+      primaryStyle?.borderColor ?? "#64748b",
+      (hex) => patchStyle({ border: true, borderColor: hex }),
+      "#64748b")}
+    {propRow(t('reportDesigner.borderWidth'), (
+      <InputNumber size="small" className="rd-grow"
+        disabled={locked} min={0.25} max={6} step={0.25}
+        aria-label={t('reportDesigner.borderWidth')}
+        addonAfter="pt"
+        value={primaryStyle?.borderWidthPt ?? 0.75}
+        onChange={(v) => patchStyle({
+          border: true, borderWidthPt: v ?? 0.75 })} />
+    ), undefined, { id: "border.width",
+      changed: (primaryStyle?.borderWidthPt ?? 0.75) !== 0.75 })}
+  </>);
+  const frameBasicRows = primary && (<>
+    {nameRow}
+    {colorRow(t('reportDesigner.backgroundColor'),
+      primaryStyle?.backgroundColor ?? "#ffffff",
+      (hex) => patchStyle({ backgroundColor: hex }), "#ffffff")}
+    {propRow(t('reportDesigner.outlineBorder'), (
+      <Switch size="small" disabled={locked}
+        aria-label={t('reportDesigner.outlineBorder')}
+        checked={primaryStyle?.border ?? true}
+        onChange={(border) => patchStyle({ border })} />
+    ), undefined, { id: "border.toggle",
+      changed: primaryStyle?.border === false })}
+    {borderRows}
+    {dimensionsRow}
+  </>);
+
+  // K-06 Markup rich/plain: RICH_TEXT prints styled markup,
+  // TEXT prints plain; switching keeps the authored content.
+  const markupRow = primary
+    && (primary.type === "RICH_TEXT" || primary.type === "TEXT")
+    && propRow(t('reportDesigner.markup'), (
+    <Segmented size="small" block disabled={locked}
+      aria-label={t('reportDesigner.markup')}
+      value={primary.type === "RICH_TEXT" ? "RICH" : "PLAIN"}
+      onChange={(mode) => patchPrimary({
+        type: mode === "RICH" ? "RICH_TEXT" : "TEXT" })}
+      options={[
+        { value: "RICH", label: t('reportDesigner.markupRich') },
+        { value: "PLAIN",
+          label: t('reportDesigner.markupPlain') },
+      ]} />
+  ), undefined, { id: "text.markup",
+    changed: primary.type === "RICH_TEXT" });
+
   const elementProps = primary && primaryRef && (
     <>
       <PropSection id="content" searching={searching} query={propQuery} mode={propMode}
@@ -4722,6 +4845,7 @@ export default function ReportDesigner({
                       `text:${primary.key}`)} />
                 </label>
               )}
+            {primary.type === "TEXT" && markupRow}
             {primary.type === "FIELD" && (
               <div className="rd-binding-card"
                 data-ui-gate-prop="data.binding"
@@ -6036,6 +6160,20 @@ export default function ReportDesigner({
               </>
               );
             })()}
+            {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")
+              && (
+                <label className="rd-row rd-row-col">
+                  <span>{t('reportDesigner.content')}</span>
+                  <Input.TextArea size="small" className="rd-full"
+                    id={primary.type === "RICH_TEXT"
+                      ? "rd-rich-text" : undefined}
+                    disabled={locked} rows={3} value={primary.text ?? ""}
+                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
+                    onChange={(e) =>
+                      patchPrimary({ text: e.target.value })} />
+                </label>
+              )}
+            {primary.type === "RICH_TEXT" && markupRow}
             {primary.type === "RICH_TEXT" && (
               <div className="rd-inline rd-prop-actions"
                 role="toolbar" aria-label={t('reportDesigner.richTextFormat')}>
@@ -6067,20 +6205,48 @@ export default function ReportDesigner({
                 </Button>
               </div>
             )}
-            {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")
-              && (
-                <label className="rd-row rd-row-col">
-                  <span>{t('reportDesigner.content')}</span>
-                  <Input.TextArea size="small" className="rd-full"
-                    id={primary.type === "RICH_TEXT"
-                      ? "rd-rich-text" : undefined}
-                    disabled={locked} rows={3} value={primary.text ?? ""}
-                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
-                    onChange={(e) =>
-                      patchPrimary({ text: e.target.value })} />
-                </label>
+            {primary.type === "HYPERLINK" && (<>
+              {propRow(t('reportDesigner.linkTarget'), (
+                <Segmented size="small" block disabled={locked}
+                  aria-label={t('reportDesigner.linkTarget')}
+                  value={primary.hyperlink?.anchor
+                    ? "BOOKMARK" : "URL"}
+                  onChange={(mode) => patchPrimary({
+                    hyperlink: mode === "BOOKMARK"
+                      ? { anchor: bookmarkAnchors(value)[0] ?? "" }
+                      : { url: "https://example.com" },
+                  })}
+                  options={[
+                    { value: "URL",
+                      label: t('reportDesigner.linkTargetUrl') },
+                    { value: "BOOKMARK",
+                      label: t(
+                        'reportDesigner.linkTargetBookmark') },
+                  ]} />
+              ), undefined, { id: "hyperlink.target",
+                changed: !!primary.hyperlink?.anchor })}
+              {primary.hyperlink?.anchor !== undefined
+                && bookmarkAnchors(value).length === 0 && (
+                <p className="rd-muted" role="note">
+                  {t('reportDesigner.linkNoBookmark')}
+                </p>
               )}
-            {primary.type === "HYPERLINK" && propRow(t('reportDesigner.address'), (
+              {primary.hyperlink?.anchor !== undefined
+                && bookmarkAnchors(value).length > 0
+                && propRow(t('reportDesigner.linkBookmark'), (
+                <Select size="small" className="rd-grow" showSearch
+                  disabled={locked}
+                  aria-label={t('reportDesigner.linkBookmark')}
+                  value={primary.hyperlink.anchor || undefined}
+                  options={bookmarkAnchors(value).map((a) => ({
+                    value: a, label: a }))}
+                  onChange={(anchor) => patchPrimary({
+                    hyperlink: { anchor } })} />
+              ), undefined, { id: "hyperlink.bookmark",
+                changed: !!primary.hyperlink?.anchor,
+                menu: { bound: !!primary.hyperlink?.anchor } })}
+              {primary.hyperlink?.anchor === undefined
+                && propRow(t('reportDesigner.address'), (
               <span className="rd-hyperlink-field">
                 <Input size="small" className="rd-grow" disabled={locked}
                   status={hyperlinkUrlIssue(primary.hyperlink?.url)
@@ -6097,9 +6263,12 @@ export default function ReportDesigner({
                   </small>
                 )}
               </span>
-            ))}
+              ))}
+            </>)}
             {((primary.type === "DATE_TIME" && primary.expression)
-              || primary.type === "BARCODE" || primary.type === "QR_CODE"
+              || primary.type === "BARCODE"
+              || (primary.type === "QR_CODE"
+                && primary.expression?.kind !== "LITERAL")
               || primary.type === "GAUGE")
               && expressionRow(t('reportDesigner.data'), primary.expression,
                 (expr) => patchPrimary({ expression: expr }))}
@@ -6475,7 +6644,8 @@ export default function ReportDesigner({
                     aria-label={t('reportDesigner.gaugeLabelAria')}
                     value={primary.gauge?.label ?? ""}
                     onChange={(e) => patchPrimary({
-                      gauge: { min: primary.gauge?.min ?? 0,
+                      gauge: { ...primary.gauge,
+                        min: primary.gauge?.min ?? 0,
                         max: primary.gauge?.max ?? 100,
                         label: e.target.value },
                     })} />
@@ -6484,7 +6654,8 @@ export default function ReportDesigner({
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.min ?? 0}
                     onChange={(v) => patchPrimary({
-                      gauge: { min: v ?? 0, max: primary.gauge?.max ?? 100,
+                      gauge: { ...primary.gauge, min: v ?? 0,
+                        max: primary.gauge?.max ?? 100,
                         label: primary.gauge?.label },
                     })} />
                 ))}
@@ -6492,10 +6663,24 @@ export default function ReportDesigner({
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.max ?? 100}
                     onChange={(v) => patchPrimary({
-                      gauge: { min: primary.gauge?.min ?? 0, max: v ?? 100,
+                      gauge: { ...primary.gauge,
+                        min: primary.gauge?.min ?? 0, max: v ?? 100,
                         label: primary.gauge?.label },
                     })} />
                 ))}
+                {propRow(t('reportDesigner.gaugeTicks'), (
+                  <InputNumber size="small" className="rd-grow"
+                    disabled={locked} min={2} max={20} step={1}
+                    aria-label={t('reportDesigner.gaugeTicks')}
+                    value={primary.gauge?.tickCount ?? 6}
+                    onChange={(v) => patchPrimary({
+                      gauge: { min: primary.gauge?.min ?? 0,
+                        max: primary.gauge?.max ?? 100,
+                        label: primary.gauge?.label,
+                        tickCount: v ?? 6 },
+                    })} />
+                ), undefined, { id: "gauge.ticks",
+                  changed: (primary.gauge?.tickCount ?? 6) !== 6 })}
               </>
             )}
             {primary.type === "CHART" && (
@@ -6563,6 +6748,25 @@ export default function ReportDesigner({
                     sparkline: { ...primary.sparkline,
                       valueExpression: expr },
                   }))}
+                {propRow(t('reportDesigner.sparkMarkers'), (
+                  <Switch size="small" disabled={locked}
+                    aria-label={t('reportDesigner.sparkMarkers')}
+                    checked={primary.sparkline?.showMarkers ?? true}
+                    onChange={(showMarkers) => patchPrimary({
+                      sparkline: { ...primary.sparkline,
+                        showMarkers } })} />
+                ), undefined, { id: "sparkline.markers",
+                  changed:
+                    primary.sparkline?.showMarkers === false })}
+                {propRow(t('reportDesigner.sparkAxis'), (
+                  <Switch size="small" disabled={locked}
+                    aria-label={t('reportDesigner.sparkAxis')}
+                    checked={primary.sparkline?.showAxis ?? false}
+                    onChange={(showAxis) => patchPrimary({
+                      sparkline: { ...primary.sparkline,
+                        showAxis } })} />
+                ), undefined, { id: "sparkline.axis",
+                  changed: !!primary.sparkline?.showAxis })}
               </>
             )}
             {primary.type === "MATRIX" && (
@@ -6582,7 +6786,9 @@ export default function ReportDesigner({
                         aggregation: primary.matrix?.aggregation ?? "SUM",
                       },
                     })} />
-                ))}
+                ), undefined, { id: "matrix.row-field",
+                  changed: !!primary.matrix?.rowField,
+                  menu: { bound: !!primary.matrix?.rowField } })}
                 {propRow(t('reportDesigner.columnField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
@@ -6599,7 +6805,9 @@ export default function ReportDesigner({
                         aggregation: primary.matrix?.aggregation ?? "SUM",
                       },
                     })} />
-                ))}
+                ), undefined, { id: "matrix.col-field",
+                  changed: !!primary.matrix?.colField,
+                  menu: { bound: !!primary.matrix?.colField } })}
                 {propRow(t('reportDesigner.measureField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
@@ -6662,7 +6870,10 @@ export default function ReportDesigner({
                         colOrder: primary.matrix?.colOrder,
                       },
                     })} />
-                ))}
+                ), undefined, { id: "matrix.aggregation",
+                  changed: (primary.matrix?.aggregation ?? "SUM")
+                    !== "SUM",
+                  menu: { bound: true } })}
               </>
             )}
             {primary.type === "CROSSTAB" && (
@@ -6683,7 +6894,9 @@ export default function ReportDesigner({
                         format: primary.crosstab?.format,
                         showTotals: primary.crosstab?.showTotals },
                     })} />
-                ))}
+                ), undefined, { id: "crosstab.row-field",
+                  changed: !!primary.crosstab?.rowField,
+                  menu: { bound: !!primary.crosstab?.rowField } })}
                 {propRow(t('reportDesigner.columnField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked} aria-label={t('reportDesigner.crosstabColumnFieldAria')}
@@ -6701,7 +6914,9 @@ export default function ReportDesigner({
                         format: primary.crosstab?.format,
                         showTotals: primary.crosstab?.showTotals },
                     })} />
-                ))}
+                ), undefined, { id: "crosstab.col-field",
+                  changed: !!primary.crosstab?.columnField,
+                  menu: { bound: !!primary.crosstab?.columnField } })}
                 {propRow(t('reportDesigner.measureField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked} aria-label={t('reportDesigner.crosstabMeasureFieldAria')}
@@ -6721,7 +6936,9 @@ export default function ReportDesigner({
                         format: primary.crosstab?.format,
                         showTotals: primary.crosstab?.showTotals },
                     })} />
-                ))}
+                ), undefined, { id: "crosstab.measure-field",
+                  changed: !!primary.crosstab?.measureField,
+                  menu: { bound: !!primary.crosstab?.measureField } })}
                 {propRow(t('reportDesigner.aggregation'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t('reportDesigner.crosstabAggregationAria')}
@@ -6738,7 +6955,9 @@ export default function ReportDesigner({
                         format: primary.crosstab?.format,
                         showTotals: primary.crosstab?.showTotals },
                     })} />
-                ))}
+                ), undefined, { id: "crosstab.aggregation",
+                  changed: true,
+                  menu: { bound: true } })}
                 {propRow(t('reportDesigner.rowLabel'), (
                   <Input size="small" className="rd-grow" disabled={locked}
                     aria-label={t('reportDesigner.crosstabRowLabelAria')}
@@ -6780,13 +6999,15 @@ export default function ReportDesigner({
                     value={primary.map?.regionField ? "REGION" : "POINT"}
                     onChange={(mode) => patchPrimary({
                       map: mode === "REGION"
-                        ? { regionField: value.dataset.fields
+                        ? { showLegend: primary.map?.showLegend,
+                            regionField: value.dataset.fields
                               .find((f) => f.type === "STRING")?.key ?? "",
                             valueField: value.dataset.fields
                               .find((f) => f.type === "NUMBER"
                                 || f.type === "MONEY")?.key,
                             aggregation: "SUM" }
-                        : { latitudeField: value.dataset.fields
+                        : { showLegend: primary.map?.showLegend,
+                            latitudeField: value.dataset.fields
                               .filter((f) => f.type === "NUMBER" || f.type === "MONEY")[0]?.key ?? "",
                             longitudeField: value.dataset.fields
                               .filter((f) => f.type === "NUMBER" || f.type === "MONEY")[1]?.key ?? "" },
@@ -6796,6 +7017,14 @@ export default function ReportDesigner({
                       { value: "REGION", label: t('reportDesigner.region') },
                     ]} />
                 ))}
+                {propRow(t('reportDesigner.mapLegend'), (
+                  <Switch size="small" disabled={locked}
+                    aria-label={t('reportDesigner.mapLegend')}
+                    checked={primary.map?.showLegend ?? true}
+                    onChange={(showLegend) => patchPrimary({
+                      map: { ...primary.map, showLegend } })} />
+                ), undefined, { id: "map.legend",
+                  changed: primary.map?.showLegend === false })}
                 {primary.map?.regionField !== undefined
                   && primary.map?.latitudeField === undefined ? (
                   <>
@@ -6886,6 +7115,16 @@ export default function ReportDesigner({
                         entries: primary.toc?.entries ?? [] },
                     })} />
                 ))}
+                {value.bands.some((band) => band.elements.some(
+                    (el) => el.key !== primary.key
+                      && el.bookmark?.anchor)) && (
+                  <Button size="small" disabled={locked}
+                    data-toc-from-bookmarks=""
+                    onClick={() => emit(tocEntriesFromBookmarks(
+                      value, primary.key))}>
+                    {t('reportDesigner.tocFromBookmarks')}
+                  </Button>
+                )}
                 {(primary.toc?.entries ?? []).some(
                   (entry) => !entry.anchorKey) && (
                   <>
@@ -7097,6 +7336,7 @@ export default function ReportDesigner({
               </>
             )}
             {primary.type === "CONTAINER" && (<>
+              {frameBasicRows}
               <p className="rd-muted">
                 {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
               </p>
@@ -7228,7 +7468,9 @@ export default function ReportDesigner({
                   { value: "CURRENT_TOTAL", label: t('reportDesigner.pageOfTotal') },
                 ]} />
             ))}
-            {primary.type === "LINE" && propRow(t('reportDesigner.direction'), (
+            {primary.type === "LINE" && (<>
+              {nameRow}
+              {propRow(t('reportDesigner.direction'), (
               <Segmented size="small" block disabled={locked}
                 aria-label={t('reportDesigner.lineDirection')}
                 value={primary.direction ?? "HORIZONTAL"}
@@ -7238,8 +7480,13 @@ export default function ReportDesigner({
                   { value: "HORIZONTAL", label: "Ngang" },
                   { value: "VERTICAL", label: t('reportDesigner.vertical') },
                 ]} />
-            ))}
-            {primary.type === "SHAPE" && propRow(t('reportDesigner.shapeKind'), (
+              ))}
+              {borderRows}
+              {dimensionsRow}
+            </>)}
+            {primary.type === "SHAPE" && (<>
+              {nameRow}
+              {propRow(t('reportDesigner.shapeKind'), (
               <Select size="small" className="rd-grow" disabled={locked}
                 aria-label={t('reportDesigner.shapeKind')}
                 value={primary.shapeKind ?? "RECTANGLE"}
@@ -7249,7 +7496,38 @@ export default function ReportDesigner({
                   { value: "ELLIPSE", label: "Elip" },
                 ]}
                 onChange={(shapeKind) => patchPrimary({ shapeKind })} />
-            ))}
+              ))}
+              {colorRow(t('reportDesigner.backgroundColor'),
+                primaryStyle?.backgroundColor ?? "#ffffff",
+                (hex) => patchStyle({ backgroundColor: hex }),
+                "#ffffff")}
+              {propRow(t('reportDesigner.outlineBorder'), (
+                <Switch size="small" disabled={locked}
+                  aria-label={t('reportDesigner.outlineBorder')}
+                  checked={primaryStyle?.border ?? true}
+                  onChange={(border) => patchStyle({ border })} />
+              ))}
+              {borderRows}
+              {dimensionsRow}
+            </>)}
+            {primary.type === "PAGE_BREAK" && (<>
+              {nameRow}
+              {propRow(t('reportDesigner.pageBreakLocation'), (
+                <span className="rd-muted" data-break-location="">
+                  {`${primaryBand
+                      ? BAND_LABEL[primaryBand.type] : ""} · Y `
+                    + `${Math.round(primary.y.value * 10) / 10} mm`}
+                </span>
+              ), undefined, { id: "page-break.location" })}
+              {propRow(t('reportDesigner.pageBreakDisabled'), (
+                <Switch size="small" disabled={locked}
+                  aria-label={t('reportDesigner.pageBreakDisabled')}
+                  checked={primary.pageBreak?.disabled ?? false}
+                  onChange={(disabled) => patchPrimary({
+                    pageBreak: { disabled } })} />
+              ), undefined, { id: "page-break.disabled",
+                changed: !!primary.pageBreak?.disabled })}
+            </>)}
             {primary.type === "DATE_TIME" && propRow(t('reportDesigner.source'), (
               <Segmented size="small" block disabled={locked}
                 aria-label={t('reportDesigner.dateTimeSource')}
@@ -8107,8 +8385,8 @@ export default function ReportDesigner({
   );
 
   const missingParams = (value.parameters ?? []).filter((p) =>
-    p.required && (paramValues[p.key] === ""
-      || paramValues[p.key] == null));
+    p.required && ((paramValues[p.key] === "" && !p.allowBlank)
+      || (paramValues[p.key] == null && !p.allowNull)));
   // R7QA2-01: a supplied/default value that does not match the
   // declared type blocks preview-apply and export here, with
   // the sanitized label-only message; the host re-checks.
@@ -8132,7 +8410,8 @@ export default function ReportDesigner({
           <div className="rd-group-title">{t('reportDesigner.parameters')}</div>
           {(value.parameters ?? []).map((param) => (
             <label key={param.key} className="rd-row rd-row-col">
-              <span>{param.label}{param.required ? " *" : ""}</span>
+              <span>{param.prompt?.trim() || param.label}
+                {param.required ? " *" : ""}</span>
               {param.options?.length ? (
                 <Select size="small" className="rd-full" allowClear
                   aria-label={param.label}
@@ -8367,6 +8646,8 @@ export default function ReportDesigner({
       </div>
       <div key={propSelectionKey}
         className={`rd-prop-body${searching ? " searching" : ""}${
+          primary?.type === "SPI" && !searching
+            ? " rd-prop-body--spi" : ""}${
           primary?.type === "TABLE"
             ? " rd-prop-body--table"
               + (propMode === "basic" && !searching
@@ -9111,8 +9392,7 @@ export default function ReportDesigner({
         okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
         okButtonProps={{ disabled: paramDraftDefaultInvalid
           || !paramDraft?.label.trim()
-          || (paramDraft?.type === "ENUM"
-            && (paramDraft.options ?? []).some(
+          || ((paramDraft.options ?? []).some(
               (o) => o.value === "" || !o.label.trim()))
           || (paramDraft?.type === "ENUM"
             && (paramDraft.options ?? []).length === 0) }}
@@ -9141,6 +9421,17 @@ export default function ReportDesigner({
                 })} />
             </label>
             <label className="rd-row">
+              <span>{t('reportDesigner.paramPrompt')}</span>
+              <Input size="small" value={paramDraft.prompt ?? ""}
+                maxLength={200}
+                aria-label={t('reportDesigner.paramPrompt')}
+                placeholder={paramDraft.label}
+                onChange={(e) => setParamDraft({
+                  ...paramDraft,
+                  prompt: e.target.value || undefined,
+                })} />
+            </label>
+            <label className="rd-row">
               <span>{t('reportDesigner.type')}</span>
               <Select size="small" value={paramDraft.type}
                 aria-label={t('reportDesigner.type')}
@@ -9154,7 +9445,7 @@ export default function ReportDesigner({
                     ? (paramDraft.options?.length
                         ? paramDraft.options
                         : [{ value: "", label: "" }])
-                    : undefined,
+                    : paramDraft.options,
                 })} />
             </label>
             <label className="rd-row">
@@ -9198,7 +9489,8 @@ export default function ReportDesigner({
                   [paramDraft.label || paramDraft.key])}
               </p>
             )}
-            {paramDraft.type === "ENUM" && (
+            {(paramDraft.type === "ENUM"
+              || (paramDraft.options ?? []).length > 0) && (
               <>
                 <div className="rd-group-title">
                   {t('reportDesigner.paramOptions')}
@@ -9243,6 +9535,16 @@ export default function ReportDesigner({
                 </Button>
               </>
             )}
+            {paramDraft.type !== "ENUM"
+              && (paramDraft.options ?? []).length === 0 && (
+              <Button size="small"
+                onClick={() => setParamDraft({
+                  ...paramDraft,
+                  options: [{ value: "", label: "" }],
+                })}>
+                {t('reportDesigner.addParamOption')}
+              </Button>
+            )}
             <label className="rd-row">
               <span>{t('reportDesigner.paramFilterField')}</span>
               <Select size="small" allowClear showSearch
@@ -9277,6 +9579,20 @@ export default function ReportDesigner({
                 ...paramDraft, required: e.target.checked,
               })}>
               {t('reportDesigner.requiredForPreview')}
+            </Checkbox>
+            <Checkbox checked={paramDraft.allowBlank ?? false}
+              onChange={(e) => setParamDraft({
+                ...paramDraft,
+                allowBlank: e.target.checked || undefined,
+              })}>
+              {t('reportDesigner.paramAllowBlank')}
+            </Checkbox>
+            <Checkbox checked={paramDraft.allowNull ?? false}
+              onChange={(e) => setParamDraft({
+                ...paramDraft,
+                allowNull: e.target.checked || undefined,
+              })}>
+              {t('reportDesigner.paramAllowNull')}
             </Checkbox>
             <Checkbox checked={paramDraft.sensitive ?? false}
               onChange={(e) => setParamDraft({

@@ -105,16 +105,21 @@ public final class ReportChartCustomizers {
             chart.removeLegend();
             chart.setTitle((String) null);
             chart.setBackgroundPaint(Color.WHITE);
+            boolean axis = "true".equals(jrChart.getPropertiesMap()
+                    .getProperty("ux28.sparkAxis"));
+            boolean markers = !"false".equals(
+                    jrChart.getPropertiesMap()
+                            .getProperty("ux28.sparkMarkers"));
             if (chart.getPlot() instanceof CategoryPlot plot) {
-                plot.getDomainAxis().setVisible(false);
-                plot.getRangeAxis().setVisible(false);
+                plot.getDomainAxis().setVisible(axis);
+                plot.getRangeAxis().setVisible(axis);
                 plot.setDomainGridlinesVisible(false);
                 plot.setRangeGridlinesVisible(false);
                 plot.setOutlineVisible(false);
                 plot.setBackgroundPaint(Color.WHITE);
                 if (plot.getRenderer() instanceof LineAndShapeRenderer renderer) {
-                    renderer.setDefaultShapesVisible(true);
-                    renderer.setDefaultShapesFilled(true);
+                    renderer.setDefaultShapesVisible(markers);
+                    renderer.setDefaultShapesFilled(markers);
                     renderer.setSeriesStroke(0, new BasicStroke(2.0f));
                     renderer.setSeriesPaint(0, Color.decode("#0e7490"));
                 }

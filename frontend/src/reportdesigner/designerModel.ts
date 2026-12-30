@@ -2417,6 +2417,35 @@ export function autoAnchorTocEntries(
   };
 }
 
+/** K-15 auto TOC: entries generated from bookmarked elements
+ *  in document order (label/level from the bookmark, page from
+ *  the anchor element key after pagination). No bookmark, no
+ *  entry: a page number is never fabricated. Manual entries
+ *  stay editable afterwards. */
+export function tocEntriesFromBookmarks(
+  def: ReportDefinition, tocKey: string,
+): ReportDefinition {
+  const entries = def.bands.flatMap((band) => band.elements)
+    .filter((el) => el.key !== tocKey && el.bookmark?.anchor)
+    .map((el) => ({
+      label: el.bookmark!.label || el.name?.trim()
+        || elementDisplayName(def, el),
+      level: (el.bookmark!.level ?? 1) as 1 | 2 | 3,
+      anchorKey: el.key,
+    }));
+  if (!entries.length) return def;
+  return {
+    ...def,
+    bands: def.bands.map((band) => ({
+      ...band,
+      elements: band.elements.map((el) => el.key === tocKey
+        ? { ...el, toc: { maxLevel: el.toc?.maxLevel ?? 3,
+            entries } }
+        : el),
+    })),
+  };
+}
+
 export function conditionalDefault(
   fields: { key: string; label?: string; type?: string }[],
   columnKey: string,
@@ -3992,7 +4021,9 @@ export function parameterValueIssues(
     const empty = value == null
       || (typeof value === "string" && value.trim() === "");
     if (empty) {
-      if (param.required) {
+      const allowed = value == null
+        ? param.allowNull : param.allowBlank;
+      if (param.required && !allowed) {
         issues.push({ code: "PARAM_VALUE_REQUIRED",
           severity: "error", property: "parameters",
           message: modelT(
@@ -4001,7 +4032,14 @@ export function parameterValueIssues(
       }
       continue;
     }
-    if (!parameterValueValid(param, value)) {
+    if (param.options?.length
+      && !param.options.some((o) =>
+        String(o.value) === String(value))) {
+      issues.push({ code: "PARAM_VALUE_TYPE",
+        severity: "error", property: "parameters",
+        message: modelT("reportDesigner.validateParamValueType",
+          [param.label || param.key]) });
+    } else if (!parameterValueValid(param, value)) {
       issues.push({ code: "PARAM_VALUE_TYPE",
         severity: "error", property: "parameters",
         message: modelT("reportDesigner.validateParamValueType",
@@ -4986,6 +5024,7 @@ export function elementDisplayName(
   def: ReportDefinition,
   element: ReportElement,
 ): string {
+  if (element.name?.trim()) return element.name.trim();
   if (element.type === "TEXT" || element.type === "SIGNATURE") {
     return element.text?.trim()
       || modelT("reportDesigner.elementText");

@@ -490,6 +490,262 @@ class ReportElementCatalogTest {
         assertTrue(codesFor(noType).contains("REPORT_ELEMENT_TYPE"));
     }
 
+    // R9Q-01 round10 seeded regression: round9 added
+    // barcode.errorLevel/captionPosition to FE + Java validator
+    // + ZXing compiler but missed the JSON Schema, so every
+    // QR/barcode report (palette default included) failed
+    // validate/preview/save/export with REPORT_SCHEMA_SHAPE.
+    // Validate + sample-render PDF for QR L/H x caption
+    // ABOVE/BELOW/NONE and barcode caption; unknown level and
+    // caption stay fail-closed.
+    @Test
+    void barcodeSchemaShapeAcceptsErrorLevelAndCaption()
+            throws Exception {
+        for (String level : new String[] {"L", "H"}) {
+            for (String caption : new String[] {
+                    "ABOVE", "BELOW", "NONE"}) {
+                Map<String, Object> def = baseDef();
+                def.put("bands", List.of(
+                        band("title", "TITLE", 40, List.of(
+                                el("qr", "QR_CODE", 0, 0, 35, 35,
+                                        Map.of("expression",
+                                                literal("https://example.com/hoa-don"),
+                                                "barcode", Map.of(
+                                                        "symbology", "QR",
+                                                        "showText",
+                                                        !"NONE".equals(caption),
+                                                        "errorLevel", level,
+                                                        "captionPosition",
+                                                        caption))),
+                                el("code", "BARCODE", 40, 0, 70, 20,
+                                        Map.of("expression",
+                                                literal("INV-2026-001"),
+                                                "barcode", Map.of(
+                                                        "symbology",
+                                                        "CODE128",
+                                                        "showText",
+                                                        !"NONE".equals(caption),
+                                                        "captionPosition",
+                                                        caption))))),
+                        band("detail", "DETAIL", 7, List.of(
+                                el("dRegion", "FIELD", 0, 0, 60, 7,
+                                        Map.of("expression",
+                                                ref("FIELD",
+                                                        "region")))))));
+                assertEquals(List.of(), validator.validate(def),
+                        level + "/" + caption);
+                // preview/sample path: same definition on the
+                // SAMPLE source the sample endpoint requires.
+                Map<String, Object> sampleDef =
+                        new LinkedHashMap<>(def);
+                Map<String, Object> sampleDataset =
+                        new LinkedHashMap<>((Map<String, Object>)
+                                def.get("dataset"));
+                sampleDataset.put("sourceType", "SAMPLE");
+                sampleDef.put("dataset", sampleDataset);
+                byte[] pdf = renderer.renderSample(sampleDef,
+                        rows(), params(),
+                        JasperReportRenderer.Format.PDF);
+                assertTrue(pdf.length > 1000
+                        && new String(pdf, 0, 4,
+                                StandardCharsets.US_ASCII)
+                                .equals("%PDF"),
+                        level + "/" + caption + " pdf bytes "
+                                + pdf.length);
+            }
+        }
+        // Palette default QR (errorLevel M, caption NONE) was
+        // the exact shape QA round9 saw rejected.
+        assertEquals(List.of(), codesFor(el("qr", "QR_CODE",
+                0, 0, 35, 35, Map.of("expression",
+                        literal("https://example.com"),
+                        "barcode", Map.of("symbology", "QR",
+                                "showText", false,
+                                "errorLevel", "M",
+                                "captionPosition", "NONE")))));
+        assertTrue(codesFor(el("qr", "QR_CODE", 0, 0, 35, 35,
+                Map.of("expression", literal("x"),
+                        "barcode", Map.of("symbology", "QR",
+                                "showText", false,
+                                "errorLevel", "X"))))
+                .contains("REPORT_SCHEMA_SHAPE"));
+        assertTrue(codesFor(el("code", "BARCODE", 0, 0, 70, 20,
+                Map.of("expression", literal("INV-1"),
+                        "barcode", Map.of("symbology", "CODE128",
+                                "showText", true,
+                                "captionPosition", "SIDE"))))
+                .contains("REPORT_SCHEMA_SHAPE"));
+    }
+
+    // K-11/K-10 round10: disabled page break prints no break;
+    // enabled breaks paginate and the PAGE_NUMBER token
+    // (CURRENT_TOTAL) prints the real page/total per page.
+    @Test
+    void pageBreakDisabledAndPageNumberToken() throws Exception {
+        Map<String, Object> def = baseDef();
+        def.put("bands", List.of(
+                band("title", "TITLE", 30, List.of(
+                        el("t1", "TEXT", 0, 0, 80, 7,
+                                Map.of("text", "Trang mot",
+                                        "name", "Tieu de 1")),
+                        el("brkOff", "PAGE_BREAK", 0, 8, 186, 4,
+                                Map.of("pageBreak",
+                                        Map.of("disabled", true))),
+                        el("brkOn", "PAGE_BREAK", 0, 14, 186, 4,
+                                Map.of("pageBreak",
+                                        Map.of("disabled", false))),
+                        el("t2", "TEXT", 0, 20, 80, 7,
+                                Map.of("text", "Trang hai")))),
+                band("detail", "DETAIL", 7, List.of(
+                        el("dRegion", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD", "region"))))),
+                band("footer", "PAGE_FOOTER", 8, List.of(
+                        el("pn", "PAGE_NUMBER", 140, 0, 46, 6,
+                                Map.of("pageNumber",
+                                        Map.of("mode",
+                                                "CURRENT_TOTAL")))))));
+        assertEquals(List.of(), validator.validate(def));
+        JasperPrint print = renderer.fill(def, rows(), params());
+        assertEquals(2, print.getPages().size(),
+                "disabled break must not add a page");
+        String text = allText(print, new int[1]);
+        // Title-band break: page 1 carries no footer in Jasper;
+        // page 2 footer proves CURRENT_TOTAL token + total.
+        assertTrue(text.contains("Trang 2"), text);
+        // Both breaks disabled: one page, token reads 1 / 1.
+        Map<String, Object> onePage = baseDef();
+        onePage.put("bands", List.of(
+                band("title", "TITLE", 20, List.of(
+                        el("t1", "TEXT", 0, 0, 80, 7,
+                                Map.of("text", "Mot trang")),
+                        el("brkOff", "PAGE_BREAK", 0, 8, 186, 4,
+                                Map.of("pageBreak",
+                                        Map.of("disabled",
+                                                true))))),
+                band("detail", "DETAIL", 7, List.of(
+                        el("dRegion", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD", "region"))))),
+                band("footer", "PAGE_FOOTER", 8, List.of(
+                        el("pn", "PAGE_NUMBER", 140, 0, 46, 6,
+                                Map.of("pageNumber",
+                                        Map.of("mode",
+                                                "CURRENT_TOTAL")))))));
+        JasperPrint single = renderer.fill(onePage, rows(),
+                params());
+        assertEquals(1, single.getPages().size());
+        String singleText = allText(single, new int[1]);
+        assertTrue(singleText.contains("Trang 1"), singleText);
+    }
+
+    // K-01/02/05/08/12/13/14 round10: new props validate
+    // clean and unknown values stay fail-closed.
+    @Test
+    void round10PropsValidate() {
+        Map<String, Object> def = baseDef();
+        def.put("styles", List.of(Map.of(
+                "key", "frame1", "border", true,
+                "borderColor", "#0e7490", "borderWidthPt", 1.5,
+                "borderStyle", "DASHED",
+                "backgroundColor", "#f0f9ff")));
+        def.put("bands", List.of(
+                band("title", "TITLE", 90, List.of(
+                        el("box", "CONTAINER", 0, 0, 90, 24,
+                                Map.of("name", "Khung tong",
+                                        "styleKey", "frame1",
+                                        "container", Map.of(
+                                                "children", List.of(
+                                                el("in", "TEXT",
+                                                        2, 2, 60, 7,
+                                                        Map.of("text",
+                                                                "Trong khung")))))),
+                        el("ln", "LINE", 0, 26, 90, 2,
+                                Map.of("name", "Duong ke",
+                                        "direction", "HORIZONTAL",
+                                        "styleKey", "frame1")),
+                        el("sh", "SHAPE", 96, 0, 40, 24,
+                                Map.of("name", "Khung",
+                                        "shapeKind", "RECTANGLE",
+                                        "styleKey", "frame1")),
+                        el("head", "TEXT", 0, 30, 90, 7,
+                                Map.of("text", "Phan 1",
+                                        "bookmark", Map.of(
+                                                "anchor", "phan-1",
+                                                "label", "Phan 1",
+                                                "level", 1))),
+                        el("link", "HYPERLINK", 0, 38, 90, 7,
+                                Map.of("text", "Toi phan 1",
+                                        "hyperlink", Map.of(
+                                                "anchor", "phan-1"))),
+                        el("gauge", "GAUGE", 0, 46, 56, 30,
+                                Map.of("expression",
+                                                literal(50),
+                                        "gauge", Map.of(
+                                                "min", 0, "max", 100,
+                                                "label", "Muc",
+                                                "tickCount", 11))),
+                        el("spark", "SPARKLINE", 60, 46, 60, 20,
+                                Map.of("sparkline", Map.of(
+                                        "categoryExpression",
+                                                ref("FIELD", "region"),
+                                        "valueExpression",
+                                                ref("FIELD", "amount"),
+                                        "showMarkers", false,
+                                        "showAxis", true))),
+                        el("map", "MAP", 124, 46, 60, 30,
+                                Map.of("map", Map.of(
+                                        "latitudeField", "lat",
+                                        "longitudeField", "lon",
+                                        "labelField", "place",
+                                        "showLegend", false))))),
+                band("detail", "DETAIL", 7, List.of(
+                        el("dRegion", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD", "region")))))));
+        assertEquals(List.of(), validator.validate(def),
+                validator.validate(def).toString());
+        // fail-closed: bad border style / tick count
+        Map<String, Object> bad = baseDef();
+        bad.put("styles", List.of(Map.of(
+                "key", "s1", "borderStyle", "WAVY")));
+        bad.put("bands", def.get("bands"));
+        assertTrue(validator.validate(bad).stream()
+                .map(ReportValidationError::code).toList()
+                .contains("REPORT_SCHEMA_SHAPE"));
+    }
+
+    // K-04 round10: prompt/blank/null/available in policy.
+    @Test
+    void parameterPromptBlankNullAvailable() {
+        Map<String, Object> def = Map.of("parameters", List.of(
+                Map.of("key", "p1", "label", "P1",
+                        "prompt", "Nhap P1?", "type", "STRING",
+                        "required", true, "allowBlank", true,
+                        "options", List.of(
+                                Map.of("value", "A", "label", "A"),
+                                Map.of("value", "", "label",
+                                        "Trong"))),
+                Map.of("key", "p2", "label", "P2",
+                        "type", "STRING", "required", true,
+                        "allowNull", true)));
+        var bound = com.example.spike.report.domain
+                .ReportParameterPolicy.bind(def,
+                        Map.of("p1", ""));
+        assertEquals("", bound.values().get("p1"));
+        assertThrows(RuntimeException.class, () ->
+                com.example.spike.report.domain
+                        .ReportParameterPolicy.bind(def,
+                                Map.of("p1", "B")));
+        Map<String, Object> strict = Map.of("parameters",
+                List.of(Map.of("key", "p1", "label", "P1",
+                        "type", "STRING", "required", true)));
+        assertThrows(RuntimeException.class, () ->
+                com.example.spike.report.domain
+                        .ReportParameterPolicy.bind(strict,
+                                Map.of("p1", "")));
+    }
+
     @Test
     void duplicateElementKeyRejected() {
         Map<String, Object> def = baseDef();

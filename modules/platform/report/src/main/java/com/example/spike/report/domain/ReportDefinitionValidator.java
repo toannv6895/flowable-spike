@@ -95,7 +95,7 @@ public final class ReportDefinitionValidator {
     public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
             "key", "type", "x", "y", "width", "height", "styleKey", "printWhen",
-            "conditionalStyle", "bookmark");
+            "conditionalStyle", "bookmark", "name");
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
@@ -119,6 +119,7 @@ public final class ReportDefinitionValidator {
             Map.entry("MAP", Set.of("map")),
             Map.entry("HYPERLINK", Set.of("text", "hyperlink")),
             Map.entry("PAGE_NUMBER", Set.of("pageNumber")),
+            Map.entry("PAGE_BREAK", Set.of("pageBreak")),
             Map.entry("DATE_TIME", Set.of("expression", "format")),
             Map.entry("SPI", Set.of("spi", "align")));
     public static final Set<String> CHART_TYPES =
@@ -426,6 +427,20 @@ public final class ReportDefinitionValidator {
                         "Tham số không được dùng tên hệ thống");
             }
             String type = str(param.get("type"));
+            for (String flag : List.of("allowBlank", "allowNull")) {
+                if (param.get(flag) != null
+                        && !(param.get(flag) instanceof Boolean)) {
+                    ctx.error("REPORT_PARAMETER_PROPS",
+                            path + "." + flag,
+                            "Tuỳ chọn tham số phải là đúng/sai");
+                }
+            }
+            if (param.get("prompt") != null
+                    && (str(param.get("prompt")) == null
+                        || str(param.get("prompt")).length() > 200)) {
+                ctx.error("REPORT_PARAMETER_PROPS", path + ".prompt",
+                        "Câu hỏi tham số tối đa 200 ký tự");
+            }
             if (!ReportParameterPolicy.TYPES.contains(type)) {
                 ctx.error("REPORT_PARAMETER_TYPE", path,
                         "Kiểu tham số không thuộc danh sách cho phép");
@@ -556,7 +571,8 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_STYLE_FONT", path + ".fontSizePt",
                         "Cỡ chữ phải từ 6 đến 72pt");
             }
-            for (String prop : List.of("color", "backgroundColor")) {
+            for (String prop : List.of("color", "backgroundColor",
+                    "borderColor")) {
                 Object colour = style.get(prop);
                 if (colour != null
                         && !(colour instanceof String text
@@ -590,6 +606,23 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_STYLE_LINE_SPACING",
                         path + ".lineSpacing",
                         "Giãn dòng phải từ 0,8 đến 3");
+            }
+            Object borderStyle = style.get("borderStyle");
+            if (borderStyle != null && !Set.of(
+                    "SOLID", "DASHED", "DOTTED")
+                    .contains(str(borderStyle))) {
+                ctx.error("REPORT_STYLE_BORDER", path + ".borderStyle",
+                        "Kiểu nét viền phải là SOLID, DASHED hoặc DOTTED");
+            }
+            Object borderWidth = style.get("borderWidthPt");
+            if (borderWidth != null
+                    && (!(borderWidth instanceof Number n)
+                        || !Double.isFinite(n.doubleValue())
+                        || n.doubleValue() < 0.25
+                        || n.doubleValue() > 6)) {
+                ctx.error("REPORT_STYLE_BORDER",
+                        path + ".borderWidthPt",
+                        "Độ dày viền phải từ 0,25 đến 6pt");
             }
             for (String prop : List.of("underline", "strikethrough")) {
                 Object flag = style.get(prop);
@@ -1504,8 +1537,18 @@ public final class ReportDefinitionValidator {
                 Map<String, Object> gauge = requireProps(ctx, element, "gauge",
                         path, "REPORT_GAUGE_PROPS");
                 if (gauge != null) {
-                    checkUnknownKeys(ctx, gauge, Set.of("min", "max", "label"), path + ".gauge",
-                            "REPORT_GAUGE_PROPS");
+                    checkUnknownKeys(ctx, gauge,
+                            Set.of("min", "max", "label", "tickCount"),
+                            path + ".gauge", "REPORT_GAUGE_PROPS");
+                    if (gauge.get("tickCount") != null
+                            && (!(gauge.get("tickCount")
+                                    instanceof Number ticks)
+                                || ticks.intValue() < 2
+                                || ticks.intValue() > 20)) {
+                        ctx.error("REPORT_GAUGE_PROPS",
+                                path + ".gauge.tickCount",
+                                "Số vạch chia phải từ 2 đến 20");
+                    }
                     if (!(gauge.get("min") instanceof Number min)
                             || !(gauge.get("max") instanceof Number max)
                             || !Double.isFinite(min.doubleValue())
@@ -1526,7 +1569,8 @@ public final class ReportDefinitionValidator {
                 if (sparkline != null) {
                     checkUnknownKeys(ctx, sparkline,
                             Set.of("categoryExpression", "valueExpression",
-                                    "valueField"),
+                                    "valueField", "showMarkers",
+                                    "showAxis"),
                             path + ".sparkline", "REPORT_SPARKLINE_PROPS");
                     if (sparkline.get("valueField") != null) {
                         String valueField = str(sparkline.get("valueField"));
@@ -3269,7 +3313,8 @@ public final class ReportDefinitionValidator {
         }
         checkUnknownKeys(ctx, mapProps,
                 Set.of("latitudeField", "longitudeField", "labelField",
-                        "regionField", "valueField", "aggregation"),
+                        "regionField", "valueField", "aggregation",
+                        "showLegend"),
                 path + ".map", "REPORT_MAP_PROPS");
         if (mapProps.get("regionField") != null) {
             if (!ctx.fields.contains(str(mapProps.get("regionField")))) {

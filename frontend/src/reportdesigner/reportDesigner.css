@@ -2421,3 +2421,27 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-properties .rd-row {
   grid-template-columns: 112px minmax(0, 1fr);
 }
+
+/* Team I round10 R9Q-03/04: folded section pitch back inside
+   36-40 (sparse was 51/59 from summary40 + padding14 + gap4 +
+   border; chart overflowed 705>687). Closed fold drops the
+   flex gap, sparse sections lose the top padding and summary
+   38; space-evenly still spreads the fill so dead grows only
+   by free/(sections+1). SPI medium density (dead 82, sparse
+   row48 would overflow): row42/summary38. */
+.rd-prop-fold:not([open]) { gap: 0; }
+.rd-prop-body--sparse { gap: 6px; }
+.rd-prop-body--sparse > .rd-prop-section + .rd-prop-section {
+  padding-top: 0;
+}
+.rd-prop-body--sparse .rd-prop-summary {
+  min-height: 38px; height: 38px;
+}
+.rd-prop-body--spi { gap: 6px; }
+.rd-prop-body--spi .rd-row { min-height: 42px; }
+.rd-prop-body--spi .rd-prop-summary {
+  min-height: 38px; height: 38px;
+}
+.rd-properties .rd-row .ant-segmented-item-label {
+  padding: 0 4px;
+}

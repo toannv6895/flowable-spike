@@ -183,8 +183,12 @@ export function styleBookmarkApplies(type: ElementType): boolean {
 export function displaySectionApplies(type: ElementType): boolean {
   // R6: chart/image have no live text block (UX28-05) — their
   // background/border live in the folded "Khung" (frame) section.
+  // K-01/02/05 round10: container/shape/line own background +
+  // border in Basic content, so Display would duplicate them.
   return type !== "TABLE" && type !== "PAGE_BREAK"
-    && type !== "CHART" && type !== "IMAGE";
+    && type !== "CHART" && type !== "IMAGE"
+    && type !== "CONTAINER" && type !== "SHAPE"
+    && type !== "LINE";
 }
 
 export function frameSectionApplies(type: ElementType): boolean {
