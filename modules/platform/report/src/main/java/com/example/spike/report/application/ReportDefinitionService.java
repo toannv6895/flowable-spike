@@ -17,6 +17,7 @@ import com.example.spike.report.domain.ReportAclPolicy;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.example.spike.report.domain.ReportFlowLayout;
+import com.example.spike.report.domain.ReportLegacyNormalizer;
 
 /**
  * Draft/published lifecycle and per-report ACL administration for
@@ -229,9 +230,14 @@ public class ReportDefinitionService implements ReportDefinitionPort {
     public List<Version> versions(String tenant, String user,
                                   Set<String> groups,
                                   String reportKey) {
+        // Load boundary: a stored legacy definition reaches
+        // the designer in canonical spelling (children /
+        // headerMode / style align / checkbox label / sizing)
+        // without rewriting the stored version.
         return findVersions(tenant, user, groups, reportKey).stream()
                 .map(v -> new Version(v.version(), v.status(),
-                        v.definition()))
+                        ReportLegacyNormalizer.normalize(
+                                v.definition())))
                 .toList();
     }
 

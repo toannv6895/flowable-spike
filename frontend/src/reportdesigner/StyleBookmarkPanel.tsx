@@ -8,6 +8,9 @@ import {
   uploadTenantFont, type SharedStyleInfo, type TenantFontInfo,
 } from "./reportApi";
 import {
+  REPORT_LIMITS, bookmarkApplies, clampLength, uniqueBookmarkAnchor,
+} from "./reportLimits";
+import {
   ROTATABLE_TYPES, ROTATION_DEGREES,
   type ReportDefinition, type ReportElement, type ReportStyle,
 } from "./reportTypes";
@@ -294,6 +297,7 @@ export function StyleBookmarkPanel({
             })} />
         </div>
       )}
+      {bookmarkApplies(primary.type) && (
       <div className="rd-row">
         <span>{t("reportPanels.gapBookmark")}</span>
         <Switch size="small" disabled={locked} style={{ flex: "none", width: 44 }}
@@ -301,16 +305,23 @@ export function StyleBookmarkPanel({
           checked={!!bookmark}
           onChange={(v) => patchPrimary?.({
             bookmark: v ? {
-              anchor: primary.key.replace(/[^A-Za-z0-9_-]/g, "_"),
-              label: primary.text?.slice(0, 200) || primary.key,
+              anchor: uniqueBookmarkAnchor(
+                primary.key.replace(/[^A-Za-z0-9_-]/g, "_"),
+                anchors),
+              label: clampLength(primary.text ?? "",
+                REPORT_LIMITS.bookmarkLabelMaxLength)
+                || clampLength(primary.key,
+                  REPORT_LIMITS.bookmarkLabelMaxLength),
               level: 1,
             } : undefined,
           })} />
       </div>
+      )}
       {bookmark && (
         <>
           <div className="rd-row">
             <Input size="small" className="rd-grow" disabled={locked}
+              maxLength={REPORT_LIMITS.bookmarkLabelMaxLength}
               aria-label={t("reportPanels.gapBookmarkLabel")}
               value={bookmark.label}
               onChange={(e) => patchPrimary?.({
@@ -319,7 +330,11 @@ export function StyleBookmarkPanel({
             <Select size="small" disabled={locked}
               aria-label={t("reportPanels.gapBookmarkLevel")}
               value={bookmark.level ?? 1}
-              options={[1, 2, 3].map((n) => ({ value: n, label: n }))}
+              options={Array.from({
+                length: REPORT_LIMITS.tocMaxLevel.max
+                  - REPORT_LIMITS.tocMaxLevel.min + 1,
+              }, (_v, i) => REPORT_LIMITS.tocMaxLevel.min + i)
+                .map((n) => ({ value: n, label: n }))}
               onChange={(level) => patchPrimary?.({
                 bookmark: { ...bookmark, level: level as 1 | 2 | 3 },
               })} />

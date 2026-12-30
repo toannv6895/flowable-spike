@@ -23,15 +23,18 @@ import java.util.regex.Pattern;
 public final class ReportDefinitionValidator {
 
     public static final int SUPPORTED_SCHEMA_VERSION = 1;
-    public static final int MAX_GROUPS = 3;
-    public static final int MAX_EXPRESSION_DEPTH = 32;
-    public static final int MAX_EXPRESSION_NODES = 500;
-    public static final int MAX_ROWS_LIMIT = 100_000;
-    /** Total elements across bands/containers (schema: 500/band). */
-    public static final int MAX_ELEMENTS = 1_000;
-    /** Geometry ceiling: page sizes are A4/A5/LETTER, so anything
-     * near metres is a layout/compile bomb, not a report. */
-    public static final double MAX_GEOMETRY_MM = 2_000;
+    // Caps live in ReportLimits (one named home, schema-pinned);
+    // these delegates keep the validator's public surface stable.
+    public static final int MAX_GROUPS = ReportLimits.MAX_GROUPS;
+    public static final int MAX_EXPRESSION_DEPTH =
+            ReportLimits.MAX_EXPRESSION_DEPTH;
+    public static final int MAX_EXPRESSION_NODES =
+            ReportLimits.MAX_EXPRESSION_NODES;
+    public static final int MAX_ROWS_LIMIT =
+            ReportLimits.MAX_ROWS_LIMIT;
+    public static final int MAX_ELEMENTS = ReportLimits.MAX_ELEMENTS;
+    public static final double MAX_GEOMETRY_MM =
+            ReportLimits.MAX_GEOMETRY_MM;
     /** Diagnostic codes owned by the dependency-graph gate. */
     private static final Set<String> DAG_CODES = Set.of(
             "REPORT_DEPENDENCY_CYCLE", "REPORT_TAINT_AGGREGATE",
@@ -119,7 +122,8 @@ public final class ReportDefinitionValidator {
             "RICH_TEXT", "MATRIX", "CROSSTAB", "CONTAINER", "PAGE_BREAK",
             "TOC", "SUBREPORT", "CHECKBOX", "GAUGE", "SPARKLINE", "MAP",
             "HYPERLINK", "DATE_TIME", "SPI");
-    public static final int MAX_SUBREPORTS = 10;
+    public static final int MAX_SUBREPORTS =
+            ReportLimits.MAX_SUBREPORTS;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
             "key", "type", "x", "y", "width", "height", "styleKey", "printWhen",
             "conditionalStyle", "bookmark", "rotationDeg");
@@ -505,7 +509,7 @@ public final class ReportDefinitionValidator {
                                 + "theo tham số cha");
             }
             List<Map<String, Object>> options = list(param.get("options"));
-            if (options.size() > 200) {
+            if (options.size() > ReportLimits.MAX_PARAMETER_OPTIONS) {
                 ctx.error("REPORT_PARAMETER_OPTIONS", path,
                         "Tham số lựa chọn khai quá nhiều giá trị");
             }
@@ -652,7 +656,7 @@ public final class ReportDefinitionValidator {
                 continue;
             }
             if (!(entry.getValue() instanceof List<?> groups)
-                    || groups.size() > 100) {
+                    || groups.size() > ReportLimits.MAX_PERMISSION_GROUPS) {
                 ctx.error("REPORT_PERMISSIONS", path,
                         "Danh sách nhóm cho một quyền tối đa 100 nhóm");
                 continue;
@@ -660,7 +664,9 @@ public final class ReportDefinitionValidator {
             Set<String> seen = new HashSet<>();
             for (Object group : groups) {
                 if (!(group instanceof String name)
-                        || name.isBlank() || name.length() > 255
+                        || name.isBlank()
+                        || name.length()
+                                > ReportLimits.MAX_PERMISSION_GROUP_NAME_CHARS
                         || !seen.add(name)) {
                     ctx.error("REPORT_PERMISSIONS", path,
                             "Tên nhóm phân quyền không hợp lệ hoặc bị trùng");
@@ -674,7 +680,7 @@ public final class ReportDefinitionValidator {
      * feeds these to Color.decode/Jasper unchecked otherwise. */
     private void validateStyles(Ctx ctx,
                                 List<Map<String, Object>> styles) {
-        if (styles.size() > 100) {
+        if (styles.size() > ReportLimits.MAX_STYLES) {
             ctx.error("REPORT_STYLE_LIMIT", "$.styles",
                     "Báo cáo khai quá nhiều kiểu trình bày");
         }
@@ -839,7 +845,7 @@ public final class ReportDefinitionValidator {
         // field with an allowlisted operator; the resolver also
         // refuses sensitive/masked fields at render time.
         List<Map<String, Object>> filters = list(dataset.get("filters"));
-        if (filters.size() > 20) {
+        if (filters.size() > ReportLimits.MAX_DATASET_FILTERS) {
             ctx.error("REPORT_DATASET_FILTER", "$.dataset.filters",
                     "Báo cáo khai quá nhiều bộ lọc cố định");
         }
@@ -895,7 +901,9 @@ public final class ReportDefinitionValidator {
         }
         List<Map<String, Object>> detailFields =
                 list(detail.get("fields"));
-        if (detailFields.isEmpty() || detailFields.size() > 200) {
+        if (detailFields.isEmpty()
+                || detailFields.size()
+                        > ReportLimits.MAX_DATASET_FIELDS) {
             ctx.error("REPORT_DETAIL", "$.dataset.detail.fields",
                     "Dòng con phải khai từ 1 đến 200 trường");
             return;
@@ -932,7 +940,9 @@ public final class ReportDefinitionValidator {
             return;
         }
         List<Map<String, Object>> secondaries = list(raw);
-        if (secondaries.isEmpty() || secondaries.size() > 5) {
+        if (secondaries.isEmpty()
+                || secondaries.size()
+                        > ReportLimits.MAX_SECONDARY_DATASETS) {
             ctx.error("REPORT_SECONDARY", "$.dataset.secondaryDatasets",
                     "Dataset phụ phải khai từ 1 đến 5 nguồn có tên");
             return;
@@ -982,7 +992,9 @@ public final class ReportDefinitionValidator {
             }
             List<Map<String, Object>> fields = list(
                     secondary.get("fields"));
-            if (fields.isEmpty() || fields.size() > 200) {
+            if (fields.isEmpty()
+                    || fields.size()
+                            > ReportLimits.MAX_DATASET_FIELDS) {
                 ctx.error("REPORT_SECONDARY",
                         "$.dataset.secondaryDatasets.fields",
                         "Dataset phụ phải khai từ 1 đến 200 trường");
@@ -1056,7 +1068,8 @@ public final class ReportDefinitionValidator {
             }
             if (group.containsKey("label")
                     && (!(group.get("label") instanceof String label)
-                            || label.length() > 200)) {
+                            || label.length()
+                                    > ReportLimits.MAX_LABEL_CHARS)) {
                 ctx.error("REPORT_GROUP_FIELD", groupPath + ".label",
                         "Nhãn nhóm phải là chữ tối đa 200 ký tự");
             }
@@ -1388,7 +1401,8 @@ public final class ReportDefinitionValidator {
         }
         Object watermark = page.get("watermark");
         if (watermark != null && (!(watermark instanceof String text)
-                || text.length() > 100)) {
+                || text.length()
+                        > ReportLimits.MAX_WATERMARK_CHARS)) {
             ctx.error("REPORT_PAGE_WATERMARK", "$.page.watermark",
                     "Chữ mờ nền tối đa 100 ký tự");
         }
@@ -1769,9 +1783,12 @@ public final class ReportDefinitionValidator {
                     label = str(element.get("text"));
                 }
                 if (label == null || label.isBlank()
-                        || label.length() > 200) {
+                        || label.length()
+                                > ReportLimits.MAX_CHECKBOX_LABEL_CHARS) {
                     ctx.error("REPORT_CHECKBOX_PROPS", path + ".checkbox.label",
-                            "Nhãn ô chọn phải là chữ tối đa 200 ký tự");
+                            "Nhãn ô chọn phải là chữ tối đa "
+                                    + ReportLimits.MAX_CHECKBOX_LABEL_CHARS
+                                    + " ký tự");
                 }
             }
             case "GAUGE" -> {
@@ -1793,6 +1810,17 @@ public final class ReportDefinitionValidator {
                             || min.doubleValue() >= max.doubleValue()) {
                         ctx.error("REPORT_GAUGE_PROPS", path + ".gauge",
                                 "Đồng hồ đo cần min < max, cả hai là số hữu hạn");
+                    }
+                    String gaugeLabel = str(gauge.get("label"));
+                    if (gauge.containsKey("label")
+                            && (gaugeLabel == null
+                                    || gaugeLabel.length()
+                                            > ReportLimits.MAX_GAUGE_LABEL_CHARS)) {
+                        ctx.error("REPORT_GAUGE_PROPS",
+                                path + ".gauge.label",
+                                "Nhãn đồng hồ đo phải là chữ tối đa "
+                                        + ReportLimits.MAX_GAUGE_LABEL_CHARS
+                                        + " ký tự");
                     }
                 }
                 if (format != null && !isAllowedNumberFormat(format)) {
@@ -1877,9 +1905,11 @@ public final class ReportDefinitionValidator {
             }
             return;
         }
-        if (!(text instanceof String s) || s.length() > 5000) {
+        if (!(text instanceof String s)
+                || s.length() > ReportLimits.MAX_TEXT_CHARS) {
             ctx.error("REPORT_ELEMENT_PROPS", path + ".text",
-                    "Nội dung chữ phải là chuỗi tối đa 5000 ký tự");
+                    "Nội dung chữ phải là chuỗi tối đa "
+                            + ReportLimits.MAX_TEXT_CHARS + " ký tự");
             return;
         }
         // Placeholder {{field}} chi o TEXT (validateTextProp
@@ -1969,7 +1999,7 @@ public final class ReportDefinitionValidator {
         }
         Object alt = props.get("altText");
         if (alt != null && (!(alt instanceof String text)
-                || text.length() > 300
+                || text.length() > ReportLimits.MAX_ALT_TEXT_CHARS
                 || text.chars().anyMatch(ch -> ch < 0x20))) {
             ctx.error("REPORT_IMAGE_PROPS", path + ".image.altText",
                     "Chữ thay thế ảnh tối đa 300 ký tự, không chứa ký tự điều khiển");
@@ -2142,7 +2172,8 @@ public final class ReportDefinitionValidator {
         }
         String label = str(rowNumber.get("label"));
         if (rowNumber.containsKey("label")
-                && (label == null || label.length() > 50)) {
+                && (label == null || label.length()
+                        > ReportLimits.MAX_ROW_NUMBER_LABEL_CHARS)) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.rowNumber.label",
                     "Nhãn số thứ tự tối đa 50 ký tự");
         }
@@ -2543,7 +2574,7 @@ public final class ReportDefinitionValidator {
                 new int[]{0});
         List<?> rawColumns = rawList(table.get("columns"));
         List<Map<String, Object>> columns = list(table.get("columns"));
-        if (rawColumns == null || rawColumns.isEmpty() || rawColumns.size() > 50
+        if (rawColumns == null || rawColumns.isEmpty() || rawColumns.size() > ReportLimits.MAX_TABLE_COLUMNS
                 || rawColumns.size() != columns.size()) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                     "Bảng phải có từ 1 đến 50 cột hợp lệ");
@@ -2569,7 +2600,8 @@ public final class ReportDefinitionValidator {
             String label = str(column.get("label"));
             if (columnKey == null || columnKey.isBlank()
                     || !columnKeys.add(columnKey)
-                    || label == null || label.length() > 200) {
+                    || label == null || label.length()
+                        > ReportLimits.MAX_LABEL_CHARS) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "Cột bảng phải có khoá duy nhất và nhãn tối đa 200 ký tự");
             }
@@ -2982,7 +3014,8 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, label, Set.of("text", "colSpan", "align"),
                 path, "REPORT_TABLE_PROPS");
         String text = str(label.get("text"));
-        if (text == null || text.isBlank() || text.length() > 200) {
+        if (text == null || text.isBlank()
+                || text.length() > ReportLimits.MAX_LABEL_CHARS) {
             ctx.error("REPORT_TABLE_PROPS", path + ".text",
                     "Nhãn chân bảng phải có chữ tối đa 200 ký tự");
         }
@@ -3076,7 +3109,8 @@ public final class ReportDefinitionValidator {
         if (raw == null) {
             return;
         }
-        if (!(raw instanceof List<?> groups) || groups.size() > 20
+        if (!(raw instanceof List<?> groups)
+                || groups.size() > ReportLimits.MAX_COLUMN_GROUPS
                 || depth >= ReportColumnLayout.MAX_GROUP_DEPTH) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.columnGroups",
                     "Nhóm cột vượt giới hạn số lượng hoặc cấp lồng");
@@ -3122,13 +3156,16 @@ public final class ReportDefinitionValidator {
             String label = str(group.get("label"));
             if (key == null || !KEY.matcher(key).matches()
                     || label == null || label.isBlank()
-                    || label.length() > 200) {
+                    || label.length()
+                            > ReportLimits.MAX_LABEL_CHARS) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columnGroups",
                         "Nhóm cột phải có khoá và nhãn tối đa 200 ký tự");
             }
             Object children = group.get("children");
             if (!(children instanceof List<?> childList)
-                    || childList.isEmpty() || childList.size() > 50) {
+                    || childList.isEmpty()
+                    || childList.size()
+                            > ReportLimits.MAX_COLUMN_GROUP_CHILDREN) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columnGroups",
                         "Nhóm cột phải có từ 1 đến 50 phần tử con");
                 continue;
@@ -3170,9 +3207,28 @@ public final class ReportDefinitionValidator {
                     "Loại biểu đồ không thuộc danh sách cho phép");
         }
         String title = str(chart.get("title"));
-        if (chart.containsKey("title") && (title == null || title.length() > 200)) {
+        if (chart.containsKey("title")
+                && (title == null
+                        || title.length()
+                                > ReportLimits.MAX_CHART_TITLE_CHARS)) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.title",
-                    "Tiêu đề biểu đồ phải là chữ tối đa 200 ký tự");
+                    "Tiêu đề biểu đồ phải là chữ tối đa "
+                            + ReportLimits.MAX_CHART_TITLE_CHARS
+                            + " ký tự");
+        }
+        for (String axisTitle : List.of("categoryAxisTitle",
+                "valueAxisTitle")) {
+            String axis = str(chart.get(axisTitle));
+            if (chart.containsKey(axisTitle)
+                    && (axis == null
+                            || axis.length()
+                                    > ReportLimits.MAX_CHART_AXIS_TITLE_CHARS)) {
+                ctx.error("REPORT_CHART_PROPS",
+                        path + ".chart." + axisTitle,
+                        "Tiêu đề trục biểu đồ phải là chữ tối đa "
+                                + ReportLimits.MAX_CHART_AXIS_TITLE_CHARS
+                                + " ký tự");
+            }
         }
         boolean gantt = "GANTT".equals(str(chart.get("chartType")));
         requireNestedExpression(ctx, chart, "categoryExpression",
@@ -3451,7 +3507,8 @@ public final class ReportDefinitionValidator {
         }
         if (spec.containsKey("rowLabel")
                 && (!(spec.get("rowLabel") instanceof String rowLabel)
-                        || rowLabel.length() > 200)) {
+                        || rowLabel.length()
+                                > ReportLimits.MAX_LABEL_CHARS)) {
             ctx.error("REPORT_CROSSTAB_PROPS",
                     path + ".crosstab.rowLabel",
                     "Nhãn hàng bảng chéo phải là chữ tối đa 200 ký tự");
@@ -3481,10 +3538,14 @@ public final class ReportDefinitionValidator {
                 ? container.get("children") : container.get("elements");
         List<?> rawChildren = rawList(raw);
         List<Map<String, Object>> children = list(raw);
-        if (rawChildren == null || rawChildren.isEmpty() || rawChildren.size() > 20
+        if (rawChildren == null || rawChildren.isEmpty()
+                || rawChildren.size()
+                        > ReportLimits.MAX_CONTAINER_CHILDREN
                 || rawChildren.size() != children.size()) {
             ctx.error("REPORT_CONTAINER_PROPS", path + ".container.children",
-                    "Khung chứa phải có từ 1 đến 20 phần tử con hợp lệ");
+                    "Khung chứa phải có từ 1 đến "
+                            + ReportLimits.MAX_CONTAINER_CHILDREN
+                            + " phần tử con hợp lệ");
             return;
         }
         for (Map<String, Object> child : children) {
@@ -3527,7 +3588,7 @@ public final class ReportDefinitionValidator {
             }
         }
         if (!entries.isEmpty()) {
-            if (entries.size() > 100) {
+            if (entries.size() > ReportLimits.MAX_TOC_ENTRIES) {
                 ctx.error("REPORT_TOC_ENTRIES", path + ".toc.entries",
                         "Mục lục tối đa 100 mục");
             }
@@ -3545,7 +3606,8 @@ public final class ReportDefinitionValidator {
                 String label = str(entry.get("label"));
                 Object level = entry.get("level");
                 if (label == null || label.isBlank()
-                        || label.length() > 200
+                        || label.length()
+                                > ReportLimits.MAX_LABEL_CHARS
                         || level != null && (!(level instanceof Number n)
                                 || n.intValue() < 1
                                 || n.intValue() > 3
@@ -3598,7 +3660,9 @@ public final class ReportDefinitionValidator {
             List<?> rawParameters = rawList(subreport.get("parameters"));
             List<Map<String, Object>> parameters = list(subreport.get("parameters"));
             if (subreport.containsKey("parameters")
-                    && (rawParameters == null || rawParameters.size() > 20
+                    && (rawParameters == null
+                            || rawParameters.size()
+                                    > ReportLimits.MAX_SUBREPORT_PARAMETERS
                             || rawParameters.size() != parameters.size())) {
                 ctx.error("REPORT_SUBREPORT_PROPS", path + ".subreport.parameters",
                         "Tham số báo cáo con tối đa 20 mục hợp lệ");
@@ -3686,7 +3750,8 @@ public final class ReportDefinitionValidator {
 
     private void validateHyperlink(Ctx ctx, Map<String, Object> element, String path) {
         String text = str(element.get("text"));
-        if (text == null || text.isEmpty() || text.length() > 200) {
+        if (text == null || text.isEmpty()
+                || text.length() > ReportLimits.MAX_LABEL_CHARS) {
             ctx.error("REPORT_HYPERLINK_PROPS", path + ".text",
                     "Liên kết phải khai chữ hiển thị tối đa 200 ký tự");
         }
@@ -3742,7 +3807,8 @@ public final class ReportDefinitionValidator {
             ctx.bookmarkAnchors.add(anchor);
         }
         String label = str(bookmark.get("label"));
-        if (label == null || label.isBlank() || label.length() > 200) {
+        if (label == null || label.isBlank()
+                || label.length() > ReportLimits.MAX_LABEL_CHARS) {
             ctx.error("REPORT_BOOKMARK_LABEL", path + ".bookmark.label",
                     "Nhãn mục lục tối đa 200 ký tự");
         }

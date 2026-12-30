@@ -83,6 +83,13 @@ import {
   visibleParameterOptions,
 } from "./parameterLogic";
 import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
+import {
+  REPORT_LIMITS, barcodeLiteralMaxLength, canAdd, canAddDatasetFilter,
+  canAddSecondary, canRemove, clampContainerChildGeometry, clampFormat,
+  clampGaugeMax, clampGaugeMin, clampLength, containerChildGeometryMax,
+  detailFieldSeed, excludeUsedOptions, firstFieldKeyOfTypes,
+  groupBandAvailable, isValidParameterDefault, mergeBag,
+} from "./reportLimits";
 import { PropSection } from "./PropSection";
 import {
   TEXT_BEARING_TYPES, displaySectionApplies, frameSectionApplies,
@@ -2394,6 +2401,10 @@ export default function ReportDesigner({
               || !value.bands.some((b) => b.type === type))
             .map((type) => ({
               key: type, label: BAND_LABEL[type],
+              disabled: (type === "GROUP_HEADER"
+                || type === "GROUP_FOOTER")
+                && !groupBandAvailable(value.groups ?? [],
+                  value.bands, type),
               onClick: () => emit(addBand(value, type)),
             })),
         }}>
@@ -2690,6 +2701,7 @@ export default function ReportDesigner({
                           ? { ...f, key: e.target.value } : f) },
                   } }, false)} />
                 <Input size="small" className="rd-grow" disabled={locked}
+                  maxLength={REPORT_LIMITS.datasetFieldLabelMaxLength}
                   aria-label={t('reportDesigner.detailFieldLabel', [i + 1])}
                   value={field.label}
                   onChange={(e) => emit({ ...value, dataset: {
@@ -2736,18 +2748,18 @@ export default function ReportDesigner({
               </div>
             ))}
             <div className="rd-inline rd-prop-actions">
-              <Button size="small" disabled={locked}
+              <Button size="small" disabled={locked
+                  || !canAdd(value.dataset.detail!.fields.length,
+                    REPORT_LIMITS.datasetFieldsMax)}
                 icon={<PlusOutlined aria-hidden />}
                 onClick={() => emit({ ...value, dataset: {
                   ...value.dataset,
                   detail: { ...value.dataset.detail!,
-                    fields: [...value.dataset.detail!.fields, {
-                      key: uniqueKeyFrom(new Set([
+                    fields: [...value.dataset.detail!.fields,
+                      detailFieldSeed(uniqueKeyFrom(new Set([
                         ...value.dataset.fields.map((f) => f.key),
                         ...value.dataset.detail!.fields.map((f) => f.key),
-                      ]), `detailField${value.dataset.detail!.fields.length + 1}`),
-                      label: "", type: "STRING" as const,
-                    }] },
+                      ]), `detailField${value.dataset.detail!.fields.length + 1}`))] },
                 } })}>
                 {t('reportDesigner.addDetailField')}
               </Button>
@@ -2764,10 +2776,8 @@ export default function ReportDesigner({
             icon={<PlusOutlined aria-hidden />}
             onClick={() => emit({ ...value, dataset: {
               ...value.dataset,
-              detail: { childField: "lines", fields: [{
-                key: "detailField1", label: "",
-                type: "STRING" as const,
-              }] },
+              detail: { childField: "lines",
+                fields: [detailFieldSeed("detailField1")] },
             } })}>
             {t('reportDesigner.addDetailField')}
           </Button>
@@ -2865,25 +2875,38 @@ export default function ReportDesigner({
                 } })} />
             </div>
           ))}
-          <Button size="small" disabled={locked}
+          <Button size="small" disabled={locked
+              || !canAddSecondary(
+                (value.dataset.secondaryDatasets ?? []).length,
+                dataSources.length)}
             icon={<PlusOutlined aria-hidden />}
-            onClick={() => emit({ ...value, dataset: {
-              ...value.dataset,
-              secondaryDatasets: [
-                ...(value.dataset.secondaryDatasets ?? []), {
-                  name: uniqueKeyFrom(new Set(
-                    (value.dataset.secondaryDatasets ?? [])
-                      .map((s) => s.name)),
-                    `header${(value.dataset.secondaryDatasets
-                      ?? []).length + 1}`),
-                  sourceType: "RECORD_TYPE",
-                  // No silent default source/fake field (F C3):
-                  // the author picks the source, fields load
-                  // from it; autosave keeps the draft meanwhile.
-                  sourceKey: "",
-                  fields: [],
-                }],
-            } })}>
+            onClick={async () => {
+              // Valid seed only (A28): a real source whose fields
+              // load non-empty; never sourceKey:"" / fields:[].
+              const source = dataSources.find((candidate) =>
+                !(value.dataset.secondaryDatasets ?? []).some(
+                  (s) => s.sourceKey === candidate.key))
+                ?? dataSources[0];
+              if (!source) return;
+              const fields = onLoadTableSourceFields
+                ? await onLoadTableSourceFields(source.key) : [];
+              if (fields.length === 0) return;
+              emit({ ...value, dataset: {
+                ...value.dataset,
+                secondaryDatasets: [
+                  ...(value.dataset.secondaryDatasets ?? []), {
+                    name: uniqueKeyFrom(new Set(
+                      (value.dataset.secondaryDatasets ?? [])
+                        .map((s) => s.name)),
+                      `header${(value.dataset.secondaryDatasets
+                        ?? []).length + 1}`),
+                    sourceType: "RECORD_TYPE",
+                    sourceKey: source.key,
+                    fields: fields.slice(0,
+                      REPORT_LIMITS.datasetFieldsMax),
+                  }],
+              } });
+            }}>
             {t('reportDesigner.addSecondary')}
           </Button>
         </div>
@@ -2936,14 +2959,18 @@ export default function ReportDesigner({
                 } })} />
             </div>
           ))}
-          <Button size="small" disabled={locked}
+          <Button size="small" disabled={locked
+              || !canAddDatasetFilter(
+                (value.dataset.filters ?? []).length,
+                value.dataset.fields.length,
+                (value.parameters ?? []).length)}
             icon={<PlusOutlined aria-hidden />}
             onClick={() => emit({ ...value, dataset: {
               ...value.dataset,
               filters: [...(value.dataset.filters ?? []), {
-                field: value.dataset.fields[0]?.key ?? "",
+                field: value.dataset.fields[0].key,
                 operator: "EQ" as const,
-                parameter: value.parameters?.[0]?.key ?? "",
+                parameter: (value.parameters ?? [])[0].key,
               }],
             } })}>
             {t('reportDesigner.addDatasetFilter')}
@@ -4613,8 +4640,12 @@ export default function ReportDesigner({
                 placeholder={t('reportDesigner.formatCustomHint')}
                 value={primary.format ?? ""} options={formatOptions}
                 filterOption={false}
+                maxLength={REPORT_LIMITS.formatMaxLength}
                 onChange={(format) => patchPrimary({
-                  format: format || undefined,
+                  format: clampFormat(format,
+                    boundField?.type
+                      ?? (primary.type === "DATE_TIME"
+                        ? "DATETIME" : undefined)) || undefined,
                 }, `format:${primary.key}`)} />
             ), primary.format
               ? resetButton(t('reportDesigner.resetFormat'),
@@ -4653,7 +4684,9 @@ export default function ReportDesigner({
             { id: "text.font-family",
               changed: !!primaryStyle?.fontFamily })}
             {propRow(t('reportDesigner.fontSize'), (
-              <InputNumber size="small" min={7} max={36} disabled={locked}
+              <InputNumber size="small"
+                min={REPORT_LIMITS.fontSizePt.min}
+                max={REPORT_LIMITS.fontSizePt.max} disabled={locked}
                 className="rd-grow"
                 aria-label={t('reportDesigner.fontSizePt')} addonAfter="pt"
                 value={primaryStyle?.fontSizePt ?? 11}
@@ -4702,6 +4735,7 @@ export default function ReportDesigner({
                 <label className="rd-row rd-row-col">
                   <span>{t('reportDesigner.content')}</span>
                   <Input.TextArea size="small" className="rd-full"
+                    maxLength={REPORT_LIMITS.textMaxLength}
                     disabled={locked} rows={2} value={primary.text ?? ""}
                     placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
                     onChange={(e) => patchPrimary(
@@ -4765,60 +4799,6 @@ export default function ReportDesigner({
                 </div>
               </div>
             )}
-            {primary.type === "SPI" && propRow(
-              t('reportDesigner.amountWordsField'), (
-              <Select size="small" className="rd-grow"
-                disabled={locked}
-                aria-label={t('reportDesigner.amountWordsField')}
-                placeholder={t('reportDesigner.chooseTotalField')}
-                value={primary.spi?.properties?.expression
-                  ? `total:${String(
-                      primary.spi.properties.field ?? "")}`
-                  : typeof primary.spi?.properties?.field
-                      === "string"
-                    ? primary.spi.properties.field : undefined}
-                options={[
-                  ...amountWordsTotalColumns(value)
-                    .map((c) => ({
-                      value: `total:${c.key}`,
-                      label: t(
-                        'reportDesigner.amountWordsTotalOption',
-                        [c.label]),
-                    })),
-                  ...value.dataset.fields
-                    .filter((fld) => !fld.sensitive
-                      && (fld.type === "MONEY"
-                        || fld.type === "NUMBER")
-                      && !isIndexLikeField(fld)
-                      && !isQuantityLikeField(fld)
-                      && !SYSTEM_FIELD_KEYS.has(fld.key))
-                    .map((fld) => ({
-                      value: fld.key,
-                      label: fieldDisplayLabel(fld),
-                    })),
-                ]}
-                onChange={(selected: string) => {
-                  const totalColumn = selected
-                    .startsWith("total:")
-                    ? amountWordsTotalColumns(value)
-                        .find((c) => c.key
-                          === selected.slice(6))
-                    : undefined;
-                  patchPrimary({
-                    spi: { key: "amount-words-vi", version: 1,
-                      properties: {
-                        ...primary.spi?.properties,
-                        field: totalColumn
-                          ? totalColumn.key : selected,
-                        expression: totalColumn
-                          ? amountWordsTotalExpression(
-                              totalColumn)
-                          : undefined,
-                      } },
-                  });
-                }} />
-            ), undefined, { id: "amount-words.field",
-              changed: !!primary.spi?.properties?.field })}
             {primary.type === "TABLE" && primary.table && (() => {
               const tStyle = tableStyleOf(primary.table);
               const patchColumn = (i: number,
@@ -5314,7 +5294,9 @@ export default function ReportDesigner({
                   title={t("reportTable.row")}>
                 {propRow(t("reportTable.rowMinHeight"), (
                   <InputNumber size="small" className="rd-grow"
-                    min={3} max={40} step={1} disabled={locked}
+                    min={REPORT_LIMITS.tableRowMinHeightMm.min}
+                    max={REPORT_LIMITS.tableRowMinHeightMm.max}
+                    step={1} disabled={locked}
                     aria-label={t("reportTable.rowMinHeight")}
                     value={primary.table.rows?.detail?.minHeightMm}
                     placeholder={t("reportTable.auto")} addonAfter="mm"
@@ -5389,7 +5371,7 @@ export default function ReportDesigner({
                   {propRow(t("reportTable.rowNumberLabel"), (
                     <Input size="small" className="rd-grow" disabled={locked}
                       aria-label={t("reportTable.rowNumberLabel")}
-                      maxLength={50}
+                      maxLength={REPORT_LIMITS.tableRowNumberLabelMaxLength}
                       value={primary.table.rowNumber.label ?? "STT"}
                       onChange={(e) => patchTable({ rowNumber: {
                         ...primary.table!.rowNumber!, enabled: true,
@@ -5972,7 +5954,8 @@ export default function ReportDesigner({
                 {(primary.table.footerMode ?? "SUMMARY") !== "NONE"
                   && propRow(t("reportTable.footerLabel"), (
                   <Input size="small" className="rd-grow"
-                    disabled={locked} maxLength={100}
+                    disabled={locked}
+                    maxLength={REPORT_LIMITS.tableFooterLabelMaxLength}
                     aria-label={t("reportTable.footerLabel")}
                     value={primary.table.footerLabel?.text ?? ""}
                     onChange={(e) => patchTable({
@@ -6002,7 +5985,8 @@ export default function ReportDesigner({
                 {(value.groups ?? []).length > 0
                   && propRow(t("reportTable.groupFooterLabel"), (
                   <Input size="small" className="rd-grow"
-                    disabled={locked} maxLength={100}
+                    disabled={locked}
+                    maxLength={REPORT_LIMITS.tableFooterLabelMaxLength}
                     aria-label={t("reportTable.groupFooterLabel")}
                     value={primary.table.groupFooterLabel?.text ?? ""}
                     onChange={(e) => patchTable({
@@ -6038,7 +6022,9 @@ export default function ReportDesigner({
                 ] as const).map(([rowKey, labelKey]) => propRow(
                   t(labelKey), (
                   <InputNumber size="small" className="rd-grow"
-                    min={3} max={60} step={1} disabled={locked}
+                    min={REPORT_LIMITS.tableRowMinHeightMm.min}
+                    max={REPORT_LIMITS.tableRowMinHeightMm.max}
+                    step={1} disabled={locked}
                     aria-label={t(labelKey)}
                     value={primary.table!.rows?.[rowKey]?.minHeightMm}
                     placeholder={t("reportTable.auto")} addonAfter="mm"
@@ -6117,9 +6103,11 @@ export default function ReportDesigner({
                       const start = area?.selectionStart ?? text.length;
                       const end = area?.selectionEnd ?? text.length;
                       const selected = text.slice(start, end) || t('reportDesigner.textWord');
-                      patchPrimary({ text: text.slice(0, start)
+                      patchPrimary({ text: clampLength(
+                        text.slice(0, start)
                         + "<" + tag + ">" + selected + "</" + tag + ">"
-                        + text.slice(end) });
+                        + text.slice(end),
+                        REPORT_LIMITS.textMaxLength) });
                     }}>
                     {tag === "b" ? t('reportDesigner.bold') : tag === "i" ? t('reportDesigner.italic')
                       : t('reportDesigner.underline')}
@@ -6127,8 +6115,9 @@ export default function ReportDesigner({
                 ))}
                 <Button size="small" disabled={locked}
                   aria-label={t('reportDesigner.lineBreak')}
-                  onClick={() => patchPrimary({
-                    text: (primary.text ?? "") + "<br>" })}>
+                    onClick={() => patchPrimary({
+                      text: clampLength((primary.text ?? "") + "<br>",
+                        REPORT_LIMITS.textMaxLength) })}>
                   {t('reportDesigner.lineBreak')}
                 </Button>
               </div>
@@ -6138,6 +6127,9 @@ export default function ReportDesigner({
                 <label className="rd-row rd-row-col">
                   <span>{t('reportDesigner.content')}</span>
                   <Input.TextArea size="small" className="rd-full"
+                    maxLength={primary.type === "HYPERLINK"
+                      ? REPORT_LIMITS.hyperlinkTextMaxLength
+                      : REPORT_LIMITS.textMaxLength}
                     id={primary.type === "RICH_TEXT"
                       ? "rd-rich-text" : undefined}
                     disabled={locked} rows={3} value={primary.text ?? ""}
@@ -6149,6 +6141,7 @@ export default function ReportDesigner({
             {primary.type === "HYPERLINK" && propRow(t('reportDesigner.address'), (
               <span className="rd-hyperlink-field">
                 <Input size="small" className="rd-grow" disabled={locked}
+                  maxLength={REPORT_LIMITS.hyperlinkUrlMaxLength}
                   status={hyperlinkUrlIssue(primary.hyperlink?.url)
                     ? "error" : undefined}
                   value={primary.hyperlink?.url ?? ""}
@@ -6174,17 +6167,21 @@ export default function ReportDesigner({
                 <Segmented size="small" block disabled={locked}
                   aria-label={t('reportDesigner.imageSource')}
                   value={primary.expression ? "DATA" : "UPLOAD"}
-                  onChange={(mode) => patchPrimary({
-                    expression: mode === "UPLOAD" ? undefined
-                      : { kind: "FIELD",
-                          ref: value.dataset.fields.find(
-                            (f) => f.type === "IMAGE_REF")?.key
-                            ?? value.dataset.fields[0]?.key ?? "" },
-                  })}
+                  onChange={(mode) => {
+                    const ref = firstFieldKeyOfTypes(
+                      value.dataset.fields, ["IMAGE_REF"]);
+                    if (mode !== "UPLOAD" && !ref) return;
+                    patchPrimary({
+                      expression: mode === "UPLOAD" ? undefined
+                        : { kind: "FIELD", ref: ref! },
+                    });
+                  }}
                   options={[
                     { value: "UPLOAD",
                       label: t('reportDesigner.imageSourceUpload') },
                     { value: "DATA",
+                      disabled: !firstFieldKeyOfTypes(
+                        value.dataset.fields, ["IMAGE_REF"]),
                       label: t('reportDesigner.imageSourceData') },
                   ]} />
               ))}
@@ -6314,11 +6311,15 @@ export default function ReportDesigner({
                             [c.label]),
                         })),
                       ...value.dataset.fields
-                        .filter((f) => (f.type === "NUMBER"
-                          || f.type === "MONEY") && !f.sensitive)
-                        .map((f) => ({
-                          value: f.key,
-                          label: fieldDisplayLabel(f),
+                        .filter((fld) => !fld.sensitive
+                          && (fld.type === "MONEY"
+                            || fld.type === "NUMBER")
+                          && !isIndexLikeField(fld)
+                          && !isQuantityLikeField(fld)
+                          && !SYSTEM_FIELD_KEYS.has(fld.key))
+                        .map((fld) => ({
+                          value: fld.key,
+                          label: fieldDisplayLabel(fld),
                         })),
                     ]}
                     onChange={(selected: string) => {
@@ -6399,6 +6400,7 @@ export default function ReportDesigner({
             {primary.type === "QR_CODE" && propRow(
               t('reportDesigner.qrFreeValue'), (
               <Input size="small" className="rd-grow" disabled={locked}
+                maxLength={REPORT_LIMITS.qrValueMaxLength}
                 aria-label={t('reportDesigner.qrFreeValue')}
                 placeholder={t('reportDesigner.qrFreeValuePlaceholder')}
                 value={primary.expression?.kind === "LITERAL"
@@ -6413,6 +6415,8 @@ export default function ReportDesigner({
               <>
                 {propRow(t('reportDesigner.barcodeFreeValue'), (
                   <Input size="small" className="rd-grow" disabled={locked}
+                    maxLength={barcodeLiteralMaxLength(
+                      primary.barcode?.symbology)}
                     aria-label={t('reportDesigner.barcodeFreeValue')}
                     placeholder={t('reportDesigner.barcodeFreeValuePlaceholder')}
                     value={primary.expression?.kind === "LITERAL"
@@ -6430,10 +6434,16 @@ export default function ReportDesigner({
                       value: x, label: BARCODE_SYMBOLOGY_LABELS[x],
                     }))}
                     onChange={(symbology) => patchPrimary({
-                      barcode: {
+                      barcode: mergeBag(primary.barcode, {
                         symbology,
                         showText: primary.barcode?.showText ?? true,
-                      },
+                      }),
+                      ...(primary.expression?.kind === "LITERAL"
+                        ? { expression: { kind: "LITERAL" as const,
+                            value: clampLength(
+                              String(primary.expression.value ?? ""),
+                              barcodeLiteralMaxLength(symbology)) } }
+                        : {}),
                     })} />
                 ))}
                 <label className="rd-switch-row">
@@ -6441,47 +6451,58 @@ export default function ReportDesigner({
                   <Switch size="small" disabled={locked} aria-label={t('reportDesigner.showTextUnderBarcode')} title={t('reportDesigner.showTextUnderBarcode')}
                     checked={primary.barcode?.showText ?? true}
                     onChange={(showText) => patchPrimary({
-                      barcode: {
+                      barcode: mergeBag(primary.barcode, {
                         symbology: primary.barcode?.symbology ?? "CODE128",
                         showText,
-                      },
+                      }),
                     })} />
                 </label>
               </>
             )}
             {primary.type === "CHECKBOX" && propRow(t('reportDesigner.label'), (
               <Input size="small" className="rd-grow" disabled={locked}
+                maxLength={REPORT_LIMITS.checkboxLabelMaxLength}
                 value={primary.checkbox?.label ?? ""}
                 onChange={(e) => patchPrimary({
-                  checkbox: { label: e.target.value },
+                  checkbox: mergeBag(primary.checkbox,
+                    { label: e.target.value }),
+                  text: undefined,
                 })} />
             ))}
             {primary.type === "GAUGE" && (
               <>
                 {propRow(t('reportDesigner.label'), (
                   <Input size="small" className="rd-grow" disabled={locked}
+                    maxLength={REPORT_LIMITS.gaugeLabelMaxLength}
                     aria-label={t('reportDesigner.gaugeLabelAria')}
                     value={primary.gauge?.label ?? ""}
                     onChange={(e) => patchPrimary({
-                      gauge: { min: primary.gauge?.min ?? 0,
+                      gauge: mergeBag(primary.gauge, {
+                        min: primary.gauge?.min ?? 0,
                         max: primary.gauge?.max ?? 100,
-                        label: e.target.value },
+                        label: e.target.value }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.minimum'), (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.min ?? 0}
+                    max={(primary.gauge?.max ?? 100) - 1}
                     onChange={(v) => patchPrimary({
-                      gauge: { min: v ?? 0, max: primary.gauge?.max ?? 100,
-                        label: primary.gauge?.label },
+                      gauge: mergeBag(primary.gauge, {
+                        min: clampGaugeMin(v ?? 0,
+                          primary.gauge?.max ?? 100),
+                        max: primary.gauge?.max ?? 100 }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.maximum'), (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.max ?? 100}
+                    min={(primary.gauge?.min ?? 0) + 1}
                     onChange={(v) => patchPrimary({
-                      gauge: { min: primary.gauge?.min ?? 0, max: v ?? 100,
-                        label: primary.gauge?.label },
+                      gauge: mergeBag(primary.gauge, {
+                        min: primary.gauge?.min ?? 0,
+                        max: clampGaugeMax(v ?? 100,
+                          primary.gauge?.min ?? 0) }),
                     })} />
                 ))}
               </>
@@ -6500,6 +6521,7 @@ export default function ReportDesigner({
                 ))}
                 {propRow(t('reportDesigner.title'), (
                   <Input size="small" className="rd-grow" disabled={locked}
+                    maxLength={REPORT_LIMITS.chartTitleMaxLength}
                     value={primary.chart?.title ?? ""}
                     onChange={(e) => patchPrimary({
                       chart: {
@@ -6572,7 +6594,9 @@ export default function ReportDesigner({
                       }))
                   : (
                     <div className="rd-inline rd-prop-actions">
-                      <Button size="small" disabled={locked}
+                      <Button size="small" disabled={locked
+                          || !firstFieldKeyOfTypes(
+                            value.dataset.fields, ["STRING"])}
                         icon={<PlusOutlined aria-hidden />}
                         onClick={() => patchPrimary({
                           chart: {
@@ -6580,10 +6604,8 @@ export default function ReportDesigner({
                               ?? "COLUMN",
                             ...primary.chart,
                             seriesExpression: { kind: "FIELD",
-                              ref: value.dataset.fields.find(
-                                (f) => f.type === "STRING")?.key
-                                ?? value.dataset.fields[0]?.key
-                                ?? "" },
+                              ref: firstFieldKeyOfTypes(
+                                value.dataset.fields, ["STRING"])! },
                           },
                         })}>
                         {t('reportDesigner.chartAddSeries')}
@@ -6615,15 +6637,13 @@ export default function ReportDesigner({
                     disabled={locked}
                     value={primary.matrix?.rowField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
-                    options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: fieldDisplayLabel(f),
-                    }))}
+                    options={excludeUsedOptions(
+                      value.dataset.fields.map((f) => ({
+                        value: f.key, label: fieldDisplayLabel(f),
+                      })), [primary.matrix?.colField ?? ""],
+                      primary.matrix?.rowField)}
                     onChange={(rowField) => patchPrimary({
-                      matrix: {
-                        rowField, colField: primary.matrix?.colField ?? "",
-                        valueExpression: primary.matrix?.valueExpression,
-                        aggregation: primary.matrix?.aggregation ?? "SUM",
-                      },
+                      matrix: mergeBag(primary.matrix, { rowField }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.columnField'), (
@@ -6631,16 +6651,13 @@ export default function ReportDesigner({
                     disabled={locked}
                     value={primary.matrix?.colField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
-                    options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: fieldDisplayLabel(f),
-                    }))}
+                    options={excludeUsedOptions(
+                      value.dataset.fields.map((f) => ({
+                        value: f.key, label: fieldDisplayLabel(f),
+                      })), [primary.matrix?.rowField ?? ""],
+                      primary.matrix?.colField)}
                     onChange={(colField) => patchPrimary({
-                      matrix: {
-                        rowField: primary.matrix?.rowField ?? "",
-                        colField,
-                        valueExpression: primary.matrix?.valueExpression,
-                        aggregation: primary.matrix?.aggregation ?? "SUM",
-                      },
+                      matrix: mergeBag(primary.matrix, { colField }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.aggregation'), (
@@ -6650,23 +6667,14 @@ export default function ReportDesigner({
                       value: x, label: AGGREGATION_LABEL[x] ?? x,
                     }))}
                     onChange={(aggregation) => patchPrimary({
-                      matrix: {
-                        rowField: primary.matrix?.rowField ?? "",
-                        colField: primary.matrix?.colField ?? "",
-                        valueExpression: primary.matrix?.valueExpression,
-                        aggregation,
-                      },
+                      matrix: mergeBag(primary.matrix, { aggregation }),
                     })} />
                 ))}
                 {expressionRow(t('reportDesigner.value'),
                   primary.matrix?.valueExpression,
                   (expr) => patchPrimary({
-                    matrix: {
-                      rowField: primary.matrix?.rowField ?? "",
-                      colField: primary.matrix?.colField ?? "",
-                      valueExpression: expr,
-                      aggregation: primary.matrix?.aggregation ?? "SUM",
-                    },
+                    matrix: mergeBag(primary.matrix,
+                      { valueExpression: expr }),
                   }))}
               </>
             )}
@@ -6677,16 +6685,15 @@ export default function ReportDesigner({
                     disabled={locked} aria-label={t('reportDesigner.crosstabRowFieldAria')}
                     value={primary.crosstab?.rowField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
-                    options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: fieldDisplayLabel(f) }))}
+                    options={excludeUsedOptions(
+                      value.dataset.fields.map((f) => ({
+                        value: f.key, label: fieldDisplayLabel(f) })),
+                      [primary.crosstab?.columnField ?? "",
+                        ...(primary.crosstab?.aggregation === "COUNT"
+                          ? [] : [primary.crosstab?.measureField ?? ""])],
+                      primary.crosstab?.rowField)}
                     onChange={(rowField) => patchPrimary({
-                      crosstab: { rowField,
-                        columnField: primary.crosstab?.columnField ?? "",
-                        measureField: primary.crosstab?.measureField ?? "",
-                        aggregation: primary.crosstab?.aggregation ?? "SUM",
-                        rowLabel: primary.crosstab?.rowLabel,
-                        format: primary.crosstab?.format,
-                        showTotals: primary.crosstab?.showTotals },
+                      crosstab: mergeBag(primary.crosstab, { rowField }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.columnField'), (
@@ -6694,17 +6701,16 @@ export default function ReportDesigner({
                     disabled={locked} aria-label={t('reportDesigner.crosstabColumnFieldAria')}
                     value={primary.crosstab?.columnField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
-                    options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: fieldDisplayLabel(f) }))}
+                    options={excludeUsedOptions(
+                      value.dataset.fields.map((f) => ({
+                        value: f.key, label: fieldDisplayLabel(f) })),
+                      [primary.crosstab?.rowField ?? "",
+                        ...(primary.crosstab?.aggregation === "COUNT"
+                          ? [] : [primary.crosstab?.measureField ?? ""])],
+                      primary.crosstab?.columnField)}
                     onChange={(columnField) => patchPrimary({
-                      crosstab: {
-                        rowField: primary.crosstab?.rowField ?? "",
-                        columnField,
-                        measureField: primary.crosstab?.measureField ?? "",
-                        aggregation: primary.crosstab?.aggregation ?? "SUM",
-                        rowLabel: primary.crosstab?.rowLabel,
-                        format: primary.crosstab?.format,
-                        showTotals: primary.crosstab?.showTotals },
+                      crosstab: mergeBag(primary.crosstab,
+                        { columnField }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.measureField'), (
@@ -6712,19 +6718,19 @@ export default function ReportDesigner({
                     disabled={locked} aria-label={t('reportDesigner.crosstabMeasureFieldAria')}
                     value={primary.crosstab?.measureField || undefined}
                     placeholder={t('reportDesigner.chooseNumberField')}
-                    options={value.dataset.fields
-                      .filter((f) => f.type === "NUMBER"
-                        || f.type === "MONEY")
-                      .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
+                    options={excludeUsedOptions(
+                      value.dataset.fields
+                        .filter((f) => f.type === "NUMBER"
+                          || f.type === "MONEY")
+                        .map((f) => ({ value: f.key,
+                          label: fieldDisplayLabel(f) })),
+                      primary.crosstab?.aggregation === "COUNT" ? []
+                        : [primary.crosstab?.rowField ?? "",
+                            primary.crosstab?.columnField ?? ""],
+                      primary.crosstab?.measureField)}
                     onChange={(measureField) => patchPrimary({
-                      crosstab: {
-                        rowField: primary.crosstab?.rowField ?? "",
-                        columnField: primary.crosstab?.columnField ?? "",
-                        measureField,
-                        aggregation: primary.crosstab?.aggregation ?? "SUM",
-                        rowLabel: primary.crosstab?.rowLabel,
-                        format: primary.crosstab?.format,
-                        showTotals: primary.crosstab?.showTotals },
+                      crosstab: mergeBag(primary.crosstab,
+                        { measureField }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.aggregation'), (
@@ -6734,29 +6740,18 @@ export default function ReportDesigner({
                     options={CROSSTAB_AGGREGATIONS.map((x) => ({
                       value: x, label: AGGREGATION_LABEL[x] ?? x }))}
                     onChange={(aggregation) => patchPrimary({
-                      crosstab: {
-                        rowField: primary.crosstab?.rowField ?? "",
-                        columnField: primary.crosstab?.columnField ?? "",
-                        measureField: primary.crosstab?.measureField ?? "",
-                        aggregation,
-                        rowLabel: primary.crosstab?.rowLabel,
-                        format: primary.crosstab?.format,
-                        showTotals: primary.crosstab?.showTotals },
+                      crosstab: mergeBag(primary.crosstab,
+                        { aggregation }),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.rowLabel'), (
                   <Input size="small" className="rd-grow" disabled={locked}
+                    maxLength={REPORT_LIMITS.crosstabRowLabelMaxLength}
                     aria-label={t('reportDesigner.crosstabRowLabelAria')}
                     value={primary.crosstab?.rowLabel ?? ""}
                     onChange={(e) => patchPrimary({
-                      crosstab: {
-                        rowField: primary.crosstab?.rowField ?? "",
-                        columnField: primary.crosstab?.columnField ?? "",
-                        measureField: primary.crosstab?.measureField ?? "",
-                        aggregation: primary.crosstab?.aggregation ?? "SUM",
-                        rowLabel: e.target.value,
-                        format: primary.crosstab?.format,
-                        showTotals: primary.crosstab?.showTotals },
+                      crosstab: mergeBag(primary.crosstab,
+                        { rowLabel: e.target.value }),
                     })} />
                 ))}
                 <label className="rd-switch-row">
@@ -6765,14 +6760,8 @@ export default function ReportDesigner({
                     aria-label={t('reportDesigner.showCrosstabTotals')}
                     checked={primary.crosstab?.showTotals !== false}
                     onChange={(showTotals) => patchPrimary({
-                      crosstab: {
-                        rowField: primary.crosstab?.rowField ?? "",
-                        columnField: primary.crosstab?.columnField ?? "",
-                        measureField: primary.crosstab?.measureField ?? "",
-                        aggregation: primary.crosstab?.aggregation ?? "SUM",
-                        rowLabel: primary.crosstab?.rowLabel,
-                        format: primary.crosstab?.format,
-                        showTotals },
+                      crosstab: mergeBag(primary.crosstab,
+                        { showTotals }),
                     })} />
                 </label>
               </>
@@ -6812,7 +6801,7 @@ export default function ReportDesigner({
                         options={value.dataset.fields.map((f) => ({
                           value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(regionField) => patchPrimary({
-                          map: { ...primary.map, regionField } })} />
+                          map: mergeBag(primary.map, { regionField }) })} />
                     ))}
                     {propRow(t('reportDesigner.valueField'), (
                       <Select size="small" className="rd-grow" showSearch
@@ -6825,7 +6814,7 @@ export default function ReportDesigner({
                             || f.type === "MONEY")
                           .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(valueField) => patchPrimary({
-                          map: { ...primary.map, valueField } })} />
+                          map: mergeBag(primary.map, { valueField }) })} />
                     ))}
                     {propRow(t('reportDesigner.aggregation'), (
                       <Select size="small" className="rd-grow"
@@ -6836,7 +6825,7 @@ export default function ReportDesigner({
                           { value: "COUNT", label: t('reportDesigner.count') },
                         ]}
                         onChange={(aggregation) => patchPrimary({
-                          map: { ...primary.map, aggregation } })} />
+                          map: mergeBag(primary.map, { aggregation }) })} />
                     ))}
                   </>
                 ) : (
@@ -6846,24 +6835,32 @@ export default function ReportDesigner({
                         disabled={locked} aria-label={t('reportDesigner.latitudeField')}
                         value={primary.map?.latitudeField || undefined}
                         placeholder={t('reportDesigner.chooseNumberField')}
-                        options={value.dataset.fields
-                          .filter((f) => f.type === "NUMBER"
-                            || f.type === "MONEY")
-                          .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
+                        options={excludeUsedOptions(
+                          value.dataset.fields
+                            .filter((f) => f.type === "NUMBER"
+                              || f.type === "MONEY")
+                            .map((f) => ({ value: f.key,
+                              label: fieldDisplayLabel(f) })),
+                          [primary.map?.longitudeField ?? ""],
+                          primary.map?.latitudeField)}
                         onChange={(latitudeField) => patchPrimary({
-                          map: { ...primary.map, latitudeField } })} />
+                          map: mergeBag(primary.map, { latitudeField }) })} />
                     ))}
                     {propRow(t('reportDesigner.longitude'), (
                       <Select size="small" className="rd-grow" showSearch
                         disabled={locked} aria-label={t('reportDesigner.longitudeField')}
                         value={primary.map?.longitudeField || undefined}
                         placeholder={t('reportDesigner.chooseNumberField')}
-                        options={value.dataset.fields
-                          .filter((f) => f.type === "NUMBER"
-                            || f.type === "MONEY")
-                          .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
+                        options={excludeUsedOptions(
+                          value.dataset.fields
+                            .filter((f) => f.type === "NUMBER"
+                              || f.type === "MONEY")
+                            .map((f) => ({ value: f.key,
+                              label: fieldDisplayLabel(f) })),
+                          [primary.map?.latitudeField ?? ""],
+                          primary.map?.longitudeField)}
                         onChange={(longitudeField) => patchPrimary({
-                          map: { ...primary.map, longitudeField } })} />
+                          map: mergeBag(primary.map, { longitudeField }) })} />
                     ))}
                     {propRow(t('reportDesigner.pointLabel'), (
                       <Select size="small" className="rd-grow" showSearch
@@ -6873,7 +6870,7 @@ export default function ReportDesigner({
                         options={value.dataset.fields.map((f) => ({
                           value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(labelField) => patchPrimary({
-                          map: { ...primary.map, labelField } })} />
+                          map: mergeBag(primary.map, { labelField }) })} />
                     ))}
                   </>
                 )}
@@ -6882,13 +6879,13 @@ export default function ReportDesigner({
             {primary.type === "TOC" && (
               <>
                 {propRow(t('reportDesigner.maxLevel'), (
-                  <InputNumber size="small" className="rd-grow" min={1}
-                    max={3} disabled={locked}
+                  <InputNumber size="small" className="rd-grow"
+                    min={REPORT_LIMITS.tocMaxLevel.min}
+                    max={REPORT_LIMITS.tocMaxLevel.max} disabled={locked}
                     aria-label={t('reportDesigner.tocMaxLevelAria')}
                     value={primary.toc?.maxLevel ?? 3}
                     onChange={(v) => patchPrimary({
-                      toc: { maxLevel: v ?? 3,
-                        entries: primary.toc?.entries ?? [] },
+                      toc: mergeBag(primary.toc, { maxLevel: v ?? 3 }),
                     })} />
                 ))}
                 <div className="rd-prop-list">
@@ -6896,13 +6893,14 @@ export default function ReportDesigner({
                     <div key={i} className="rd-prop-list-row">
                       <Input size="small" className="rd-grow"
                         disabled={locked}
+                        maxLength={REPORT_LIMITS.tocLabelMaxLength}
                         aria-label={t('reportDesigner.tocEntryN', [i + 1])}
                         value={entry.label}
                         onChange={(e) => patchPrimary({
-                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                          toc: mergeBag(primary.toc, {
                             entries: (primary.toc?.entries ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, label: e.target.value } : x) },
+                                ? { ...x, label: e.target.value } : x) }),
                         })} />
                       <Select size="small" disabled={locked}
                         aria-label={t('reportDesigner.tocEntryLevel', [i + 1])}
@@ -6910,10 +6908,10 @@ export default function ReportDesigner({
                         options={[1, 2, 3].map((n) => ({
                           value: n, label: t('reportDesigner.levelN', [n]) }))}
                         onChange={(level) => patchPrimary({
-                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                          toc: mergeBag(primary.toc, {
                             entries: (primary.toc?.entries ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, level: level as 1 | 2 | 3 } : x) },
+                                ? { ...x, level: level as 1 | 2 | 3 } : x) }),
                         })} />
                       <Select size="small" allowClear showSearch
                         disabled={locked} className="rd-grow"
@@ -6926,28 +6924,35 @@ export default function ReportDesigner({
                           .map((el) => ({ value: el.key,
                             label: elementDisplayName(value, el) }))}
                         onChange={(anchorKey) => patchPrimary({
-                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                          toc: mergeBag(primary.toc, {
                             entries: (primary.toc?.entries ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, anchorKey } : x) },
+                                ? { ...x, anchorKey } : x) }),
                         })} />
                       <Button size="small" type="text" danger
-                        disabled={locked}
+                        disabled={locked || !canRemove(
+                          (primary.toc?.entries ?? []).length,
+                          REPORT_LIMITS.tocEntries.min)}
                         aria-label={t('reportDesigner.removeTocEntryN', [i + 1])}
                         icon={<DeleteOutlined aria-hidden />}
                         onClick={() => patchPrimary({
-                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                          toc: mergeBag(primary.toc, {
                             entries: (primary.toc?.entries ?? [])
-                              .filter((_x, j) => j !== i) },
+                              .filter((_x, j) => j !== i) }),
                         })} />
                     </div>
                   ))}
-                  <Button size="small" disabled={locked}
+                  <Button size="small" disabled={locked || !canAdd(
+                      (primary.toc?.entries ?? []).length,
+                      REPORT_LIMITS.tocEntries.max)}
                     icon={<PlusOutlined aria-hidden />}
                     onClick={() => patchPrimary({
-                      toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                      toc: mergeBag(primary.toc, {
                         entries: [...(primary.toc?.entries ?? []),
-                          { label: t('reportDesigner.newTocEntry'), level: 1 }] },
+                          { label: clampLength(
+                              t('reportDesigner.newTocEntry'),
+                              REPORT_LIMITS.tocLabelMaxLength),
+                            level: 1 }] }),
                     })}>
                     {t('reportDesigner.addTocEntry')}
                   </Button>
@@ -6976,7 +6981,9 @@ export default function ReportDesigner({
                       const apply = (params:
                         { key: string; label: string }[]) =>
                         patchPrimary({ subreport: { reportKey,
-                          parameters: params.map((p) => ({
+                          parameters: params.slice(0,
+                            REPORT_LIMITS.subreportParametersMax)
+                            .map((p) => ({
                             key: p.key,
                             expression: { kind: "LITERAL" as const,
                               value: "" } })) } });
@@ -6999,18 +7006,21 @@ export default function ReportDesigner({
                         aria-label={t('reportDesigner.chooseSubParam')}
                         placeholder={t('reportDesigner.chooseSubParam')}
                         value={param.key || undefined}
-                        options={(subreportOptions.find((o) =>
-                          o.key === primary.subreport?.reportKey)
-                          ?.parameters ?? [])
-                          .map((p) => ({ value: p.key,
-                            label: p.label }))}
+                        options={excludeUsedOptions(
+                          (subreportOptions.find((o) =>
+                            o.key === primary.subreport?.reportKey)
+                            ?.parameters ?? [])
+                            .map((p) => ({ value: p.key,
+                              label: p.label })),
+                          (primary.subreport?.parameters ?? [])
+                            .filter((_x, j) => j !== i)
+                            .map((x) => x.key),
+                          param.key)}
                         onChange={(key) => patchPrimary({
-                          subreport: {
-                            reportKey: primary.subreport?.reportKey ?? "",
-                            placeholder: primary.subreport?.placeholder,
+                          subreport: mergeBag(primary.subreport, {
                             parameters: (primary.subreport?.parameters ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, key } : x) },
+                                ? { ...x, key } : x) }),
                         })} />
                       <span className="rd-expr-chip"
                         title={expressionLabel(value, param.expression)}>
@@ -7018,27 +7028,26 @@ export default function ReportDesigner({
                       </span>
                       {fxButton(t('reportDesigner.editSubParamValue'),
                         param.expression, (expr) => patchPrimary({
-                          subreport: {
-                            reportKey: primary.subreport?.reportKey ?? "",
-                            placeholder: primary.subreport?.placeholder,
+                          subreport: mergeBag(primary.subreport, {
                             parameters: (primary.subreport?.parameters ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, expression: expr } : x) },
+                                ? { ...x, expression: expr } : x) }),
                         }))}
                       <Button size="small" type="text" danger
                         disabled={locked}
                         aria-label={t('reportDesigner.removeSubParamN', [i + 1])}
                         icon={<DeleteOutlined aria-hidden />}
                         onClick={() => patchPrimary({
-                          subreport: {
-                            reportKey: primary.subreport?.reportKey ?? "",
-                            placeholder: primary.subreport?.placeholder,
+                          subreport: mergeBag(primary.subreport, {
                             parameters: (primary.subreport?.parameters ?? [])
-                              .filter((_x, j) => j !== i) },
+                              .filter((_x, j) => j !== i) }),
                         })} />
                     </div>
                   ))}
                   <Button size="small" disabled={locked
+                      || !canAdd(
+                        (primary.subreport?.parameters ?? []).length,
+                        REPORT_LIMITS.subreportParametersMax)
                       || !(subreportOptions.find((o) =>
                         o.key === primary.subreport?.reportKey)
                         ?.parameters ?? []).some((p) =>
@@ -7053,14 +7062,12 @@ export default function ReportDesigner({
                             .some((x) => x.key === p.key));
                       if (!next) return;
                       patchPrimary({
-                        subreport: {
-                          reportKey: primary.subreport?.reportKey ?? "",
-                            placeholder: primary.subreport?.placeholder,
+                        subreport: mergeBag(primary.subreport, {
                           parameters: [
                             ...(primary.subreport?.parameters ?? []),
                             { key: next.key,
                               expression: { kind: "LITERAL" as const,
-                                value: "" } }] },
+                                value: "" } }] }),
                       });
                     }}>
                     {t('reportDesigner.addParameter')}
@@ -7088,23 +7095,27 @@ export default function ReportDesigner({
                         options={value.dataset.fields.map((f) => ({
                           value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(ref) => patchPrimary({
-                          container: { children:
+                          container: mergeBag(primary.container, {
+                            children:
                             (primary.container?.children ?? [])
                               .map((x, j) => j === i
                                 ? { ...x, expression:
                                     { kind: "FIELD" as const, ref } }
-                                : x) },
+                                : x) }),
                         })} />
                     ) : (
                       <Input size="small" className="rd-grow"
                         disabled={locked}
+                        maxLength={
+                          REPORT_LIMITS.containerChildTextMaxLength}
                         aria-label={t('reportDesigner.childContentN', [i + 1])}
                         value={child.text ?? ""}
                         onChange={(e) => patchPrimary({
-                          container: { children:
+                          container: mergeBag(primary.container, {
+                            children:
                             (primary.container?.children ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, text: e.target.value } : x) },
+                                ? { ...x, text: e.target.value } : x) }),
                         })} />
                     )}
                     <Button size="small" type="text" disabled={locked || i === 0}
@@ -7114,7 +7125,8 @@ export default function ReportDesigner({
                         const children = [...(primary.container?.children ?? [])];
                         [children[i - 1], children[i]] =
                           [children[i], children[i - 1]];
-                        patchPrimary({ container: { children } });
+                        patchPrimary({ container: mergeBag(primary.container,
+                          { children }) });
                       }} />
                     <Button size="small" type="text"
                       disabled={locked
@@ -7125,37 +7137,60 @@ export default function ReportDesigner({
                         const children = [...(primary.container?.children ?? [])];
                         [children[i + 1], children[i]] =
                           [children[i], children[i + 1]];
-                        patchPrimary({ container: { children } });
+                        patchPrimary({ container: mergeBag(primary.container,
+                          { children }) });
                       }} />
                     {(["x", "y", "width", "height"] as const).map((dim) => (
                       <InputNumber key={dim} size="small" min={0}
+                        max={containerChildGeometryMax(dim, {
+                          x: child.x.value, y: child.y.value,
+                          width: child.width.value,
+                          height: child.height.value,
+                        }, { width: primary.width.value,
+                          height: primary.height.value })}
                         style={{ width: 58 }} disabled={locked}
                         aria-label={`${dim} ${i + 1}`}
                         value={child[dim]?.value ?? 0}
                         onChange={(v) => patchPrimary({
-                          container: { children:
+                          container: mergeBag(primary.container, {
+                            children:
                             (primary.container?.children ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, [dim]: mm(v ?? 0) } : x) },
+                                ? { ...x, [dim]: mm(
+                                    clampContainerChildGeometry(dim,
+                                      v ?? 0, {
+                                        x: child.x.value,
+                                        y: child.y.value,
+                                        width: child.width.value,
+                                        height: child.height.value,
+                                      }, { width: primary.width.value,
+                                        height: primary.height.value })) }
+                                : x) }),
                         })} />
                     ))}
                     <Button size="small" type="text" danger
-                      disabled={locked}
+                      disabled={locked || !canRemove(
+                        (primary.container?.children ?? []).length,
+                        REPORT_LIMITS.containerChildren.min)}
                       aria-label={t('reportDesigner.removeChildN', [i + 1])}
                       icon={<DeleteOutlined aria-hidden />}
                       onClick={() => patchPrimary({
-                        container: { children:
+                        container: mergeBag(primary.container, {
+                          children:
                           (primary.container?.children ?? [])
-                            .filter((_x, j) => j !== i) },
+                            .filter((_x, j) => j !== i) }),
                       })} />
                   </div>
                 ))}
                 <div className="rd-inline rd-prop-actions">
-                  <Button size="small" disabled={locked}
+                  <Button size="small" disabled={locked || !canAdd(
+                      (primary.container?.children ?? []).length,
+                      REPORT_LIMITS.containerChildren.max)}
                     icon={<PlusOutlined aria-hidden />}
                     onClick={() => {
                       const children = primary.container?.children ?? [];
-                      patchPrimary({ container: { children: [...children, {
+                      patchPrimary({ container: mergeBag(
+                        primary.container, { children: [...children, {
                         // Unique in the whole definition, not only
                         // among siblings: another container may
                         // already hold childN (B2 duplicate identity).
@@ -7164,22 +7199,26 @@ export default function ReportDesigner({
                         text: t('reportDesigner.content'), x: mm(4),
                         y: mm(4 + children.length * 9),
                         width: mm(80), height: mm(8),
-                      }] } });
+                      }] }) });
                     }}>
                     {t('reportDesigner.addLabel')}
                   </Button>
-                  <Button size="small" disabled={locked}
+                  <Button size="small" disabled={locked || !canAdd(
+                      (primary.container?.children ?? []).length,
+                      REPORT_LIMITS.containerChildren.max)
+                      || value.dataset.fields.length === 0}
                     icon={<PlusOutlined aria-hidden />}
                     onClick={() => {
                       const children = primary.container?.children ?? [];
-                      patchPrimary({ container: { children: [...children, {
+                      patchPrimary({ container: mergeBag(
+                        primary.container, { children: [...children, {
                         key: uniqueKey(value, `child${children.length + 1}`),
                         type: "FIELD" as const,
                         expression: { kind: "FIELD" as const,
-                          ref: value.dataset.fields[0]?.key ?? "" },
+                          ref: value.dataset.fields[0].key },
                         x: mm(4), y: mm(4 + children.length * 9),
                         width: mm(80), height: mm(8),
-                      }] } });
+                      }] }) });
                     }}>
                     {t('reportDesigner.addField')}
                   </Button>
@@ -7227,24 +7266,29 @@ export default function ReportDesigner({
                   aria-label={t('reportDesigner.showQrText')}
                   checked={primary.barcode?.showText ?? false}
                   onChange={(showText) => patchPrimary({
-                    barcode: { symbology: "QR", showText } })} />
+                    barcode: mergeBag(primary.barcode,
+                      { symbology: "QR", showText }) })} />
               </label>
             )}
             {primary.type === "DATE_TIME" && propRow(t('reportDesigner.source'), (
               <Segmented size="small" block disabled={locked}
                 aria-label={t('reportDesigner.dateTimeSource')}
                 value={primary.expression ? "FIELD" : "NOW"}
-                onChange={(mode) => patchPrimary({
-                  expression: mode === "NOW" ? undefined
-                    : { kind: "FIELD",
-                        ref: value.dataset.fields.find(
-                          (f) => f.type === "DATETIME"
-                            || f.type === "DATE")?.key
-                          ?? value.dataset.fields[0]?.key ?? "" },
-                })}
+                onChange={(mode) => {
+                  const ref = firstFieldKeyOfTypes(
+                    value.dataset.fields, ["DATETIME", "DATE"]);
+                  if (mode !== "NOW" && !ref) return;
+                  patchPrimary({
+                    expression: mode === "NOW" ? undefined
+                      : { kind: "FIELD", ref: ref! },
+                  });
+                }}
                 options={[
                   { value: "NOW", label: t('reportDesigner.printTime') },
-                  { value: "FIELD", label: t('reportDesigner.dataField') },
+                  { value: "FIELD",
+                    disabled: !firstFieldKeyOfTypes(
+                      value.dataset.fields, ["DATETIME", "DATE"]),
+                    label: t('reportDesigner.dataField') },
                 ]} />
             ))}
             {primary.type === "SIGNATURE"
@@ -7409,6 +7453,7 @@ export default function ReportDesigner({
         ))}
         {propRow(t('reportDesigner.chartCategoryAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
+            maxLength={REPORT_LIMITS.chartAxisTitleMaxLength}
             aria-label={t('reportDesigner.chartCategoryAxisTitle')}
             value={primary.chart?.categoryAxisTitle ?? ""}
             onChange={(e) => patchPrimary({
@@ -7419,6 +7464,7 @@ export default function ReportDesigner({
         ))}
         {propRow(t('reportDesigner.chartValueAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
+            maxLength={REPORT_LIMITS.chartAxisTitleMaxLength}
             aria-label={t('reportDesigner.chartValueAxisTitle')}
             value={primary.chart?.valueAxisTitle ?? ""}
             onChange={(e) => patchPrimary({
@@ -7482,16 +7528,6 @@ export default function ReportDesigner({
             aria-label={t('reportDesigner.outlineBorder')}
             checked={primaryStyle?.border ?? false}
             onChange={(border) => patchStyle({ border })} />
-        ))}
-        {primary.type === "IMAGE" && propRow(
-          t('reportDesigner.imageAlt'), (
-          <Input size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.imageAlt')}
-            value={primary.image?.altText ?? ""}
-            onChange={(e) => patchPrimary({
-              image: { ...primary.image,
-                altText: e.target.value || undefined },
-            })} />
         ))}
       </PropSection>
       )}
@@ -7670,10 +7706,11 @@ export default function ReportDesigner({
           <Input size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.imageAltText')}
             placeholder={t('reportDesigner.imageAltTextPlaceholder')}
-            maxLength={300}
+            maxLength={REPORT_LIMITS.imageAltTextMaxLength}
             value={primary.image?.altText ?? ""}
             onChange={(e) => patchPrimary({
-              image: { ...primary.image, altText: e.target.value },
+              image: mergeBag(primary.image,
+                { altText: e.target.value || undefined }),
             }, `image-alt:${primary.key}`)} />
         ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
@@ -7699,11 +7736,16 @@ export default function ReportDesigner({
       <PropSection id="band" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.band')}>
         {propRow(t('reportDesigner.height'), (
-          <InputNumber size="small" min={4} step={1} disabled={locked}
+          <InputNumber size="small"
+            min={REPORT_LIMITS.bandHeightMm.min}
+            max={REPORT_LIMITS.bandHeightMm.max}
+            step={1} disabled={locked}
             className="rd-grow" value={selectedBand.height.value}
             addonAfter="mm"
             onChange={(v) => emit(updateBand(value, selectedBand.key,
-              { height: mm(v ?? 4) }))} />
+              { height: mm(Math.min(REPORT_LIMITS.bandHeightMm.max,
+                  Math.max(REPORT_LIMITS.bandHeightMm.min,
+                    v ?? REPORT_LIMITS.bandHeightMm.min))) }))} />
         ))}
         {propRow(t('reportDesigner.repeatOnNewPageShort'), (
           <Switch size="small" disabled={locked}
@@ -7902,7 +7944,9 @@ export default function ReportDesigner({
                 {{ top: t('reportDesigner.marginTop'), bottom: t('reportDesigner.marginBottom'),
                   left: t('reportDesigner.marginLeft'), right: t('reportDesigner.marginRight') }[side]}
               </span>
-              <InputNumber size="small" min={0} max={50} disabled={locked}
+              <InputNumber size="small"
+                min={REPORT_LIMITS.marginMm.min}
+                max={REPORT_LIMITS.marginMm.max} disabled={locked}
                 aria-label={{ top: t('reportDesigner.marginTopAria'),
                   bottom: t('reportDesigner.marginBottomAria'), left: t('reportDesigner.marginLeftAria'),
                   right: t('reportDesigner.marginRightAria') }[side]}
@@ -7927,6 +7971,7 @@ export default function ReportDesigner({
         </div>
         {propRow(t('reportDesigner.watermark'), (
           <Input size="small" className="rd-grow" disabled={locked}
+            maxLength={REPORT_LIMITS.watermarkMaxLength}
             aria-label={t('reportDesigner.watermark')}
             placeholder={t('reportDesigner.nonePlaceholder')} value={value.page.watermark ?? ""}
             onChange={(e) => emit({
@@ -9100,6 +9145,13 @@ export default function ReportDesigner({
           ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
         okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
         okButtonProps={{ disabled: Boolean(!paramDraft?.label.trim()
+          || (paramDraft?.label.length ?? 0)
+            > REPORT_LIMITS.parameterLabelMaxLength
+          || (paramDraft?.options ?? []).length
+            > REPORT_LIMITS.parameterOptionsMax
+          || (paramDraft != null && !paramDraft.multiValue
+            && !isValidParameterDefault(paramDraft.type,
+              paramDraft.defaultValue, paramDraft.options))
           || ((paramDraft?.type === "ENUM" || paramDraft?.dependsOn)
             && (paramDraft.options ?? []).some(
               (o) => o.value === "" || !o.label.trim()
@@ -9127,6 +9179,7 @@ export default function ReportDesigner({
             <label className="rd-row">
               <span>{t('reportDesigner.label')}</span>
               <Input size="small" value={paramDraft.label}
+                maxLength={REPORT_LIMITS.parameterLabelMaxLength}
                 placeholder={t('reportDesigner.parameterLabelExample')}
                 onChange={(e) => setParamDraft({
                   ...paramDraft, label: e.target.value,
@@ -9151,6 +9204,9 @@ export default function ReportDesigner({
                       "RECORD_REF"].includes(type)
                     ? paramDraft.multiValue : undefined,
                   defaultValue: type === "DATE_RANGE"
+                    || !isValidParameterDefault(type,
+                      paramDraft.defaultValue,
+                      type === "ENUM" ? paramDraft.options : undefined)
                     ? undefined : paramDraft.defaultValue,
                   filter: paramDraft.filter
                     ? { ...paramDraft.filter,
@@ -9169,14 +9225,50 @@ export default function ReportDesigner({
               && paramDraft.type !== "DATE_RANGE" && (
             <label className="rd-row">
               <span>{t('reportDesigner.defaultValue')}</span>
-              <Input size="small"
-                value={paramDraft.defaultValue == null
-                    || typeof paramDraft.defaultValue === "object"
-                  ? "" : String(paramDraft.defaultValue)}
-                onChange={(e) => setParamDraft({
-                  ...paramDraft,
-                  defaultValue: e.target.value || undefined,
-                })} />
+              {paramDraft.type === "ENUM" ? (
+                <Select size="small" allowClear
+                  aria-label={t('reportDesigner.defaultValue')}
+                  value={paramDraft.defaultValue == null
+                    ? undefined : String(paramDraft.defaultValue)}
+                  options={(paramDraft.options ?? [])
+                    .filter((o) => o.value !== "")
+                    .map((o) => ({ value: String(o.value),
+                      label: o.label }))}
+                  onChange={(defaultValue) => setParamDraft({
+                    ...paramDraft,
+                    defaultValue: defaultValue || undefined,
+                  })} />
+              ) : paramDraft.type === "BOOLEAN" ? (
+                <Select size="small" allowClear
+                  aria-label={t('reportDesigner.defaultValue')}
+                  value={paramDraft.defaultValue == null
+                    ? undefined : String(paramDraft.defaultValue)}
+                  options={[{ value: "true", label: "true" },
+                    { value: "false", label: "false" }]}
+                  onChange={(defaultValue) => setParamDraft({
+                    ...paramDraft,
+                    defaultValue: defaultValue === undefined
+                      ? undefined : defaultValue === "true",
+                  })} />
+              ) : paramDraft.type === "NUMBER" ? (
+                <InputNumber size="small"
+                  aria-label={t('reportDesigner.defaultValue')}
+                  value={typeof paramDraft.defaultValue === "number"
+                    ? paramDraft.defaultValue : undefined}
+                  onChange={(defaultValue) => setParamDraft({
+                    ...paramDraft,
+                    defaultValue: defaultValue ?? undefined,
+                  })} />
+              ) : (
+                <Input size="small"
+                  value={paramDraft.defaultValue == null
+                      || typeof paramDraft.defaultValue === "object"
+                    ? "" : String(paramDraft.defaultValue)}
+                  onChange={(e) => setParamDraft({
+                    ...paramDraft,
+                    defaultValue: e.target.value || undefined,
+                  })} />
+              )}
             </label>
             )}
             {["ENUM", "STRING", "NUMBER", "RECORD_REF"]
@@ -9201,7 +9293,11 @@ export default function ReportDesigner({
                 placeholder={t('reportDesigner.paramDependsOnNone')}
                 value={paramDraft.dependsOn}
                 options={(value.parameters ?? [])
-                  .filter((p) => p.key !== paramDraft.key)
+                  .filter((_p, index) => {
+                    const own = (value.parameters ?? [])
+                      .findIndex((x) => x.key === paramDraft.key);
+                    return own === -1 || index < own;
+                  })
                   .map((p) => ({ value: p.key, label: p.label }))}
                 onChange={(dependsOn) => setParamDraft({
                   ...paramDraft,
@@ -9236,6 +9332,8 @@ export default function ReportDesigner({
                             ? { ...o, value: e.target.value } : o),
                       })} />
                     <Input size="small" className="rd-grow"
+                      maxLength={
+                        REPORT_LIMITS.parameterOptionLabelMaxLength}
                       aria-label={t('reportDesigner.paramOptionLabel', [i + 1])}
                       value={option.label}
                       onChange={(e) => setParamDraft({
@@ -9268,6 +9366,8 @@ export default function ReportDesigner({
                   </div>
                 ))}
                 <Button size="small" icon={<PlusOutlined aria-hidden />}
+                  disabled={!canAdd((paramDraft.options ?? []).length,
+                    REPORT_LIMITS.parameterOptionsMax)}
                   onClick={() => setParamDraft({
                     ...paramDraft,
                     options: [...(paramDraft.options ?? []),
