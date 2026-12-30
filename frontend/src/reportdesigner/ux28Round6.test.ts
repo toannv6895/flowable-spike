@@ -54,7 +54,7 @@ describe("ux28 round6 properties model", () => {
     expect(displaySectionApplies("TEXT")).toBe(true);
     expect(frameSectionApplies("CHART")).toBe(true);
     expect(frameSectionApplies("IMAGE")).toBe(true);
-    expect(designer).toContain("imageFit");
+    expect(designer).toContain("imageSizing");
     expect(designer).toContain("imageAlt");
     expect(designer).toContain("imageKeepRatio");
   });

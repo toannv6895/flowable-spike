@@ -405,6 +405,9 @@ export default function ReportDesigner({
     elementKey: string; childKey: string;
   } | null>(null);
   const [bandKey, setBandKey] = useState<string | null>(null);
+  // F C5: band chosen by clicking its pill is explicit; tile
+  // clicks must honour it instead of implicit placement.
+  const [bandExplicit, setBandExplicit] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [unit, setUnit] = useState<"mm" | "pt">("mm");
   const [grid, setGrid] = useState(true);
@@ -2439,7 +2442,7 @@ export default function ReportDesigner({
                       "text/report-element", entry.type)}
                     onClick={() => activeBandKey
                       && addToBand(activeBandKey, entry.type,
-                        undefined, { implicit: true })}>
+                        undefined, { implicit: !bandExplicit })}>
                     <span className="rd-tile-icon">
                       {ELEMENT_ICON[entry.type]}
                     </span>
@@ -3816,6 +3819,7 @@ export default function ReportDesigner({
                         onClick={() => {
                           setSelection([]);
                           setBandKey(band.key);
+                          setBandExplicit(true);
                         }}
                         onDoubleClick={() => setCollapsed((current) => {
                           const next = new Set(current);
@@ -5464,6 +5468,7 @@ export default function ReportDesigner({
                 ))}
                 {propRow(t("reportTable.width"), (
                   <InputNumber size="small" className="rd-grow"
+                    changeOnBlur
                     min={5} max={Math.max(5, usableMm)} step={1}
                     disabled={locked || selected.fixed}
                     value={selected.preferredWidth?.value
@@ -5764,7 +5769,7 @@ export default function ReportDesigner({
                           cell: { ...selected.cell,
                             fontSizePt: undefined } })
                       : undefined } })}
-                {(selected.headerCell?.fontSizePt ?? 0) >= 12 && (
+                {Math.max(selected.cell?.fontSizePt ?? 0, selected.headerCell?.fontSizePt ?? 0, selected.footerCell?.fontSizePt ?? 0, tStyle.fontSizePt ?? 0) >= 12 && (
                   <p className="rd-prop-warning" role="alert">
                     {t('reportDesigner.cellFontSizePageWarning')}
                   </p>
@@ -6150,33 +6155,6 @@ export default function ReportDesigner({
                 && expressionRow(t('reportDesigner.data'),
                   primary.expression,
                   (expr) => patchPrimary({ expression: expr }))}
-              {propRow(t('reportDesigner.imageFit'), (
-                <Segmented size="small" block disabled={locked}
-                  aria-label={t('reportDesigner.imageFit')}
-                  value={primary.image?.fit ?? "CONTAIN"}
-                  onChange={(fit) => patchPrimary({
-                    image: { ...primary.image,
-                      fit: fit as "CONTAIN" | "FILL" | "CLIP" },
-                  })}
-                  options={[
-                    { value: "CONTAIN",
-                      label: t('reportDesigner.imageFitContain') },
-                    { value: "FILL",
-                      label: t('reportDesigner.imageFitFill') },
-                    { value: "CLIP",
-                      label: t('reportDesigner.imageFitClip') },
-                  ]} />
-              ))}
-              {propRow(t('reportDesigner.imageKeepRatio'), (
-                <Switch size="small" disabled={locked}
-                  aria-label={t('reportDesigner.imageKeepRatio')}
-                  checked={(primary.image?.fit ?? "CONTAIN")
-                    === "CONTAIN"}
-                  onChange={(keep) => patchPrimary({
-                    image: { ...primary.image,
-                      fit: keep ? "CONTAIN" : "FILL" },
-                  })} />
-              ))}
             </>)}
             {primary.type === "IMAGE" && !primary.expression && (
               <label className="rd-row">
@@ -8498,7 +8476,7 @@ export default function ReportDesigner({
       [t('reportDesigner.chartLegend'), ["CHART"]],
       [t('reportDesigner.chartAxis'), ["CHART"]],
       [t('reportDesigner.chartLabelsColors'), ["CHART"]],
-      [t('reportDesigner.imageFit'), ["IMAGE"]],
+      [t('reportDesigner.imageSizing'), ["IMAGE"]],
       [t('reportDesigner.imageAlt'), ["IMAGE"]],
       [t('reportDesigner.amountWordsField'), ["SPI"]],
       [t('reportDesigner.addComputedColumn'), ["TABLE"]],
