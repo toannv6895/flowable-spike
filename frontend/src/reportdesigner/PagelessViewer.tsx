@@ -740,8 +740,15 @@ export default function PagelessViewer({ value, parameters = {},
         if (data.length === 0) {
           return <div className="rd-pl-muted">{t('reportPanels.pagelessNoChartData')}</div>;
         }
-        const scale = signedScale(data.map((d) => d.value));
         const type = element.chart?.chartType ?? "COLUMN";
+        // F C4: authored value axis wins over auto scale
+        // (Pageless showed 455 where PDF axis max was 250).
+        const autoScale = signedScale(data.map((d) => d.value));
+        const axisMin = element.chart?.valueAxisMin ?? autoScale.min;
+        const axisMax = element.chart?.valueAxisMax ?? autoScale.max;
+        const scale = { min: axisMin, max: axisMax,
+          range: (axisMax - axisMin) || 1,
+          zeroFrac: (0 - axisMin) / ((axisMax - axisMin) || 1) };
         const colors = chartColors(element.chart?.seriesColors);
         // Value axis always labelled, zero included, negative
         // floor shown: a P&L chart without a Y scale cannot be
@@ -750,11 +757,16 @@ export default function PagelessViewer({ value, parameters = {},
           intlLocale(locale),
           { notation: "compact", maximumFractionDigits: 1 })
           .format(v);
-        const axisTicks = [...new Set([
-          scale.max,
-          scale.min < 0 ? 0 : scale.max / 2,
-          scale.min,
-        ])].sort((a, b) => b - a);
+        const axisStep = element.chart?.valueAxisStep;
+        const axisTicks = axisStep && axisStep > 0
+          ? Array.from({ length: Math.floor(
+              (scale.max - scale.min) / axisStep) + 1 },
+            (_, i) => scale.max - i * axisStep)
+          : [...new Set([
+            scale.max,
+            scale.min < 0 ? 0 : scale.max / 2,
+            scale.min,
+          ])].sort((a, b) => b - a);
         const yAxis = (
           <div className="rd-pl-yaxis" aria-hidden>
             {axisTicks.map((tick) => (
@@ -768,6 +780,9 @@ export default function PagelessViewer({ value, parameters = {},
           <figure className="rd-pl-chart-fig">
             {element.chart?.title
               && <figcaption>{element.chart.title}</figcaption>}
+            {element.chart?.valueAxisTitle
+              && <div className="rd-pl-axis-title">
+                {element.chart.valueAxisTitle}</div>}
             {(type === "STACKED_BAR" || type === "STACKED_LINE"
               || type === "STACKED_AREA" || type === "TIME_SERIES"
               || type === "SCATTER") ? (() => {
@@ -921,24 +936,48 @@ export default function PagelessViewer({ value, parameters = {},
                 + (type === "COLUMN_3D" ? " bars3d" : "")} role="img"
                 data-chart-type={type}
                 aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
-                {data.map((d) => {
-                  const frac = Math.abs(d.value) / scale.range;
-                  const startFrac = d.value >= 0
-                    ? scale.zeroFrac : scale.zeroFrac - frac;
-                  return (
-                  <span key={d.label} className="rd-pl-bar"
-                    title={d.label + ": " + fmtNum(d.value)}>
-                    <i className={d.value < 0 ? "negative" : undefined}
-                      style={{
-                        height: "calc((100% - 36px) * " + frac + ")",
-                        bottom: "calc(36px + (100% - 36px) * "
-                          + startFrac + ")",
-                        background: d.value < 0
-                          ? undefined : colors[0] }} />
-                    <small title={d.label}>{d.label}</small>
-                  </span>
-                  );
-                })}
+                {(() => {
+                  // F C4: grouped series columns, not category
+                  // totals merged across series.
+                  const seriesKey = element.chart
+                    ?.seriesExpression?.ref ?? "";
+                  if (!seriesKey) return data.map((d) => {
+                    const frac = Math.abs(d.value) / scale.range;
+                    const startFrac = d.value >= 0
+                      ? scale.zeroFrac : scale.zeroFrac - frac;
+                    return (
+                    <span key={d.label} className="rd-pl-bar"
+                      title={d.label + ": " + fmtNum(d.value)}>
+                      <i className={d.value < 0 ? "negative" : undefined}
+                        style={{
+                          height: "calc((100% - 36px) * " + frac + ")",
+                          bottom: "calc(36px + (100% - 36px) * "
+                            + startFrac + ")",
+                          background: d.value < 0
+                            ? undefined : colors[0] }} />
+                      <small title={d.label}>{d.label}</small>
+                    </span>);
+                  });
+                  const grid = seriesTotals(elementRows, catKey,
+                    seriesKey, valKey, numericOf, labelOf);
+                  return grid.categories.map((category) => (
+                    <span key={category} className="rd-pl-bar"
+                      title={category}
+                      style={{ display: "flex", alignItems: "flex-end",
+                        justifyContent: "center", gap: 2 }}>
+                      {grid.series.map((name, si) => {
+                        const v = grid.cells.get(
+                          category + "\u0001" + name) ?? 0;
+                        return <i key={name}
+                          title={name + ": " + fmtNum(v)}
+                          style={{ position: "static", width: "32%",
+                            height: "calc((100% - 36px) * "
+                              + (Math.abs(v) / scale.range) + ")",
+                            background: colors[si % colors.length] }} />;
+                      })}
+                      <small title={category}>{category}</small>
+                    </span>));
+                })()}
               </div>
               </div>
             )}
