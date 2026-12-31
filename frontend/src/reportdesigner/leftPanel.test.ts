@@ -79,7 +79,7 @@ describe("report designer left panel layout", () => {
     expect(tsx).toContain("onDoubleClick={() => setLeftWidth("
       + "LEFT_PANEL_DEFAULT_WIDTH)}");
     expect(css).toContain(
-      "grid-template-columns: var(--rd-left-w, 312px) 6px");
+      "grid-template-columns: var(--rd-left-w, 320px) 6px");
     expect(css).toContain(".rd-left-resize:focus-visible");
   });
 });

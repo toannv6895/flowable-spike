@@ -2269,9 +2269,12 @@ export default function ReportDesigner({
                   : t('reportDesigner.unsaved')
                 : t('reportDesigner.saved')}
         </span>
+        {mode === "preview" && previewMode === "sample" && (
+          <span className="rd-sample-tag">{t('reportDesigner.sampleData')}</span>
+        )}
       </div>
       {!permissionDenied && (<div className="rd-toolbar-group rd-toolbar-context">
-        <Segmented size="small" value={mode}
+        <Segmented size="small" className="rd-mode-seg" value={mode}
           aria-label={t('reportDesigner.reportMode')}
           onChange={(v) => switchMode(v as Mode)}
           options={[
@@ -2279,51 +2282,61 @@ export default function ReportDesigner({
             { value: "pageless", label: t('reportDesigner.modePageless') },
             { value: "preview", label: t('reportDesigner.modePreview') },
           ]} />
-        {mode === "preview" && previewMode === "sample" && (
-          <span className="rd-sample-tag">{t('reportDesigner.sampleData')}</span>
-        )}
-        {mode === "design" && (
-          <>
-            <span className="rd-divider" aria-hidden />
-            {iconBtn(t('reportDesigner.undoShortcut'), <UndoOutlined aria-hidden />,
-              undo, { disabled: undoStack.length === 0 || locked })}
-            {iconBtn(t('reportDesigner.redoShortcut'), <RedoOutlined aria-hidden />,
-              redo, { disabled: redoStack.length === 0 || locked })}
-            {iconBtn(t('reportDesigner.globalSearch'),
-              <SearchOutlined aria-hidden />,
-              () => setJumpOpen(true))}
-            {primary && (TEXT_BEARING_TYPES.includes(primary.type)
-              || primary.type === "TABLE") && (<>
-              <span className="rd-divider" aria-hidden />
-              {iconBtn(t('reportDesigner.alignLeft'),
-                <AlignLeftOutlined aria-hidden />,
-                () => alignSelection("left"),
-                { disabled: locked })}
-              {iconBtn(t('reportDesigner.alignCenter'),
-                <AlignCenterOutlined aria-hidden />,
-                () => alignSelection("center"),
-                { disabled: locked })}
-              {iconBtn(t('reportDesigner.alignRight'),
-                <AlignRightOutlined aria-hidden />,
-                () => alignSelection("right"),
-                { disabled: locked })}
-            </>)}
-            {primary && primary.type !== "TABLE" && (
-              <>
-                <span className="rd-divider" aria-hidden />
-                {iconBtn(t('reportDesigner.bold'), <BoldOutlined aria-hidden />,
-                  () => patchStyle({ bold: !primaryStyle?.bold }),
-                  { disabled: locked, active: primaryStyle?.bold })}
-                {iconBtn(t('reportDesigner.italic'), <ItalicOutlined aria-hidden />,
-                  () => patchStyle({ italic: !primaryStyle?.italic }),
-                  { disabled: locked, active: primaryStyle?.italic })}
-              </>
-            )}
-          </>
-        )}
+        <span className="rd-divider" aria-hidden />
+        {iconBtn(t('reportDesigner.alignLeft'),
+          <AlignLeftOutlined aria-hidden />,
+          () => alignSelection("left"),
+          { disabled: locked || mode !== "design" || !primary
+            || !(TEXT_BEARING_TYPES.includes(primary.type)
+              || primary.type === "TABLE") })}
+        {iconBtn(t('reportDesigner.alignCenter'),
+          <AlignCenterOutlined aria-hidden />,
+          () => alignSelection("center"),
+          { disabled: locked || mode !== "design" || !primary
+            || !(TEXT_BEARING_TYPES.includes(primary.type)
+              || primary.type === "TABLE") })}
+        {iconBtn(t('reportDesigner.alignRight'),
+          <AlignRightOutlined aria-hidden />,
+          () => alignSelection("right"),
+          { disabled: locked || mode !== "design" || !primary
+            || !(TEXT_BEARING_TYPES.includes(primary.type)
+              || primary.type === "TABLE") })}
+        <span className="rd-divider" aria-hidden />
+        {iconBtn(t('reportDesigner.bold'), <BoldOutlined aria-hidden />,
+          () => primary && patchStyle({ bold: !primaryStyle?.bold }),
+          { disabled: locked || mode !== "design" || !primary
+              || primary.type === "TABLE",
+            active: primaryStyle?.bold })}
+        {iconBtn(t('reportDesigner.italic'), <ItalicOutlined aria-hidden />,
+          () => primary && patchStyle({ italic: !primaryStyle?.italic }),
+          { disabled: locked || mode !== "design" || !primary
+              || primary.type === "TABLE",
+            active: primaryStyle?.italic })}
       </div>)}
-      {!permissionDenied && (<div className="rd-toolbar-group">
-        {issues.length > 0 && (
+      {!permissionDenied && (<div className="rd-toolbar-group rd-toolbar-actions">
+        {iconBtn(t('reportDesigner.undoShortcut'), <UndoOutlined aria-hidden />,
+          undo, { disabled: mode !== "design"
+            || undoStack.length === 0 || locked })}
+        {iconBtn(t('reportDesigner.redoShortcut'), <RedoOutlined aria-hidden />,
+          redo, { disabled: mode !== "design"
+            || redoStack.length === 0 || locked })}
+        {iconBtn(t('reportDesigner.globalSearch'),
+          <SearchOutlined aria-hidden />,
+          () => setJumpOpen(true))}
+        <span className="rd-divider" aria-hidden />
+        {iconBtn(t('reportDesigner.zoomOut'), <ZoomOutOutlined aria-hidden />,
+          () => manualZoom((z) => nextZoomStep(z, -1)),
+          { disabled: mode !== "design" })}
+        <button type="button" className="rd-zoom" title={t('reportDesigner.fitPage')}
+          disabled={mode !== "design"}
+          onClick={() => fitZoom()}>
+          {Math.round(zoom * 100)}%
+        </button>
+        {iconBtn(t('reportDesigner.zoomIn'), <ZoomInOutlined aria-hidden />,
+          () => manualZoom((z) => nextZoomStep(z, 1)),
+          { disabled: mode !== "design" })}
+        <span className="rd-divider" aria-hidden />
+        {issues.length > 0 ? (
           <button type="button" className="rd-issue-badge"
             title={t('reportDesigner.openErrorList')}
             onClick={() => setShowErrors((v) => !v)}>
@@ -2332,24 +2345,10 @@ export default function ReportDesigner({
               : <WarningOutlined aria-hidden />}
             {issues.length}
           </button>
-        )}
-        {mode === "design" && (
-          <>
-            {iconBtn(t('reportDesigner.zoomOut'), <ZoomOutOutlined aria-hidden />,
-              () => manualZoom((z) => nextZoomStep(z, -1)))}
-            <button type="button" className="rd-zoom" title={t('reportDesigner.fitPage')}
-              onClick={() => fitZoom()}>
-              {Math.round(zoom * 100)}%
-            </button>
-            {iconBtn(t('reportDesigner.zoomIn'), <ZoomInOutlined aria-hidden />,
-              () => manualZoom((z) => nextZoomStep(z, 1)))}
-          </>
-        )}
+        ) : <span className="rd-issue-slot" aria-hidden />}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
           disabled={permissionDenied}
           onClick={() => {
-            // R7 BLIND-02: always open the dialog; it carries
-            // the blocking reason instead of a silent no-op.
             if (strictIssues.length > 0) {
               setDesignerNotice(t(
                 'reportDesigner.exportBlockedReason',
@@ -8081,6 +8080,7 @@ export default function ReportDesigner({
           : undefined,
         { id: "layout.orientation",
           changed: value.page.orientation !== "PORTRAIT" })}
+        <div className="rd-stack-label">{t('reportDesigner.marginsMm')}</div>
         <Segmented size="small" block disabled={locked}
           aria-label={t('reportDesigner.marginPreset')} value={marginPreset}
           onChange={(preset) => setMarginPreset(String(preset))}
@@ -8090,14 +8090,6 @@ export default function ReportDesigner({
             { value: "WIDE", label: t('reportDesigner.marginWide') },
             { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
-        {propRow(t('reportDesigner.fitToPage'), (
-          <Button size="small" disabled={locked}
-            aria-label={t('reportDesigner.fitToPage')}
-            onClick={() => emit(fitContentToPage(value))}>
-            {t('reportDesigner.fitToPage')}
-          </Button>
-        ), undefined,
-        { id: "layout.fit-to-page", changed: false })}
         <PropSection id="page-margins" sub searching={searching} query={propQuery} mode={propMode}
           title={t('reportDesigner.marginsMm')}>
         <div className="rd-grid2 rd-margin-grid"
@@ -8135,6 +8127,14 @@ export default function ReportDesigner({
             </span>
           )}
         </div>
+        {propRow(t('reportDesigner.fitToPage'), (
+          <Button size="small" disabled={locked}
+            aria-label={t('reportDesigner.fitToPage')}
+            onClick={() => emit(fitContentToPage(value))}>
+            {t('reportDesigner.fitToPage')}
+          </Button>
+        ), undefined,
+        { id: "layout.fit-to-page", changed: false })}
         {propRow(t('reportDesigner.watermark'), (
           <Input size="small" className="rd-grow" disabled={locked}
             maxLength={REPORT_LIMITS.watermarkMaxLength}
@@ -8661,12 +8661,6 @@ export default function ReportDesigner({
             : `X ${primary.x.value} · Y ${primary.y.value} · `
               + `${primary.width.value}×${primary.height.value} mm`)
           : ""}
-        {issues.length > 0 && (
-          <button type="button" className="rd-issues"
-            onClick={() => setShowErrors((v) => !v)}>
-            <WarningOutlined aria-hidden /> {t(issues.length === 1 ? 'reportDesigner.issueCountOne' : 'reportDesigner.issueCount', [issues.length])}
-          </button>
-        )}
       </span>
       <span className="rd-status-toggles">
         {([
@@ -8687,7 +8681,6 @@ export default function ReportDesigner({
         {value.page.size === "LETTER" ? "Letter" : value.page.size}{" "}
         {value.page.orientation === "PORTRAIT" ? t('reportDesigner.portraitStatus') : t('reportDesigner.landscapeStatus')}
         {" · "}{t('reportDesigner.printableArea', [Math.round(printable)])}
-        {" · "}{Math.round(zoom * 100)}%
       </span>
     </div>
   );
