@@ -2484,3 +2484,47 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-properties .rd-row.rd-row-col {
   grid-template-columns: 1fr; gap: 2px;
 }
+
+/* Chrome P2 icon/thumbnail (2026-12-31): section headers carry
+   one 14px meaning icon before the title (icon constitution:
+   group identity for scanning, never per-row decoration). The
+   chevron pseudo keeps order 3 / margin-left auto, so it stays
+   at the right edge of the 320px panel; the title flexes and
+   truncates first. Template cards keep one tile size (thumb
+   52x66 + padding) whether or not the disabled reason shows,
+   and each template thumb is its own layout sketch + icon. */
+.rd-prop-summary-icon {
+  flex: none; width: 14px; height: 14px; font-size: 14px;
+  line-height: 1; color: var(--ds-text-muted);
+  display: inline-flex; align-items: center;
+}
+.rd-prop-summary-icon .anticon { font-size: 14px; }
+.rd-template { min-height: 88px; }
+.rd-template-thumb { position: relative; }
+.rd-thumb-icon {
+  position: absolute; top: 5px; right: 6px; font-size: 14px;
+  line-height: 1; color: var(--ds-primary);
+}
+.rd-thumb-row.person { width: 82%; margin-left: auto; }
+.rd-thumb-cols { display: flex; gap: 4px; }
+.rd-thumb-cols > span {
+  flex: 1 1 0; height: 10px; background: var(--ds-border-mid);
+  border-radius: 2px;
+}
+.rd-thumb-total.center { margin-left: auto; margin-right: auto; }
+.rd-thumb-kpis { display: flex; gap: 3px; margin-top: 14px; }
+.rd-thumb-kpis > span {
+  flex: 1 1 0; height: 12px; border: 1px solid var(--ds-primary);
+  border-radius: 2px; background: var(--ds-primary-tint-solid);
+}
+.rd-thumb-bars {
+  display: flex; gap: 3px; align-items: flex-end;
+  margin-top: auto; height: 20px;
+}
+.rd-thumb-bars > span {
+  flex: 1 1 0; background: var(--ds-primary); border-radius: 2px 2px 0 0;
+}
+.rd-thumb-bars > span:nth-child(1) { height: 40%; }
+.rd-thumb-bars > span:nth-child(2) { height: 75%; }
+.rd-thumb-bars > span:nth-child(3) { height: 55%; }
+.rd-thumb-bars > span:nth-child(4) { height: 100%; }
