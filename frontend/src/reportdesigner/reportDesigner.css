@@ -2250,6 +2250,13 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-properties .ant-segmented-item { flex: 1 1 0; text-align: center; }
 .rd-grid2 { gap: 8px; }
 .rd-margin-grid .ant-input-number { width: 100%; }
+/* Integrator G2: geometry grid InputNumber was squeezed to 0px
+   by the compact addon (panel alignment regression); the field
+   must fill its grid cell like the margin grid does. */
+.rd-grid2 .ant-space-compact { width: 100%; }
+.rd-grid2 .ant-input-number {
+  flex: 1 1 auto; width: auto; min-width: 0;
+}
 .rd-stack-label { font-size: 12px; color: var(--ds-text-muted); }
 .rd-prop-section[data-ui-gate-prop-section="page-margins"] > summary { display: none; }
 .rd-switch-row { min-height: 30px; justify-content: space-between; }
