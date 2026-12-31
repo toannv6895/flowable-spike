@@ -7156,6 +7156,13 @@ html[data-a11y-focus="strong"] :focus-visible {
   .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:hover .builder-palette-tile-label,
   .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:focus-within .builder-palette-tile-label{
     display:block}
+  /* Palette hang 40 P1-A trong rail 56: chi icon, overlay mo lai chu. */
+  .form-builder-root .builder-palette .builder-palette-row-main,
+  .form-builder-root .builder-palette .builder-advanced-tag{display:none}
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:hover .builder-palette-row-main,
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:focus-within .builder-palette-row-main{display:flex}
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:hover .builder-advanced-tag,
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:focus-within .builder-advanced-tag{display:inline-flex}
 }
 @media (max-width:899px){
   .form-builder-root .builder-layout,

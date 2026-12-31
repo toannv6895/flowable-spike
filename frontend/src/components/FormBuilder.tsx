@@ -232,10 +232,12 @@ const LOCAL_CSS = `
 .form-builder-root .builder-shell-segment button{height:32px;min-height:32px;padding:0 12px;border:0;background:transparent;color:var(--ds-text-muted);font-size:13px;cursor:pointer;white-space:nowrap}
 .form-builder-root .builder-shell-segment button.active{background:var(--ds-primary-tint-solid);color:var(--ds-primary);font-weight:600}
 .form-builder-root .builder-shell-segment button:focus-visible{outline:2px solid var(--ds-primary);outline-offset:-2px}
+@media (min-width:1280px){
 .form-builder-root .builder-layout{grid-template-columns:var(--pf-left,252px) 6px minmax(0,1fr) 6px var(--pf-right,320px);gap:8px}
 .form-builder-root .builder-layout.left-collapsed{grid-template-columns:44px 0 minmax(0,1fr) 6px var(--pf-right,320px)}
 .form-builder-root .builder-layout.right-collapsed{grid-template-columns:var(--pf-left,252px) 6px minmax(0,1fr) 0 44px}
 .form-builder-root .builder-layout.left-collapsed.right-collapsed{grid-template-columns:44px 0 minmax(0,1fr) 0 44px}
+}
 .form-builder-root .builder-panel-resize{width:6px;min-height:120px;cursor:col-resize;border-radius:3px;align-self:stretch;touch-action:none}
 .form-builder-root .builder-panel-resize:hover,.form-builder-root .builder-panel-resize:focus-visible{background:var(--ds-primary-tint-solid);outline:none}
 .form-builder-root .builder-layout.left-collapsed .builder-panel-resize-left,.form-builder-root .builder-layout.right-collapsed .builder-panel-resize-right{visibility:hidden}
