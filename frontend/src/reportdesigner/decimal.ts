@@ -51,6 +51,30 @@ export function canonicalDecimal(
   return parts ? decimalText(parts) : null;
 }
 
+/** Parse an authored numeric literal without the L36 x100
+ *  corruption: a single dot is a canonical decimal point
+ *  ("1.5" = 1.5, "125500000.50" unscaled), a comma is the
+ *  vi-VN decimal separator with dot grouping ("1.234,56"),
+ *  and multiple dots with no comma are vi grouping
+ *  ("1.234.567"). Anything else is null, never guessed. */
+export function parseAuthoredNumber(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^-?[\d.,]+$/.test(text)) return null;
+  let normalized: string;
+  if (text.includes(",")) {
+    if (!/^-?\d{1,3}(\.\d{3})*,\d+$/.test(text)
+        && !/^-?\d+,\d+$/.test(text)) return null;
+    normalized = text.replace(/\./g, "").replace(",", ".");
+  } else if ((text.match(/\./g) ?? []).length > 1) {
+    if (!/^-?\d{1,3}(\.\d{3})+$/.test(text)) return null;
+    normalized = text.replace(/\./g, "");
+  } else {
+    normalized = text;
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
+
 export type DecimalAggregate =
   "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
   | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE";

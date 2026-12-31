@@ -47,10 +47,23 @@ export function numericOf(value: unknown): number | null {
     return Number.isFinite(value) ? value : null;
   }
   if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value.replace(/\./g, '').replace(',', '.'));
-    if (Number.isFinite(parsed)) return parsed;
-    const plain = Number(value);
-    return Number.isFinite(plain) ? plain : null;
+    // L36: stored decimals are canonical strings; stripping
+    // every dot parsed "125500000.50" as x100. Single dot =
+    // decimal point, comma = vi decimal, multiple dots =
+    // vi grouping. Mirror of reportdesigner parseAuthoredNumber.
+    const text = value.trim();
+    let normalized: string | null = null;
+    if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(text)) {
+      normalized = text;
+    } else if (/^-?\d{1,3}(\.\d{3})*,\d+$/.test(text)
+        || /^-?\d+,\d+$/.test(text)) {
+      normalized = text.replace(/\./g, '').replace(',', '.');
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(text)) {
+      normalized = text.replace(/\./g, '');
+    }
+    if (normalized === null) return null;
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
 }

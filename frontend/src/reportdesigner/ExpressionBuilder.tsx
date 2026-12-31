@@ -14,6 +14,7 @@ import { expressionCompletions, type ExprCompletion } from "./designerUx";
 import { t, useLocale } from "../i18n";
 import { SCALAR_FUNCTIONS } from "./messages/scalarFunctions";
 import { compileCheckExpression } from "./expressionCompile";
+import { parseAuthoredNumber } from "./decimal";
 import {
   AMOUNT_WORDS_SUFFIX, EXPR_MESSAGES,
 } from "./messages/expressionMessages";
@@ -369,11 +370,10 @@ function OperandPicker({ def, value, onChange, label,
           value={value?.value == null ? "" : String(value.value)}
           onChange={(e) => {
             const raw = e.target.value;
-            const num = Number(raw.replace(/\./g, "").replace(",", "."));
+            const num = parseAuthoredNumber(raw);
             onChange({
               kind: "LITERAL",
-              value: raw !== "" && Number.isFinite(num)
-                && /^[\d.,-]+$/.test(raw) ? num : raw,
+              value: num !== null ? num : raw,
             });
           }} />
       ) : kind === "FUNCTION" ? (

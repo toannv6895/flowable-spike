@@ -1513,6 +1513,14 @@ public final class ReportDefinitionValidator {
                             "Thuộc tính dải phải là đúng/sai");
                 }
             }
+            if (Set.of("PAGE_HEADER", "PAGE_FOOTER", "NO_DATA")
+                    .contains(type)
+                    && (Boolean.TRUE.equals(band.get("breakBefore"))
+                            || Boolean.TRUE.equals(
+                                    band.get("breakAfter")))) {
+                ctx.error("REPORT_BAND_PROPS", path,
+                        "Ngắt trang không áp dụng cho dải đầu/cuối trang");
+            }
             if (band.containsKey("splitType")
                     && !Set.of("STRETCH", "PREVENT", "IMMEDIATE")
                             .contains(String.valueOf(

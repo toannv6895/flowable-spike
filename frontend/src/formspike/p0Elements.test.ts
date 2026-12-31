@@ -33,6 +33,9 @@ describe('p0 currency', () => {
     expect(normalizeDecimal('001234.5', 2)).toBe('1234.50');
     expect(normalizeDecimal('-0.00', 2)).toBe('0.00');
     expect(normalizeDecimal('1.234,56', 2)).toBeNull();
+    expect(normalizeDecimal('0.005', 2)).toBeNull();
+    expect(normalizeDecimal('1.239', 2)).toBeNull();
+    expect(normalizeDecimal('1.500', 2)).toBe('1.50');
     expect(compareDecimal('999999999999999999.99', '1000000000000000000'))
       .toBe(-1);
     expect(compareDecimal('1.10', '1.1')).toBe(0);
