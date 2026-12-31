@@ -1371,6 +1371,7 @@ export function FormBuilder({
         schema={previewSchema}
         locale={previewLocale}
         handlers={handlers}
+        dryRun
         initialData={previewInitialData}
         onDataChange={(values) => {
           previewDataRef.current = previewDataFromValues(
