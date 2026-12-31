@@ -2699,7 +2699,7 @@ public final class JasperDesignCompiler {
                               double footerSpacingMm,
                               int cellPaddingPt,
                               int cellPaddingVerticalPt,
-                              String fontFamily) {
+                              String fontFamily, double fontSizePt) {
     }
 
     private TableStyle tableStyle(Map<String, Object> tableElement) {
@@ -2742,7 +2742,11 @@ public final class JasperDesignCompiler {
                 number(style.get("footerSpacingMm"), 0),
                 paddingPt(style.get("cellPaddingPt"), 4, 12),
                 paddingPt(style.get("cellPaddingVerticalPt"), 2, 8),
-                ReportFonts.resolve(str(style.get("fontFamily"))));
+                ReportFonts.resolve(str(style.get("fontFamily"))),
+                style.get("fontSizePt") instanceof Number size
+                        && Double.isFinite(size.doubleValue())
+                        ? Math.max(6, Math.min(24, size.doubleValue()))
+                        : ReportFlowLayout.DEFAULT_TABLE_FONT_PT);
     }
 
     private static Color color(Object raw, String fallback) {
@@ -2909,8 +2913,7 @@ public final class JasperDesignCompiler {
             // Table cells are invoice-density by default; the 10pt
             // base style made designer/example definitions print
             // tall rows the hand-tuned fixture never showed.
-            cell.setFontSize(
-                    (float) ReportFlowLayout.DEFAULT_TABLE_FONT_PT);
+            cell.setFontSize((float) style.fontSizePt());
         }
         if (cellDef.get("bold") instanceof Boolean bold) {
             cell.setBold(bold);

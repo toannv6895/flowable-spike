@@ -412,19 +412,22 @@ export type TableRowsProps = {
 export function tableCellCss(
   column: TableColumn | undefined,
   role: "cell" | "headerCell" | "footerCell",
+  tableStyle?: TableStyleProps,
 ): Record<string, string | number> {
   const def = column?.[role] ?? (role !== "cell" ? column?.cell : undefined);
   // Invoice-density default, same as the Jasper compiler
   // (ReportFlowLayout.DEFAULT_TABLE_FONT_PT): canvas, Pageless
-  // and PDF must not drift on cell font size.
-  if (!def) return { fontSize: `${DEFAULT_TABLE_FONT_PT}pt` };
+  // and PDF must not drift on cell font size. The table-level
+  // style font is the default; column cell defs override it.
+  const tableFontPt = tableStyle?.fontSizePt ?? DEFAULT_TABLE_FONT_PT;
+  if (!def) return { fontSize: `${tableFontPt}pt` };
   const css: Record<string, string | number> = {};
   if (def.paddingPt !== undefined || def.paddingVerticalPt !== undefined) {
     css.padding = `${def.paddingVerticalPt ?? 2}pt ${def.paddingPt ?? 4}pt`;
   }
   if (def.backgroundColor) css.background = def.backgroundColor;
   if (def.color) css.color = def.color;
-  if (def.fontSizePt) css.fontSize = `${def.fontSizePt}pt`;
+  css.fontSize = `${def.fontSizePt ?? tableFontPt}pt`;
   if (def.bold !== undefined) css.fontWeight = def.bold ? 700 : 400;
   return css;
 }
@@ -467,6 +470,9 @@ export type TableStyleProps = {
   cellPaddingPt?: number;
   cellPaddingVerticalPt?: number;
   fontFamily?: ReportFontFamily | string;
+  /** Table default cell font (pt); column cell defs override.
+   *  Fit-to-page writes it when scaling a short form. */
+  fontSizePt?: number;
 };
 
 export const DEFAULT_TABLE_FONT_PT = 9;
@@ -488,6 +494,7 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   cellPaddingPt: 4,
   cellPaddingVerticalPt: 2,
   fontFamily: "Report Sans",
+  fontSizePt: DEFAULT_TABLE_FONT_PT,
 };
 
 export function tableStyleOf(
