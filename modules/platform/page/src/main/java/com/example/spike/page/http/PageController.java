@@ -115,6 +115,7 @@ public class PageController {
 
     @PostMapping
     public JsonNode deployPage(
+            @RequestParam(required = false) Boolean draft,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
@@ -125,33 +126,68 @@ public class PageController {
         if (contentKey != null && !contentKey.isBlank()) {
             requireExistingAccess(identity, contentKey);
         }
-        return definitionService.deploy(identity.effectiveTenant(), content,
-                identity.userId());
+        // Gate B: ?draft=true / status DRAFT saves a draft; else deploy.
+        return definitionService.save(identity.effectiveTenant(), content,
+                identity.userId(), Boolean.TRUE.equals(draft));
     }
 
     @GetMapping(ApiPaths.PAGE)
     public JsonNode getPage(@PathVariable String key,
                             @RequestParam(required = false) Integer version,
+                            @RequestParam(required = false) Boolean draft,
                             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        JsonNode definition = definitionService.getRequired(
-                identity.effectiveTenant(), key, version);
+        // Gate B: ?draft=true is the designer/preview read.
+        JsonNode definition = definitionService.getForDesigner(
+                identity.effectiveTenant(), key, version,
+                Boolean.TRUE.equals(draft));
         requireDefinitionAccess(identity, definition);
         return definition;
     }
 
     @PutMapping(ApiPaths.PAGE)
     public JsonNode updatePage(@PathVariable String key,
+                               @RequestParam(required = false) Boolean draft,
                                @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
         requireExistingAccess(identity, key);
-        return definitionService.deployForKey(identity.effectiveTenant(), key, content,
-                identity.userId());
+        // Gate B: ?draft=true / status DRAFT saves a draft; else deploy.
+        return definitionService.saveForKey(identity.effectiveTenant(), key,
+                content, identity.userId(), Boolean.TRUE.equals(draft));
+    }
+
+    /** Gate B publish: body publishes that content, empty promotes draft. */
+    @PostMapping(ApiPaths.PAGE_PUBLISH)
+    public JsonNode publishPage(@PathVariable String key,
+                                @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                @RequestBody(required = false) JsonNode content) {
+        var identity = requireAccess(user, tenant, groups);
+        requireExistingAccess(identity, key);
+        return definitionService.publish(identity.effectiveTenant(), key,
+                content, identity.userId());
+    }
+
+    // Pre-gate-B signatures kept for direct (non-HTTP) callers/tests.
+    public JsonNode deployPage(String user, String tenant, String groups,
+                               JsonNode content) {
+        return deployPage(null, user, tenant, groups, content);
+    }
+
+    public JsonNode getPage(String key, Integer version, String user,
+                            String tenant, String groups) {
+        return getPage(key, version, null, user, tenant, groups);
+    }
+
+    public JsonNode updatePage(String key, String user, String tenant,
+                               String groups, JsonNode content) {
+        return updatePage(key, null, user, tenant, groups, content);
     }
 
     @DeleteMapping(ApiPaths.PAGE)
@@ -161,8 +197,8 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        requireDefinitionAccess(identity, definitionService.getRequired(
-                identity.effectiveTenant(), key, null));
+        requireDefinitionAccess(identity, definitionService
+                .getDraftOrPublished(identity.effectiveTenant(), key));
         definitionService.delete(identity.effectiveTenant(), key, identity.userId());
         return ResponseEntity.noContent().build();
     }
@@ -303,8 +339,9 @@ public class PageController {
             HeaderAccessService.Identity identity, String key) {
         JsonNode existing;
         try {
-            existing = definitionService.getRequired(
-                    identity.effectiveTenant(), key, null);
+            // Draft-only definitions keep their allowedGroups gate too.
+            existing = definitionService.getDraftOrPublished(
+                    identity.effectiveTenant(), key);
         } catch (PageException e) {
             if (e.getStatus() == 404) {
                 return;

@@ -93,7 +93,7 @@ class P0MediaElementsTest {
     void mediaSchemaShapeValidated() throws Exception {
         String valid = "{\"key\":\"mediaForm\",\"name\":\"x\",\"components\":["
                 + "{\"id\":\"p\",\"type\":\"pdfViewer\",\"label\":\"PDF\","
-                + "\"pdfToolbar\":false,\"pdfInitialPage\":2},"
+                + "\"src\":\"/docs/a.pdf\",\"pdfToolbar\":false,\"pdfInitialPage\":2},"
                 + "{\"id\":\"i\",\"type\":\"image\",\"label\":\"Img\","
                 + "\"src\":\"/img/a.png\",\"imageFit\":\"contain\","
                 + "\"previewable\":false,\"height\":200},"

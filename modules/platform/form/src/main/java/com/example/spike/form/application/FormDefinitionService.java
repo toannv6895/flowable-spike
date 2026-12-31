@@ -127,10 +127,264 @@ public class FormDefinitionService implements FormDefinitions {
     }
 
     private boolean seedPresent(String tenant) {
-        return repository
-                .findFirstByTenantIdAndFormKeyOrderByVersionDesc(
-                        tenant, FormDefaults.SEED_FORM_KEY)
+        return publishedEntity(tenant, FormDefaults.SEED_FORM_KEY)
                 .isPresent();
+    }
+
+    // ---- Gate B draft/publish helpers --------------------------------
+    // Draft lives at version 0; published versions are >= 1 and rows
+    // without a status field (pre-gate-B) are published. Runtime reads
+    // (getRequired with no version) therefore never see a draft.
+
+    private java.util.Optional<FormDefinitionEntity> publishedEntity(
+            String tenant, String key) {
+        return repository
+                .findByTenantIdAndFormKeyOrderByVersionDesc(tenant, key)
+                .stream().filter(e -> e.getVersion() > 0).findFirst();
+    }
+
+    private java.util.Optional<FormDefinitionEntity> draftEntity(
+            String tenant, String key) {
+        return repository.findByTenantIdAndFormKeyAndVersion(
+                tenant, key, FormDefaults.DRAFT_VERSION);
+    }
+
+    private int publishedVersion(String tenant, String key) {
+        return publishedEntity(tenant, key)
+                .map(FormDefinitionEntity::getVersion).orElse(0);
+    }
+
+    private void deleteDraft(String tenant, String key) {
+        draftEntity(tenant, key).ifPresent(entity -> {
+            repository.delete(entity);
+            repository.flush();
+        });
+    }
+
+    static boolean draftRequested(JsonNode content) {
+        return content != null && content.isObject()
+                && FormDefaults.STATUS_DRAFT.equals(
+                        content.path(FormFields.STATUS).asString(null));
+    }
+
+    private void requireKnownStatus(JsonNode content) {
+        if (content == null || !content.isObject()) {
+            return;
+        }
+        JsonNode status = content.get(FormFields.STATUS);
+        if (status != null && !status.isNull()
+                && !FormDefaults.STATUS_DRAFT.equals(status.asString(null))
+                && !FormDefaults.STATUS_PUBLISHED.equals(
+                        status.asString(null))) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Form status must be DRAFT or PUBLISHED",
+                    List.of(ValidationProblem.of(
+                            ProblemIds.INVALID_DEFINITION,
+                            "status must be DRAFT or PUBLISHED")
+                            .atPath(FormFields.STATUS)));
+        }
+    }
+
+    /** Response-only fields never persist into the stored document. */
+    private void stripResponseFields(ObjectNode node) {
+        node.remove(FormFields.EXPECTED_VERSION);
+        node.remove(FormFields.VALIDATIONS);
+        node.remove(FormFields.PUBLISHABLE);
+        node.remove(FormFields.HAS_DRAFT);
+    }
+
+    private JsonNode enrichResponse(String tenant, JsonNode definition) {
+        if (!(definition instanceof ObjectNode object)) {
+            return definition;
+        }
+        ObjectNode copy = object.deepCopy();
+        List<ValidationProblem> problems = validate(tenant, copy);
+        copy.set(FormFields.VALIDATIONS,
+                objectMapper.valueToTree(problems));
+        copy.put(FormFields.PUBLISHABLE, problems.isEmpty());
+        String key = text(copy, FormFields.KEY);
+        copy.put(FormFields.HAS_DRAFT, key != null
+                && draftEntity(tenant, key).isPresent());
+        if (!copy.hasNonNull(FormFields.STATUS)) {
+            copy.put(FormFields.STATUS, FormDefaults.STATUS_PUBLISHED);
+        }
+        return copy;
+    }
+
+    /**
+     * Gate B save entry: {@code draft=true} or body {@code status:DRAFT}
+     * saves a draft (unconfigured elements allowed); anything else is
+     * the legacy deploy/publish with full validation.
+     */
+    @Transactional
+    public JsonNode save(String tenantId, JsonNode content, String actor,
+                         boolean draft) {
+        requireKnownStatus(content);
+        if (draft || draftRequested(content)) {
+            String key = content == null ? null
+                    : text(content, FormFields.KEY);
+            return saveDraft(tenantId, key, content, actor);
+        }
+        return deploy(tenantId, content, actor, true);
+    }
+
+    @Transactional
+    public JsonNode saveForKey(String tenantId, String key, JsonNode content,
+                               String actor, boolean draft) {
+        requireKnownStatus(content);
+        if (draft || draftRequested(content)) {
+            return saveDraft(tenantId, key, content, actor);
+        }
+        return deployForKey(tenantId, key, content, actor, true);
+    }
+
+    /**
+     * Saves the single draft slot for a key. Only structural minimums
+     * block (non-object body, missing/mismatched key, explicit
+     * expectedVersion conflict); element/config validation problems
+     * are returned in {@code validations} instead of blocking, and
+     * the published version (if any) is untouched.
+     */
+    @Transactional
+    public JsonNode saveDraft(String tenantId, String key, JsonNode content,
+                              String actor) {
+        String tenant = effectiveTenant(tenantId);
+        if (content == null || !content.isObject()) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Form definition is invalid",
+                    List.of(ValidationProblem.of(
+                            ProblemIds.INVALID_DEFINITION,
+                            "Form definition content must be a JSON object")));
+        }
+        String bodyKey = text(content, FormFields.KEY);
+        if (key == null || key.isBlank()) {
+            key = bodyKey;
+        }
+        if (key == null || key.isBlank()) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Form definition is invalid",
+                    List.of(ValidationProblem.of(ProblemIds.MISSING_KEY,
+                            "Form definition key is required and must be"
+                                    + " a non-blank string")
+                            .atPath(FormFields.KEY)));
+        }
+        if (bodyKey != null && !key.equals(bodyKey)) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Form definition key does not match the path key",
+                    List.of(ValidationProblem.of(ProblemIds.KEY_MISMATCH,
+                            "Body key " + bodyKey
+                                    + " does not match path key " + key)
+                            .atPath(FormFields.KEY)));
+        }
+        int base = publishedVersion(tenant, key);
+        Integer expected = expectedVersion(content);
+        int draftBase = draftEntity(tenant, key)
+                .map(e -> fromJson(e.getDefinitionJson())
+                        .path(FormFields.VERSION).asInt(base))
+                .orElse(base);
+        if (expected != null && expected != base && expected != draftBase) {
+            throw new FormException(ErrorCodes.VERSION_CONFLICT, 409,
+                    "Form " + key + " is at version " + base
+                            + "; reload it and save again with"
+                            + " expectedVersion=" + base);
+        }
+        ObjectNode clean = ((ObjectNode) content).deepCopy();
+        stripResponseFields(clean);
+        clean.put(FormFields.KEY, key);
+        clean.put(FormFields.STATUS, FormDefaults.STATUS_DRAFT);
+        clean.put(FormFields.VERSION, base);
+        clean.put(FormFields.TENANT_ID, tenant);
+        Instant now = Instant.now();
+        clean.put(FormFields.DRAFT_SAVED_AT, now.toString());
+        clean.put(FormFields.DEPLOYED_AT, now.toString());
+        if (!clean.hasNonNull(FormFields.OUTCOMES)) {
+            clean.set(FormFields.OUTCOMES, objectMapper.createArrayNode());
+        }
+        SeedDefinitionSync.markUserOwned(clean);
+        deleteDraft(tenant, key);
+        repository.save(new FormDefinitionEntity(tenant, key,
+                FormDefaults.DRAFT_VERSION, toJson(clean), now));
+        audit(tenant, actor, "form.draft.save", key, "baseVersion=" + base);
+        if (designRegistry != null) {
+            designRegistry.ensureModel(tenant, ModelRegistryPort.TYPE_FORM,
+                    key, displayName(clean), actor);
+        }
+        return enrichResponse(tenant, clean);
+    }
+
+    /**
+     * Gate B publish: with a body, publishes that content (full
+     * validation, legacy deploy rules); without a body, promotes the
+     * saved draft. Blocked publishes keep draft and published intact
+     * and return structured problems naming element/field.
+     */
+    @Transactional
+    public JsonNode publish(String tenantId, String key, JsonNode content,
+                            String actor) {
+        String tenant = effectiveTenant(tenantId);
+        requireKnownStatus(content);
+        boolean hasBody = content != null && content.isObject()
+                && !content.isEmpty();
+        if (hasBody) {
+            ObjectNode copy = ((ObjectNode) content).deepCopy();
+            copy.remove(FormFields.STATUS);
+            return deployForKey(tenant, key, copy, actor, true);
+        }
+        var draft = draftEntity(tenant, key);
+        if (draft.isEmpty()) {
+            var published = publishedEntity(tenant, key);
+            if (published.isPresent()) {
+                return enrichResponse(tenant, toView(published.get()));
+            }
+            ensureSeedIfRequested(tenant, key);
+            published = publishedEntity(tenant, key);
+            if (published.isPresent()) {
+                return enrichResponse(tenant, toView(published.get()));
+            }
+            throw notFound(tenant, key);
+        }
+        JsonNode draftContent = fromJson(draft.get().getDefinitionJson());
+        int base = draftContent.path(FormFields.VERSION).asInt(0);
+        int current = publishedVersion(tenant, key);
+        if (base != current) {
+            throw new FormException(ErrorCodes.VERSION_CONFLICT, 409,
+                    "Form " + key + " draft is based on version " + base
+                            + " but version " + current
+                            + " is published; reload it before publishing");
+        }
+        ObjectNode copy = ((ObjectNode) draftContent).deepCopy();
+        copy.remove(FormFields.STATUS);
+        copy.remove(FormFields.DRAFT_SAVED_AT);
+        copy.remove(FormFields.VERSION);
+        copy.put(FormFields.EXPECTED_VERSION, current);
+        return deploy(tenant, copy, actor, true);
+    }
+
+    /** Designer read: draft when asked and present, else published. */
+    public JsonNode getForDesigner(String tenantId, String key,
+                                   Integer version, boolean draft) {
+        String tenant = effectiveTenant(tenantId);
+        ensureSeedIfRequested(tenant, key);
+        JsonNode definition;
+        if (draft && version == null) {
+            var draftRow = draftEntity(tenant, key);
+            definition = draftRow.isPresent() ? toView(draftRow.get())
+                    : getRequired(tenant, key, null);
+        } else {
+            definition = getRequired(tenant, key, version);
+        }
+        return enrichResponse(tenant, definition);
+    }
+
+    /** Draft if present else published; 404 when neither exists. */
+    public JsonNode getDraftOrPublished(String tenantId, String key) {
+        String tenant = effectiveTenant(tenantId);
+        ensureSeedIfRequested(tenant, key);
+        var draftRow = draftEntity(tenant, key);
+        if (draftRow.isPresent()) {
+            return toView(draftRow.get());
+        }
+        return getRequired(tenant, key, null);
     }
 
     private void ensureSeedIfRequested(String tenant, String key) {
@@ -140,7 +394,7 @@ public class FormDefinitionService implements FormDefinitions {
     }
 
     public List<ValidationProblem> validate(JsonNode content) {
-        return validator.validate(content);
+        return ProblemEnrichment.enrich(content, validator.validate(content));
     }
 
     /**
@@ -173,7 +427,7 @@ public class FormDefinitionService implements FormDefinitions {
             visiting.add(ownKey);
             checkReference(tenant, ref, visiting, problems);
         }
-        return problems;
+        return ProblemEnrichment.enrich(content, problems);
     }
 
     private void checkReference(String tenant, String ref,
@@ -184,8 +438,7 @@ public class FormDefinitionService implements FormDefinitions {
                     "Subform formKey reference cycle through form: " + ref));
             return;
         }
-        JsonNode target = repository
-                .findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, ref)
+        JsonNode target = publishedEntity(tenant, ref)
                 .map(entity -> {
                     try {
                         return objectMapper.readTree(
@@ -279,6 +532,10 @@ public class FormDefinitionService implements FormDefinitions {
     @Transactional
     JsonNode deploy(String tenantId, JsonNode content, String actor,
                     boolean requireExpectedVersion) {
+        if (requireExpectedVersion && draftRequested(content)) {
+            return saveDraft(tenantId, text(content, FormFields.KEY),
+                    content, actor);
+        }
         String tenant = effectiveTenant(tenantId);
         List<ValidationProblem> problems = validate(tenant, content);
         if (!problems.isEmpty()) {
@@ -286,10 +543,7 @@ public class FormDefinitionService implements FormDefinitions {
                     "Form definition is invalid", problems);
         }
         String key = content.get(FormFields.KEY).asString();
-        int currentVersion = repository
-                .findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, key)
-                .map(e -> e.getVersion())
-                .orElse(0);
+        int currentVersion = publishedVersion(tenant, key);
         if (requireExpectedVersion) {
             Integer expected = expectedVersion(content);
             if (expected == null ? currentVersion != 0
@@ -301,8 +555,10 @@ public class FormDefinitionService implements FormDefinitions {
             }
         }
         ObjectNode clean = ((ObjectNode) content).deepCopy();
-        clean.remove(FormFields.EXPECTED_VERSION);
+        stripResponseFields(clean);
+        clean.remove(FormFields.DRAFT_SAVED_AT);
         JsonNode stored = store(tenant, key, currentVersion + 1, clean, false);
+        deleteDraft(tenant, key);
         audit(tenant, actor, "form.deploy", key,
                 "version=" + (currentVersion + 1));
         // Definition deployed qua API không được mồ côi khỏi Design:
@@ -312,7 +568,7 @@ public class FormDefinitionService implements FormDefinitions {
             designRegistry.ensureModel(tenant, ModelRegistryPort.TYPE_FORM, key,
                     displayName(content), actor);
         }
-        return stored;
+        return enrichResponse(tenant, stored);
     }
 
     private Integer expectedVersion(JsonNode content) {
@@ -376,7 +632,7 @@ public class FormDefinitionService implements FormDefinitions {
     public java.util.List<DefinitionRow> rows(String tenantId) {
         return repository
                 .findByTenantIdOrderByFormKeyAscVersionDesc(tenantId)
-                .stream()
+                .stream().filter(row -> row.getVersion() > 0)
                 .map(row -> new DefinitionRow(row.getFormKey(),
                         row.getVersion(), row.getDefinitionJson()))
                 .toList();
@@ -415,19 +671,39 @@ public class FormDefinitionService implements FormDefinitions {
     public JsonNode getRequired(String tenantId, String key, Integer version) {
         String tenant = effectiveTenant(tenantId);
         ensureSeedIfRequested(tenant, key);
+        // No version = latest published (runtime); version 0 = draft.
         var entity = version != null
                 ? repository.findByTenantIdAndFormKeyAndVersion(tenant, key, version)
-                : repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, key);
+                : publishedEntity(tenant, key);
         return entity.map(this::toView)
                 .orElseThrow(() -> notFound(tenant, key));
     }
 
     public List<JsonNode> list(String tenantId) {
         ensureSeed(tenantId);
+        String tenant = effectiveTenant(tenantId);
         Map<String, JsonNode> latest = new LinkedHashMap<>();
-        // Ordered by key asc, version desc: the first row per key is its latest.
-        repository.findByTenantIdOrderByFormKeyAscVersionDesc(effectiveTenant(tenantId))
-                .forEach(e -> latest.putIfAbsent(e.getFormKey(), toView(e)));
+        Map<String, Boolean> drafts = new LinkedHashMap<>();
+        // Published latest per key; draft-only keys still listed (DRAFT).
+        repository.findByTenantIdOrderByFormKeyAscVersionDesc(tenant)
+                .forEach(e -> {
+                    if (e.getVersion() == FormDefaults.DRAFT_VERSION) {
+                        drafts.put(e.getFormKey(), true);
+                        latest.putIfAbsent(e.getFormKey(), toView(e));
+                    } else if (!latest.containsKey(e.getFormKey())
+                            || FormDefaults.STATUS_DRAFT.equals(latest
+                                    .get(e.getFormKey())
+                                    .path(FormFields.STATUS)
+                                    .asString(null))) {
+                        latest.put(e.getFormKey(), toView(e));
+                    }
+                });
+        latest.values().forEach(node -> {
+            if (node instanceof ObjectNode object) {
+                object.put(FormFields.HAS_DRAFT, drafts.containsKey(
+                        text(object, FormFields.KEY)));
+            }
+        });
         return List.copyOf(latest.values());
     }
 
@@ -440,9 +716,26 @@ public class FormDefinitionService implements FormDefinitions {
     public List<JsonNode> listSummaries(String tenantId) {
         ensureSeed(tenantId);
         Map<String, JsonNode> latest = new LinkedHashMap<>();
+        Map<String, Boolean> drafts = new LinkedHashMap<>();
         repository.findByTenantIdOrderByFormKeyAscVersionDesc(effectiveTenant(tenantId))
-                .forEach(e -> latest.putIfAbsent(e.getFormKey(),
-                        toSummary(e)));
+                .forEach(e -> {
+                    if (e.getVersion() == FormDefaults.DRAFT_VERSION) {
+                        drafts.put(e.getFormKey(), true);
+                        latest.putIfAbsent(e.getFormKey(), toSummary(e));
+                    } else if (!latest.containsKey(e.getFormKey())
+                            || FormDefaults.STATUS_DRAFT.equals(latest
+                                    .get(e.getFormKey())
+                                    .path(FormFields.STATUS)
+                                    .asString(null))) {
+                        latest.put(e.getFormKey(), toSummary(e));
+                    }
+                });
+        latest.values().forEach(node -> {
+            if (node instanceof ObjectNode object) {
+                object.put(FormFields.HAS_DRAFT, drafts.containsKey(
+                        text(object, FormFields.KEY)));
+            }
+        });
         return List.copyOf(latest.values());
     }
 
@@ -458,7 +751,14 @@ public class FormDefinitionService implements FormDefinitions {
         if (allowedGroups != null && !allowedGroups.isNull()) {
             summary.set(FormFields.ALLOWED_GROUPS, allowedGroups);
         }
-        summary.put(FormFields.VERSION, entity.getVersion());
+        summary.put(FormFields.VERSION,
+                entity.getVersion() == FormDefaults.DRAFT_VERSION
+                        ? definition.path(FormFields.VERSION).asInt(0)
+                        : entity.getVersion());
+        summary.put(FormFields.STATUS,
+                entity.getVersion() == FormDefaults.DRAFT_VERSION
+                        ? FormDefaults.STATUS_DRAFT
+                        : FormDefaults.STATUS_PUBLISHED);
         summary.put(FormFields.TENANT_ID, entity.getTenantId());
         summary.put(FormFields.DEPLOYED_AT,
                 entity.getDeployedAt().toString());
@@ -470,6 +770,7 @@ public class FormDefinitionService implements FormDefinitions {
         ensureSeedIfRequested(tenant, key);
         List<JsonNode> versions = repository
                 .findByTenantIdAndFormKeyOrderByVersionDesc(tenant, key).stream()
+                .filter(e -> e.getVersion() > 0)
                 .map(this::toView)
                 .toList();
         if (versions.isEmpty()) {
@@ -511,6 +812,9 @@ public class FormDefinitionService implements FormDefinitions {
         if (!stored.hasNonNull(FormFields.OUTCOMES)) {
             stored.set(FormFields.OUTCOMES, objectMapper.createArrayNode());
         }
+        stripResponseFields(stored);
+        stored.remove(FormFields.DRAFT_SAVED_AT);
+        stored.put(FormFields.STATUS, FormDefaults.STATUS_PUBLISHED);
         stored.put(FormFields.VERSION, version);
         stored.put(FormFields.TENANT_ID, tenant);
         stored.put(FormFields.DEPLOYED_AT, deployedAt.toString());
@@ -521,7 +825,16 @@ public class FormDefinitionService implements FormDefinitions {
     private JsonNode toView(FormDefinitionEntity entity) {
         JsonNode node = fromJson(entity.getDefinitionJson());
         if (node instanceof ObjectNode object) {
-            object.put(FormFields.VERSION, entity.getVersion());
+            boolean draft = entity.getVersion()
+                    == FormDefaults.DRAFT_VERSION;
+            if (!draft) {
+                object.put(FormFields.VERSION, entity.getVersion());
+            }
+            // Draft keeps its baseVersion in version; legacy rows
+            // without status are published.
+            object.put(FormFields.STATUS, draft
+                    ? FormDefaults.STATUS_DRAFT
+                    : FormDefaults.STATUS_PUBLISHED);
             object.put(FormFields.TENANT_ID, entity.getTenantId());
             object.put(FormFields.DEPLOYED_AT, entity.getDeployedAt().toString());
         }
@@ -669,8 +982,7 @@ public class FormDefinitionService implements FormDefinitions {
         if (!seed.hasNonNull(FormFields.OUTCOMES)) {
             seed.set(FormFields.OUTCOMES, objectMapper.createArrayNode());
         }
-        var existing = repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
-                FormDefaults.DEFAULT_TENANT, key);
+        var existing = publishedEntity(FormDefaults.DEFAULT_TENANT, key);
         SeedDefinitionSync.Decision decision;
         try {
             JsonNode existingContent = existing

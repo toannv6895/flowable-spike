@@ -33,6 +33,12 @@ public final class PageFields {
     public static final String DEPLOYED_AT = "deployedAt";
     public static final String VALIDATION_STATUS = "validationStatus";
     public static final String VALIDATIONS = "validations";
+    /** Gate B draft/publish: DRAFT | PUBLISHED (absent = PUBLISHED). */
+    public static final String STATUS = "status";
+    public static final String DRAFT_SAVED_AT = "draftSavedAt";
+    public static final String PUBLISHABLE = "publishable";
+    public static final String HAS_DRAFT = "hasDraft";
+    public static final String ALLOWED_GROUPS = "allowedGroups";
     public static final String SPAN = "span";
     public static final String OFFSET = "offset";
     public static final String TEXT = "text";

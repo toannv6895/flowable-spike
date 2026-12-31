@@ -93,9 +93,9 @@ class PageFormWaveBPermissionTest {
     @Test
     void getOutsideGroup403CrossTenant404NoAuth403() throws Exception {
         FormDefinitionService service = mock(FormDefinitionService.class);
-        when(service.getRequired("tenant-a", "wbForm", null))
+        when(service.getForDesigner("tenant-a", "wbForm", null, false))
                 .thenReturn(restrictedForm());
-        when(service.getRequired("tenant-b", "wbForm", null))
+        when(service.getForDesigner("tenant-b", "wbForm", null, false))
                 .thenThrow(new FormException("definitionNotFound", 404,
                         "not found"));
         var controller = formController(service);
@@ -126,7 +126,7 @@ class PageFormWaveBPermissionTest {
                 json("{\"key\":\"openPage\",\"version\":1}"),
                 json("{\"key\":\"wbPage\",\"version\":1,"
                         + "\"allowedGroups\":[\"ke-toan\"]}")));
-        when(service.getRequired("tenant-a", "wbPage", null))
+        when(service.getForDesigner("tenant-a", "wbPage", null, false))
                 .thenReturn(json("{\"key\":\"wbPage\","
                         + "\"allowedGroups\":[\"ke-toan\"],"
                         + "\"components\":[]}"));

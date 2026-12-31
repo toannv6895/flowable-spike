@@ -6,6 +6,7 @@ public final class ApiPaths {
     public static final String FORM = "/{key}";
     public static final String FORM_VERSIONS = "/{key}/versions";
     public static final String FORM_VALIDATE = "/{key}/validate";
+    public static final String FORM_PUBLISH = "/{key}/publish";
     public static final String FORM_SUBMIT = "/{key}/submit";
     public static final String FORM_SUBMISSIONS = "/{key}/submissions";
     public static final String TASK_FORM = "/tasks/{taskId}";
