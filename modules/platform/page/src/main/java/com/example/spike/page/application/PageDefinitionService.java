@@ -81,7 +81,8 @@ public class PageDefinitionService implements PageDefinitions {
                 }
             }
         }
-        return enrichProblems(content, problems);
+        return List.copyOf(new java.util.LinkedHashSet<>(
+                enrichProblems(content, problems)));
     }
 
     /** Gate B: element/field enrichment shared with the form validator. */

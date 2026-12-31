@@ -917,9 +917,11 @@ export function FormBuilder({
     setBusy(true);
     setMessage(null);
     try {
+      // Gate B: designer luôn mở bản nháp khi có (draft-only mở
+      // được, nháp đè published); publish xong load lại published.
       const payload = isPage
-        ? await workApi.getPageDefinition(identity, openKey)
-        : await workApi.getFormDefinition(identity, openKey);
+        ? await workApi.getPageDefinition(identity, openKey, true)
+        : await workApi.getFormDefinition(identity, openKey, true);
       const definition = isPage
         ? normalizeUnifiedPageDefinition(payload, openKey)
         : normalizeFormDefinition(payload, openKey);
@@ -939,7 +941,10 @@ export function FormBuilder({
       setSelectedId(null);
       setProblems(null);
       const version = (payload as { version?: unknown })?.version;
-      setMessage(tr('formBuilder.openedVFromTheBackendForEditing', [openKey, version ?? '?']));
+      const openedDraft = (payload as { status?: unknown })?.status === 'DRAFT';
+      setMessage(openedDraft
+        ? tr('formBuilder.openedDraft', [openKey])
+        : tr('formBuilder.openedVFromTheBackendForEditing', [openKey, version ?? '?']));
     } catch (error) {
       setMessage(tr('formBuilder.openingDefinitionFailed', [openKey, describeError(error)]));
     } finally {
@@ -996,6 +1001,7 @@ export function FormBuilder({
       setMessage(unconfiguredCount > 0
         ? tr('formBuilder.draftSavedUnconfigured', [unconfiguredCount])
         : tr('formBuilder.draftSaved'));
+      void refreshDefinitions();
     } catch (error) {
       if (error instanceof FormApiError && error.problems.length > 0) {
         setProblems(error.problems);
@@ -1996,7 +2002,11 @@ export function FormBuilder({
                     {definitions.map((definition) => (
                       <option key={definition.key} value={definition.key}>
                         {definition.key}
-                        {definition.version !== undefined ? ` v${definition.version}` : ''}
+                        {definition.version ? ` v${definition.version}` : ''}
+                        {definition.status === 'DRAFT'
+                          ? ` · ${tr('formBuilder.listStatusDraft')}`
+                          : definition.hasDraft
+                            ? ` · ${tr('formBuilder.listStatusHasDraft')}` : ''}
                         {` · ${resolveLabel(definition.name, locale)}`}
                       </option>
                     ))}

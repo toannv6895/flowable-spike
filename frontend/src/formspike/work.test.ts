@@ -213,6 +213,29 @@ describe('work form scope contract (process/case instance)', () => {
     expect(normalizeFormDefinitionList(null)).toEqual([]);
   });
 
+  it('gate B: list giữ status/hasDraft, payload cũ không bịa field', () => {
+    expect(normalizeFormDefinitionList({ items: [
+      { key: 'draftOnly', name: 'Nháp', version: 0,
+        status: 'DRAFT', hasDraft: true },
+      { key: 'pubDraft', name: 'Pub', version: 2,
+        status: 'PUBLISHED', hasDraft: true },
+      { key: 'pubClean', name: 'Clean', version: 1,
+        status: 'PUBLISHED', hasDraft: false },
+      { key: 'legacy', name: 'Legacy', version: 1 },
+      { key: 'weird', name: 'Weird', version: 1,
+        status: 'ARCHIVED', hasDraft: 'yes' },
+    ] })).toEqual([
+      { key: 'draftOnly', name: 'Nháp', version: 0,
+        status: 'DRAFT', hasDraft: true },
+      { key: 'pubDraft', name: 'Pub', version: 2,
+        status: 'PUBLISHED', hasDraft: true },
+      { key: 'pubClean', name: 'Clean', version: 1,
+        status: 'PUBLISHED', hasDraft: false },
+      { key: 'legacy', name: 'Legacy', version: 1 },
+      { key: 'weird', name: 'Weird', version: 1 },
+    ]);
+  });
+
 });
 
 describe('work claim/candidates/files contract', () => {

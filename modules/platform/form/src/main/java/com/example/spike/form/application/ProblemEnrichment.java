@@ -39,6 +39,13 @@ public final class ProblemEnrichment {
     private ProblemEnrichment() {
     }
 
+    /** Exact-duplicate dedup (full record equality), order kept. */
+    public static List<ValidationProblem> dedupExact(
+            List<ValidationProblem> problems) {
+        return problems == null ? List.of()
+                : List.copyOf(new java.util.LinkedHashSet<>(problems));
+    }
+
     public static List<ValidationProblem> enrich(JsonNode content,
                                                  List<ValidationProblem> problems) {
         List<ValidationProblem> enriched = new ArrayList<>(problems.size());
@@ -56,7 +63,7 @@ public final class ProblemEnrichment {
                 enriched.add(one);
             }
         }
-        return enriched;
+        return dedupExact(enriched);
     }
 
     private static ValidationProblem enrichOne(JsonNode content,

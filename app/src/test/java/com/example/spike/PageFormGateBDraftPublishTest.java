@@ -411,4 +411,93 @@ class PageFormGateBDraftPublishTest {
                         .header(GROUPS, ACCESS))
                 .andExpect(status().isNotFound());
     }
+
+    private void assertNoExactDuplicates(JsonNode problems, String where) {
+        assertThat(problems.isArray()).as(where).isTrue();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (JsonNode problem : problems) {
+            assertThat(seen.add(problem.toString()))
+                    .as("exact duplicate in %s: %s", where, problem)
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void exactDuplicateProblemsDedupedFormAndPage() throws Exception {
+        // Seeded exact duplicates at the exception boundary: same
+        // record twice collapses, a problem differing only by field
+        // is a different problem and stays, order is preserved.
+        var formProblem = com.example.spike.form.api.ValidationProblem
+                .of("invalidIframe", "Iframe src is required")
+                .withElement("el1", "iframe", "src", "components[0].src");
+        var formOtherField = com.example.spike.form.api.ValidationProblem
+                .of("invalidIframe", "Iframe src is required")
+                .withElement("el1", "iframe", "href", "components[0].src");
+        var formError = new com.example.spike.form.api.FormException(
+                "definitionInvalid", 400, "invalid",
+                List.of(formProblem, formProblem, formOtherField,
+                        formProblem));
+        assertThat(formError.getProblems())
+                .containsExactly(formProblem, formOtherField);
+
+        var pageProblem = com.example.spike.page.api.ValidationProblem
+                .of("invalidIframe", "Iframe src is required")
+                .withElement("el1", "iframe", "src", "components[0].src");
+        var pageOtherField = com.example.spike.page.api.ValidationProblem
+                .of("invalidIframe", "Iframe src is required")
+                .withElement("el1", "iframe", "href", "components[0].src");
+        var pageError = new com.example.spike.page.api.PageException(
+                "definitionInvalid", 400, "invalid",
+                List.of(pageProblem, pageProblem, pageOtherField));
+        assertThat(pageError.getProblems())
+                .containsExactly(pageProblem, pageOtherField);
+
+        // HTTP surface: draft validations + publish problems[] carry
+        // no exact duplicates for any seeded unconfigured type.
+        String tenant = "gateb-dedup";
+        for (String type : UNCONFIGURED.keySet()) {
+            String key = "dedup" + type.replace("-", "");
+            MvcResult draft = mockMvc.perform(put("/api/forms/" + key)
+                            .header(USER, "u1").header(TENANT, tenant)
+                            .header(GROUPS, ACCESS)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(formDef(key, component(type))))
+                    .andExpect(status().isOk()).andReturn();
+            assertNoExactDuplicates(body(draft).path("validations"),
+                    "form draft " + type);
+            MvcResult publish = mockMvc.perform(
+                            post("/api/forms/" + key + "/publish")
+                                    .header(USER, "u1").header(TENANT, tenant)
+                                    .header(GROUPS, ACCESS))
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertNoExactDuplicates(body(publish).path("problems"),
+                    "form publish problems " + type);
+            assertNoExactDuplicates(body(publish).path("validations"),
+                    "form publish validations " + type);
+            if (!"userEventListenerButton".equals(type)) {
+                String pageKey = "dedupPage" + type.replace("-", "");
+                MvcResult pageDraft = mockMvc.perform(
+                                put("/api/pages/" + pageKey)
+                                        .header(USER, "u1")
+                                        .header(TENANT, tenant)
+                                        .header(GROUPS, ACCESS)
+                                        .contentType(
+                                                MediaType.APPLICATION_JSON)
+                                        .content(pageDef(pageKey,
+                                                component(type))))
+                        .andExpect(status().isOk()).andReturn();
+                assertNoExactDuplicates(
+                        body(pageDraft).path("validations"),
+                        "page draft " + type);
+                MvcResult pagePublish = mockMvc.perform(
+                                post("/api/pages/" + pageKey + "/publish")
+                                        .header(USER, "u1")
+                                        .header(TENANT, tenant)
+                                        .header(GROUPS, ACCESS))
+                        .andExpect(status().isBadRequest()).andReturn();
+                assertNoExactDuplicates(body(pagePublish).path("problems"),
+                        "page publish problems " + type);
+            }
+        }
+    }
 }
