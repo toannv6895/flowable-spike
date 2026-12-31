@@ -172,6 +172,59 @@ function clampFooterLabel(
 }
 
 /**
+ * Expand each column group over the visible columns between its
+ * first and last leaf. A group seeded while an intervening column
+ * was hidden (leaves adjacent among visible columns) became
+ * non-contiguous the moment that column was shown again, which
+ * hard-blocked export (GROUP_NOT_CONTIGUOUS) with no repair path
+ * short of deleting the group. The group header is a rectangular
+ * span, so showing the column widens the span over it. A missing
+ * leaf already claimed by another group is never stolen: that
+ * shape stays a diagnostic for the author to resolve.
+ */
+export function expandColumnGroups(
+  groups: ColumnGroup[] | undefined,
+  columns: TableProps["columns"],
+): ColumnGroup[] | undefined {
+  if (!groups || groups.length === 0) return groups;
+  const visible = columns.filter((c) => c.visible !== false)
+    .map((c) => c.key);
+  const order = new Map(visible.map((key, i) => [key, i]));
+  const claimed = new Map<string, ColumnGroup>();
+  const claim = (group: ColumnGroup, top: ColumnGroup) => {
+    for (const leaf of columnGroupLeaves(group)) {
+      if (!claimed.has(leaf)) claimed.set(leaf, top);
+    }
+  };
+  for (const group of groups) claim(group, group);
+  const expand = (group: ColumnGroup, top: ColumnGroup): ColumnGroup => {
+    const children = group.children.map((child) =>
+      typeof child === "string" ? child : expand(child, top));
+    const leaves = columnGroupLeaves({ ...group, children })
+      .filter((key) => order.has(key));
+    if (leaves.length < 2) return { ...group, children };
+    const indexes = leaves.map((key) => order.get(key)!);
+    const missing = visible.slice(
+      Math.min(...indexes), Math.max(...indexes) + 1)
+      .filter((key) => !leaves.includes(key));
+    if (missing.length === 0
+      || missing.some((key) => claimed.has(key)
+        && claimed.get(key) !== top)) {
+      return { ...group, children };
+    }
+    const merged: (string | ColumnGroup)[] = [...children, ...missing];
+    const firstIndex = (child: string | ColumnGroup) => Math.min(
+      ...columnGroupLeaves(
+        typeof child === "string"
+          ? { key: child, label: child, children: [child] }
+          : child).map((key) => order.get(key) ?? Number.MAX_SAFE_INTEGER));
+    merged.sort((a, b) => firstIndex(a) - firstIndex(b));
+    return { ...group, children: merged };
+  };
+  return groups.map((group) => expand(group, group));
+}
+
+/**
  * Repair every table reference after the column set/order changed.
  * Shared by the column operations and by re-running the table
  * wizard, which previously preserved columnGroups/footerLabel
@@ -184,7 +237,9 @@ export function repairTableReferences(table: TableProps): TableProps {
     .filter((c) => c.visible !== false).map((c) => c.key));
   return {
     ...table,
-    columnGroups: pruneColumnGroups(table.columnGroups, surviving),
+    columnGroups: expandColumnGroups(
+      pruneColumnGroups(table.columnGroups, surviving),
+      table.columns),
     footerLabel: clampFooterLabel(
       table.footerLabel, table.columns, "footerExpression"),
     groupFooterLabel: clampFooterLabel(
