@@ -129,6 +129,14 @@ export function normalizeDecimal(
   const negative = text.startsWith('-');
   const [intPart, fracPart = ''] = text.replace(/^-/, '').split('.');
   const intClean = intPart.replace(/^0+(?=\d)/, '');
+  // L36: excess scale must reach the validator (which
+  // rejects it), never be silently truncated here
+  // (USD 0.005 -> 0.00). Trailing zeros beyond scale are
+  // value-preserving and still normalize.
+  if (fracPart.length > decimals
+      && /[1-9]/.test(fracPart.slice(decimals))) {
+    return null;
+  }
   const frac = decimals > 0
     ? fracPart.slice(0, decimals).padEnd(decimals, '0') : '';
   const isZero = /^0+$/.test(intClean) && /^0*$/.test(frac);
@@ -200,8 +208,8 @@ export function formatCurrencyDisplay(
 ): string {
   if (!isDecimalString(value) && typeof value !== 'number') return '';
   const decimals = currencyDecimals(config);
-  const normalized = normalizeDecimal(String(value), decimals);
-  if (normalized === null) return '';
+  const normalized = normalizeDecimal(String(value), decimals)
+    ?? String(value);
   const code = (codeOverride || config?.code || 'VND').toUpperCase();
   try {
     return new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-US', {

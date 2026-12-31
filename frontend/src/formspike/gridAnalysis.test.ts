@@ -3,6 +3,7 @@ import {
   analysisServerContract, applyChecklist, buildTree, clampColumnWidth,
   computePivot, distinctValues, exportViewCsv, flattenGroups, grandSums,
   inferNumericColumns, layoutColumns, mergePageSelection,
+  numericOf,
   mergeTreeChildren, moveColumnKey, parseNamedViews, setPin,
   upsertNamedView, visibleColumnWindow, visibleWindow,
 } from './gridAnalysis';
@@ -163,5 +164,18 @@ describe('gridAnalysis export/view/virtual/contract', () => {
     expect(contract.aggregates).toEqual([{ field: 'amount', agg: 'sum' }]);
     expect(contract.checklist).toEqual({ status: ['Mới'] });
     expect(contract.pivot?.rows).toEqual(['region']);
+  });
+});
+
+describe('numericOf canonical decimal (L36)', () => {
+  it('canonical dot-decimal khong bi x100', () => {
+    expect(numericOf('125500000.50')).toBe(125500000.5);
+    expect(numericOf('0.005')).toBe(0.005);
+    expect(numericOf('1.5')).toBe(1.5);
+  });
+  it('vi grouping/comma van dung', () => {
+    expect(numericOf('1.234,56')).toBe(1234.56);
+    expect(numericOf('1.234.567')).toBe(1234567);
+    expect(numericOf('abc')).toBeNull();
   });
 });

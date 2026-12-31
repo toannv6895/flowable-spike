@@ -288,7 +288,8 @@ class ReportPagelessFeedTest {
                 ReportTestSupport.gate(
                         Set.of("customer", "amount", "salary",
                                 "note"),
-                        Set.of(), operation));
+                        Set.of(), operation),
+                ReportTestSupport.policyStore());
     }
 
     private static ReportDatasetResolver.PageRequest request(
@@ -358,7 +359,8 @@ class ReportPagelessFeedTest {
                 store(data(), new ArrayList<>(), -1),
                 ReportTestSupport.audit(events),
                 ReportTestSupport.gateAllowing(
-                        Set.of(Operation.READ)));
+                        Set.of(Operation.READ)),
+                ReportTestSupport.policyStore());
         var page = service.pagelessRows("tenant-a", "user-a",
                 Set.of("access-design"), definition(), Map.of(),
                 request(null, 100, null, List.of(), null, null,
@@ -372,7 +374,8 @@ class ReportPagelessFeedTest {
         var deniedService = new ReportRenderService(
                 store(data(), new ArrayList<>(), -1),
                 ReportTestSupport.audit(deniedEvents),
-                ReportTestSupport.gateAllowing(Set.of()));
+                ReportTestSupport.gateAllowing(Set.of()),
+                ReportTestSupport.policyStore());
         var refused = assertThrows(
                 ReportRenderService.RenderRefused.class,
                 () -> deniedService.pagelessRows("tenant-a",
@@ -580,7 +583,8 @@ class ReportPagelessFeedTest {
                 ReportTestSupport.audit(new ArrayList<>()),
                 ReportTestSupport.gate(
                         Set.of("customer", "amount", "salary"),
-                        Set.of(), new AtomicReference<>()));
+                        Set.of(), new AtomicReference<>()),
+                ReportTestSupport.policyStore());
         var xlsx = service.render("tenant-a", "user-a", Set.of(),
                 definition(), Map.of(),
                 JasperReportRenderer.Format.XLSX, "export");

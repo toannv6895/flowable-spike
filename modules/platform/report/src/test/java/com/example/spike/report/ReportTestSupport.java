@@ -21,6 +21,7 @@ import com.example.spike.recordstore.api.RecordPage;
 import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.recordstore.api.RecordView;
+import com.example.spike.report.application.ReportPolicyStore;
 
 /** Fake RecordStore/DataAccessGate/AuditTrail cho test report. */
 final class ReportTestSupport {
@@ -141,6 +142,27 @@ final class ReportTestSupport {
                     }
                     case "assertFieldQueryable" -> null;
                     case "toString" -> "fake-gate-allowing";
+                    default -> throw new UnsupportedOperationException(
+                            method.getName());
+                });
+    }
+
+    /** Empty policy store: ACL present but no entries, so
+     *  ReportAclPolicy returns NO_ACL and flat RBAC/dataset
+     *  gates decide. Robert-3 made a missing store fail
+     *  closed; tests exercising real-data paths must supply
+     *  a store explicitly instead of relying on absence. */
+    static ReportPolicyStore policyStore() {
+        return (ReportPolicyStore) Proxy.newProxyInstance(
+                ReportTestSupport.class.getClassLoader(),
+                new Class<?>[] {ReportPolicyStore.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "aclEntries", "findVersions" -> List.of();
+                    case "findDraft", "findPublished" ->
+                        Optional.empty();
+                    case "maxVersion" -> 0;
+                    case "markPublished" -> false;
+                    case "toString" -> "fake-policy-store";
                     default -> throw new UnsupportedOperationException(
                             method.getName());
                 });

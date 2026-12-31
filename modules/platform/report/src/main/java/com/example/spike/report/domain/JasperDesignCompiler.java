@@ -1017,6 +1017,17 @@ public final class JasperDesignCompiler {
         boolean[] columnHeaderBandAdded = {false};
         for (Map<String, Object> band : bands) {
             JRDesignBand jr = band(ctx, band);
+            // L34 native equivalents: a break element inside
+            // SUMMARY leaves a trailing blank page, TITLE is
+            // the first band so only breakAfter is meaningful.
+            if ("SUMMARY".equals(str(band.get("type")))
+                    && Boolean.TRUE.equals(band.get("breakBefore"))) {
+                design.setSummaryNewPage(true);
+            }
+            if ("TITLE".equals(str(band.get("type")))
+                    && Boolean.TRUE.equals(band.get("breakAfter"))) {
+                design.setTitleNewPage(true);
+            }
             switch (str(band.get("type"))) {
                 case "TITLE" -> design.setTitle(table != null
                         && "FIRST".equals(headerMode)
@@ -1322,6 +1333,36 @@ public final class JasperDesignCompiler {
                         .anyMatch(e -> "TABLE".equals(str(e.get("type"))));
         if (detailWithTable && contentBottom > 0) {
             jr.setHeight(contentBottom);
+        }
+        // L34: band breakBefore/breakAfter were dead panel
+        // switches (validator/schema accepted, compiler never
+        // read them). Lower to a native page-break element at
+        // the band edge; page header/footer/no-data bands are
+        // rejected by the validator instead of silently dead.
+        if (!java.util.Set.of("PAGE_HEADER", "PAGE_FOOTER",
+                "NO_DATA").contains(str(band.get("type")))) {
+            if (Boolean.TRUE.equals(band.get("breakBefore"))
+                    && !"SUMMARY".equals(str(band.get("type")))) {
+                JRDesignBreak before = new JRDesignBreak(
+                        ctx.design());
+                before.setType(BreakTypeEnum.PAGE);
+                before.setX(0);
+                before.setY(0);
+                before.setWidth(1);
+                before.setHeight(1);
+                jr.addElement(before);
+            }
+            if (Boolean.TRUE.equals(band.get("breakAfter"))
+                    && !"TITLE".equals(str(band.get("type")))) {
+                JRDesignBreak after = new JRDesignBreak(
+                        ctx.design());
+                after.setType(BreakTypeEnum.PAGE);
+                after.setX(0);
+                after.setY(Math.max(0, jr.getHeight() - 1));
+                after.setWidth(1);
+                after.setHeight(1);
+                jr.addElement(after);
+            }
         }
         return jr;
     }
@@ -5333,9 +5374,24 @@ public final class JasperDesignCompiler {
         text.setX(0);
         text.setY(background.getHeight() / 2 - 30);
         text.setWidth(design.getColumnWidth());
-        text.setHeight(60);
+        // L68: shrink-to-fit so an authored watermark never
+        // prints silently truncated (42pt clipped portrait at
+        // ~13 chars). Bold uppercase averages ~1.0em per char
+        // in the embedded font; below the 10pt floor the text
+        // wraps inside a taller band instead of clipping.
+        double fit = design.getColumnWidth()
+                / (double) Math.max(1, watermark.length());
+        float fontSize = (float) Math.max(10,
+                Math.min(42, fit));
+        int lines = Math.max(1, (int) Math.ceil(
+                watermark.length() * fontSize
+                        / Math.max(1, design.getColumnWidth())));
+        text.setHeight(Math.max(60,
+                lines * (int) Math.ceil(fontSize * 1.4)));
+        text.setY(Math.max(0, background.getHeight() / 2
+                - text.getHeight() / 2));
         text.setStyleNameReference("base");
-        text.setFontSize(42f);
+        text.setFontSize(fontSize);
         text.setBold(true);
         text.setForecolor(new Color(0xE2, 0xE8, 0xF0));
         text.setHorizontalTextAlign(HorizontalTextAlignEnum.CENTER);
