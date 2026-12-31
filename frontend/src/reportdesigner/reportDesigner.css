@@ -524,6 +524,9 @@
   align-items: center; gap: 10px;
 }
 .rd-row > span:first-child { color: var(--ds-text-muted); font-size: 12px; }
+/* S2: inherited font value shown dimmed; typing/selecting in
+ * place overrides it, the menu reset clears back. */
+.rd-inherited { opacity: 0.55; }
 .rd-row-col { grid-template-columns: 1fr; gap: 4px; }
 .rd-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rd-columns { display: flex; flex-direction: column; gap: 6px; }
@@ -2002,6 +2005,26 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   > .rd-prop-section:not([hidden]))) .rd-prop-empty {
   display: flex;
 }
+/* S1/S6 (chrome audit): empty state keys off visible row
+   content, not merely a visible section. A section can stay
+   visible on its note/title while every row was dropped, and
+   rows inside hidden sections must not suppress the empty
+   state. Content = a direct fold-body child that is not
+   search/basic-hidden, not the semantic note, and not chrome
+   that searching already hides. */
+.rd-basic-hidden { display: none !important; }
+.rd-prop-body.searching:not(:has(
+  .rd-prop-section:not([hidden]) > .rd-prop-fold-body
+    > :not(.rd-search-hidden):not(.rd-basic-hidden)
+      :not(.rd-prop-note):not([hidden])
+      :not(.rd-prop-actions):not(.rd-style-gallery)
+      :not(.rd-border-presets):not(.rd-checks)
+      :not(.rd-column-picker):not(.rd-column-actions)
+      :not(.rd-grid2):not(.rd-unit-row):not(.rd-column-head)
+      :not(.rd-column-meta):not(.rd-table-level)))
+  .rd-prop-empty {
+  display: flex;
+}
 .rd-prop-foot {
   margin-top: auto; padding-top: 10px;
   border-top: 1px solid var(--ds-border-subtle);
@@ -2367,3 +2390,97 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 }
 .rd-composite { max-width: 100%; overflow: hidden; }
 .rd-row .rd-prop-menu, .rd-row .rd-fx-btn { z-index: 3; }
+
+/* chrome/text slice: hint rows, first-run CTA, template reason */
+.rd-info-tip { width: 22px; min-width: 22px; height: 22px; padding: 0;
+  color: var(--ds-text-muted); flex: none; }
+.rd-info-tip:hover, .rd-info-tip:focus-visible { color: var(--ds-primary); }
+.rd-hint-row { display: flex; align-items: center; gap: 2px; }
+.rd-first-run-cta { display: flex; align-items: center; gap: 6px;
+  flex-wrap: wrap; padding: 8px 10px; margin-bottom: 8px;
+  border: 1px dashed var(--ds-border-mid); border-radius: var(--ds-radius);
+  font-size: 12px; }
+.rd-template-text { display: flex; flex-direction: column; gap: 2px;
+  min-width: 0; }
+.rd-template-reason { color: var(--ds-text-muted); font-size: 11px;
+  font-weight: 400; }
+.rd-notice-action { padding: 0 4px; height: auto; }
+/* Chrome-composite residual (2026-12-31): measured on the real
+   designer, panel 320 / control 159 / gutter 28.
+   - Mini-switch rows were 41px: the global switch floor
+     (min-height 24) plus a caption under it. Caption beside the
+     switch cannot fit 4 edges in 159px (4 x (28 + caption)),
+     so the caption stays under a true-small switch (28x16);
+     the label itself is the touch target (flex share of the
+     row, min-height 28) and the row returns to the 30px rhythm.
+   - Long-text selects were starved (font 89px, border style
+     55px) by fixed 64px numbers and a 28px swatch: numbers
+     shrink to 58px with a compact unit addon, swatch to 24px,
+     composite gap 6 -> 4, the select takes the rest.
+   - Min-max-flex overflowed the panel (3 x 64px): the
+     :has(> .rd-mini-num) rule also matched .rd-mini-field
+     itself, pinning every captioned field at 64px. */
+.rd-composite { gap: 4px; }
+.rd-mini-switch {
+  flex: 1 1 0; min-width: 0; min-height: 28px;
+  justify-content: center; gap: 0; line-height: 1.1;
+}
+.rd-mini-switch > span {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.rd-mini-switch .ant-switch {
+  min-width: 28px; min-height: 16px; height: 16px; flex: none;
+}
+.rd-composite > .rd-mini-field { flex: 1 1 0; gap: 3px; }
+.rd-mini-field > span:first-child { flex: none; }
+.rd-composite > span:has(> .rd-mini-num):not(.rd-mini-field),
+.rd-composite > .rd-mini-num,
+.rd-composite .ant-input-number-group-wrapper,
+.rd-composite > .ant-space-compact {
+  flex: 0 0 58px; width: 58px;
+}
+.rd-mini-field .ant-input-number-group-wrapper,
+.rd-mini-field > .ant-space-compact {
+  flex: 1 1 auto; width: auto;
+}
+.rd-composite .ant-space-addon {
+  padding-inline: 3px; flex: none;
+}
+.rd-composite .ant-input-number-input {
+  padding-inline: 4px 2px; font-size: 11px;
+}
+/* At 58px the stepper buttons clip the value itself
+   ("11" -> "1", "0.50" -> "0"); composite numbers are typed,
+   arrow keys still step. */
+.rd-composite .ant-input-number-actions { display: none; }
+.rd-color-compact .rd-color { width: 24px; }
+/* Global label margin-bottom:4px was the last 4px of the
+   41px row (37 + 4, then 28 + 4); mini-switch owns its box. */
+.rd-mini-switch { margin: 0; }
+/* Beat the panel3 :has() pin (equal specificity, later wins):
+   captioned fields share the composite width instead of
+   sitting at 64px and pushing past the panel edge. */
+.rd-composite > span.rd-mini-field:has(> .rd-mini-num) {
+  flex: 1 1 0; width: auto;
+}
+/* Panel must not scroll sideways: unit addons and long button
+   labels shrink inside their column instead of overflowing
+   the 320px panel (body scrollWidth was 335 vs client 319). */
+.rd-properties .ant-space-compact {
+  max-width: 100%; min-width: 0;
+}
+.rd-properties .ant-input-number { min-width: 0; }
+.rd-properties .ant-space-compact > .ant-input-number {
+  flex: 1 1 auto; width: auto;
+}
+.rd-properties .ant-btn { max-width: 100%; }
+.rd-properties .ant-btn > span {
+  overflow: hidden; text-overflow: ellipsis;
+}
+/* Stacked rows (X/Y/width/height in the 2-col grid, content
+   textarea) were squeezed by the 108px label column: the
+   control got 36px and its unit addon overflowed the panel.
+   Row-col means label above control, full column width. */
+.rd-properties .rd-row.rd-row-col {
+  grid-template-columns: 1fr; gap: 2px;
+}

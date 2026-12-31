@@ -46,7 +46,7 @@ describe("missing barcode/chart lane B (designer validation)", () => {
     expect(codes.filter((c) => c.startsWith("EXPR"))).toEqual([]);
   });
 
-  it("GANTT without dates or with a value expression is refused", () => {
+  it("GANTT without dates is refused; hidden value is kept (S2)", () => {
     const def = project();
     const noDates = chartElement(def, {
       chartType: "GANTT",
@@ -61,16 +61,15 @@ describe("missing barcode/chart lane B (designer validation)", () => {
       endExpression: { kind: "FIELD", ref: "end" },
       valueExpression: { kind: "FIELD", ref: "amount" },
     });
+    // S2: the value binding is hidden on GANTT, not refused;
+    // it restores when switching back to a flat type.
     const issues = validateLocal(addElement(def, "summary", withValue));
-    expect(issues.map((i) => i.code)).toContain("CHART_GANTT_VALUE");
-    // F-01: the message must name the real problem, not claim no
-    // chart type was selected.
-    const ganttValue = issues.find((i) => i.code === "CHART_GANTT_VALUE");
-    expect(ganttValue?.message).toContain("Gantt");
-    expect(ganttValue?.message).not.toContain("chưa chọn dạng");
+    expect(issues.map((i) => i.code))
+      .not.toContain("CHART_GANTT_VALUE");
+    expect(issues.filter((i) => i.severity === "error")).toEqual([]);
   });
 
-  it("switching to GANTT drops the auto-bound Value (F-01)", () => {
+  it("switching type keeps hidden bindings (S2)", () => {
     const def = project();
     // Natural path: palette chart auto-binds category + value,
     // then the user switches the type to GANTT and binds dates.
@@ -78,7 +77,7 @@ describe("missing barcode/chart lane B (designer validation)", () => {
     expect(auto.valueExpression).toBeTruthy();
     const gantt = withChartType(auto, "GANTT");
     expect(gantt.chartType).toBe("GANTT");
-    expect(gantt.valueExpression).toBeUndefined();
+    expect(gantt.valueExpression).toEqual(auto.valueExpression);
     expect(gantt.categoryExpression)
       .toEqual(auto.categoryExpression);
     const bound = {
@@ -92,11 +91,12 @@ describe("missing barcode/chart lane B (designer validation)", () => {
       chartElement(def, bound))).map((i) => i.code);
     expect(codes).not.toContain("CHART_GANTT_VALUE");
     expect(codes.filter((c) => c.startsWith("EXPR"))).toEqual([]);
-    // Leaving GANTT drops the Gantt-only bindings symmetrically.
+    // Leaving GANTT keeps the Gantt-only bindings hidden too.
     const flat = withChartType(bound, "COLUMN");
-    expect(flat.startExpression).toBeUndefined();
-    expect(flat.endExpression).toBeUndefined();
-    expect(flat.progressExpression).toBeUndefined();
+    expect(flat.startExpression).toEqual(bound.startExpression);
+    expect(flat.endExpression).toEqual(bound.endExpression);
+    expect(flat.progressExpression)
+      .toEqual(bound.progressExpression);
   });
 
   it("3D chart types validate like their flat counterparts", () => {

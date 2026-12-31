@@ -86,4 +86,26 @@ describe("property compact composite rows", () => {
     expect(css).toContain(".rd-mini-switch {");
     expect(css).toContain("padding-right: 28px");
   });
+
+  it("chrome-composite residual: 30px rhythm, wider selects", () => {
+    // Mini-switch: true-small switch + caption under it inside
+    // a 28px label touch target, not the global 24px floor.
+    expect(css).toContain(".rd-mini-switch .ant-switch {");
+    expect(css).toContain("min-height: 16px; height: 16px");
+    expect(css).toContain("min-height: 28px;");
+    // Numbers/swatch yield width to long-text selects.
+    expect(css).toContain("flex: 0 0 58px; width: 58px;");
+    expect(css).toContain(".rd-color-compact .rd-color { width: 24px; }");
+    // Captioned fields must shrink, never pin at 64px and
+    // overflow the panel (min-max-flex regression).
+    expect(css).toContain(
+      "span:has(> .rd-mini-num):not(.rd-mini-field)");
+    expect(css).toContain(".rd-composite > .rd-mini-field { flex: 1 1 0;");
+    // Narrow selects keep a full title next to their aria-label.
+    expect(tsx).toContain("title={primaryStyle?.fontFamily");
+    expect(tsx).toContain('title={t("reportTable.borderStyle")}');
+    expect(css).toContain(".rd-mini-switch { margin: 0; }");
+    expect(css).toContain(
+      "span.rd-mini-field:has(> .rd-mini-num)");
+  });
 });

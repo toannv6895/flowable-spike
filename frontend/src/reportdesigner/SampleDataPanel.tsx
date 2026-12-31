@@ -3,6 +3,8 @@ import {
   inferSample,
   type SampleInference,
 } from "./sampleInference";
+import { Tooltip } from "antd";
+import { InfoCircleOutlined } from "@ant-design/icons";
 import { t, useLocale } from "../i18n";
 
 /**
@@ -39,7 +41,16 @@ export function SampleDataPanel(props: {
 
   return (
     <section aria-label={t('reportPanels.sampleTitle')}>
-      <p>{t('reportPanels.sampleIntro')}</p>
+      <p>
+        {t('reportPanels.sampleIntro')}{" "}
+        <Tooltip title={t('reportPanels.sampleIntroDetail')} trigger={["hover", "focus"]}>
+          <button type="button"
+            aria-label={t('reportPanels.sampleIntroDetail')}
+            title={t('reportPanels.sampleIntroDetail')}>
+            <InfoCircleOutlined aria-hidden />
+          </button>
+        </Tooltip>
+      </p>
       <label>
         {t('reportPanels.sampleRowsPath')}
         <input
