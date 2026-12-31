@@ -119,12 +119,14 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 @media (max-width: 700px) { .param-row { grid-template-columns: 1fr 1fr; } }
 
 /* Form builder kéo-thả: palette | canvas+outcome | thuộc tính, preview dưới. */
+/* P1-C cascade: cột layout chỉ còn một nơi quyết định (block cuối
+   file theo breakpoint + token DS_TOKENS.layout); các định nghĩa
+   200/240/216/252px chồng nhau trước đây đã gỡ, computed diff ở
+   evidence pageform-p1-canvas, rollback = revert cụm này. */
 .builder-layout {
-  display: grid; grid-template-columns: 200px minmax(0, 1fr) 320px;
+  display: grid;
   gap: 16px; align-items: start;
 }
-@media (max-width: 1100px) { .builder-layout { grid-template-columns: 180px minmax(0, 1fr); } }
-@media (max-width: 760px) { .builder-layout { grid-template-columns: 1fr; } }
 .builder-palette-item {
   display: block; width: 100%; text-align: left; margin-bottom: 8px;
   background: var(--surface-2); color: var(--text);
@@ -176,7 +178,6 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .ant-form-item-label > label { text-transform: none; letter-spacing: normal; }
 
 /* --- Form editor UX redesign (friendly) --- */
-.builder-layout { grid-template-columns: 240px minmax(0, 1fr) 340px; }
 .builder-palette { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; padding-right: 4px; }
 .builder-palette-search { margin-bottom: 8px; }
 .builder-palette-group { margin-bottom: 12px; }
@@ -240,8 +241,8 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .mock-table { flex-direction: column; gap: 3px; width: 150px; }
 .mock-table i { display: block; height: 7px; width: 100%; background: var(--border); border-radius: 3px; }
 .builder-span-badge { position: absolute; top: -12px; left: 8px; background: var(--accent); color: var(--ds-surface); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; z-index: 5; }
-.builder-resize-handle { position: absolute; right: 0; top: 0; bottom: 0; width: 10px; cursor: ew-resize; border-radius: 0 10px 10px 0; }
-.builder-resize-handle:hover { background: rgba(79,140,255,.35); }
+.builder-resize-handle { position: absolute; right: 0; top: 0; bottom: 0; width: var(--ds-target-icon-min); cursor: ew-resize; border-radius: 0 10px 10px 0; }
+.builder-resize-handle:hover { background: linear-gradient(to right, transparent 9px, var(--ds-primary-tint) 9px, var(--ds-primary-tint) 15px, transparent 15px); }
 
 /* Lưới nét đứt canh cột/hàng trên canvas editor. Màu suy từ --border/--accent
    nên sáng/tối đều rõ mà không chói; overlay không nhận pointer event. */
@@ -282,12 +283,15 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
   background: color-mix(in srgb, var(--surface-2) 88%, transparent);
 }
 .builder-resize-handle-left {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 10px;
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: var(--ds-target-icon-min);
   cursor: ew-resize; border-radius: 10px 0 0 10px; z-index: 4;
 }
 .builder-resize-handle-left:hover,
-.builder-item.selected .builder-resize-handle { background: rgba(79,140,255,.35); }
-.builder-item.selected .builder-resize-handle-left { background: rgba(79,140,255,.35); }
+.builder-item.selected .builder-resize-handle,
+.builder-item.selected .builder-resize-handle-left {
+  background: linear-gradient(to right, transparent 9px, var(--ds-primary-tint) 9px, var(--ds-primary-tint) 15px, transparent 15px);
+}
 
 /* 4 điểm UX từ ảnh mẫu: top bar, tree panel, Field/Form settings, giấy. */
 .builder-topbar { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
@@ -350,10 +354,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 /* Canvas thoáng: app nới 1920, panel gọn 216/300, thu gọn còn rail 44px,
    giấy desktop dùng hết chiều rộng còn lại (tối đa 1400px), zoom/fit. */
 .app { max-width: 1920px; padding: 12px 14px 36px; }
-.builder-layout { grid-template-columns: 216px minmax(0, 1fr) 300px; gap: 12px; }
-.builder-layout.left-collapsed { grid-template-columns: 44px minmax(0, 1fr) 300px; }
-.builder-layout.right-collapsed { grid-template-columns: 216px minmax(0, 1fr) 44px; }
-.builder-layout.left-collapsed.right-collapsed { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.builder-layout { gap: 12px; }
 .builder-center { min-width: 0; }
 .builder-panel-rail { position: sticky; top: 12px; display: flex; justify-content: center; padding-top: 4px; }
 .builder-canvas-stage { padding: 12px; overflow: auto; }
@@ -384,13 +385,6 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 
 /* Palette lưới icon + text ngắn gom nhóm (như ảnh mẫu): panel trái 252px
    vừa 3 cột ô ~76px, thu gọn rail 44px giữ nguyên để canvas thoáng. */
-.builder-layout { grid-template-columns: 252px minmax(0, 1fr) 300px; }
-.builder-layout.right-collapsed { grid-template-columns: 252px minmax(0, 1fr) 44px; }
-@media (max-width: 1100px) {
-  .builder-layout, .builder-layout.right-collapsed {
-    grid-template-columns: 216px minmax(0, 1fr);
-  }
-}
 .builder-palette-group { margin-bottom: 10px; }
 button.builder-palette-group-title {
   display: flex; align-items: center; gap: 5px; width: 100%;
@@ -7050,3 +7044,86 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-preview-button-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
 .wa-preview-button{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:92px;padding:12px;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;background:var(--ds-surface);font-size:13px;font-weight:600;box-sizing:border-box}
 .wa-preview-button .wa-nav-icon{font-size:20px}
+
+/* ===== P1-C canvas/search/responsive/token (31/12/2026) =====
+   Một nơi quyết định cột builder-layout theo breakpoint, bề rộng từ
+   DS_TOKENS.layout (--ds-builder-*), không namespace song song, không
+   selector global mới (neo .form-builder-root). >=1280 panel cố định
+   252/292 không nhảy 1280/1440/1600; 900-1279 palette rail 56 +
+   overlay khi hover/focus-within (bàn phím tab vào search là mở);
+   <900 một cột canvas trước, palette/thuộc tính cuộn có trần. */
+.form-builder-root .builder-item:focus-visible{
+  outline:var(--ds-focus-width) solid var(--ds-focus-ring);
+  outline-offset:var(--ds-focus-offset)}
+.form-builder-root .builder-item-menu{
+  position:absolute;top:16px;right:8px;z-index:30;display:flex;
+  flex-direction:column;min-width:160px;padding:4px;
+  background:var(--ds-surface);border:1px solid var(--ds-border-subtle);
+  border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / 18%)}
+.form-builder-root .builder-item-menu-item{
+  min-height:var(--ds-target-control-min);padding:6px 10px;border:0;
+  border-radius:6px;background:transparent;color:var(--ds-text);
+  font:inherit;text-align:left;cursor:pointer}
+.form-builder-root .builder-item-menu-item:hover{background:var(--ds-surface-2)}
+.form-builder-root .builder-item-menu-item:focus-visible{
+  outline:var(--ds-focus-width) solid var(--ds-focus-ring);
+  outline-offset:var(--ds-focus-offset)}
+.form-builder-root .builder-item-menu-item.danger{color:var(--ds-danger)}
+.form-builder-root .builder-preview-frame{
+  max-width:100%;box-sizing:border-box;overflow-x:auto}
+.form-builder-root .builder-preview-frame.device-mobile{
+  width:min(390px,100%)}
+.form-builder-root .builder-preview-frame.device-tablet{
+  width:min(768px,100%)}
+@media (min-width:1280px){
+  .form-builder-root .builder-layout{
+    grid-template-columns:var(--ds-builder-palette-w) minmax(0,1fr) var(--ds-builder-inspector-w)}
+  .form-builder-root .builder-layout.left-collapsed{
+    grid-template-columns:44px minmax(0,1fr) var(--ds-builder-inspector-w)}
+  .form-builder-root .builder-layout.right-collapsed{
+    grid-template-columns:var(--ds-builder-palette-w) minmax(0,1fr) 44px}
+  .form-builder-root .builder-layout.left-collapsed.right-collapsed{
+    grid-template-columns:44px minmax(0,1fr) 44px}
+}
+@media (min-width:900px) and (max-width:1279px){
+  .form-builder-root .builder-layout{
+    grid-template-columns:var(--ds-builder-rail-w) minmax(0,1fr) var(--ds-builder-inspector-w)}
+  .form-builder-root .builder-layout.right-collapsed{
+    grid-template-columns:var(--ds-builder-rail-w) minmax(0,1fr) 44px}
+  .form-builder-root .builder-layout.left-collapsed{
+    grid-template-columns:44px minmax(0,1fr) var(--ds-builder-inspector-w)}
+  .form-builder-root .builder-layout.left-collapsed.right-collapsed{
+    grid-template-columns:44px minmax(0,1fr) 44px}
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child{
+    position:relative;z-index:25;min-width:0}
+  .form-builder-root .builder-palette{
+    width:var(--ds-builder-rail-w);box-sizing:border-box;overflow:hidden}
+  .form-builder-root .builder-palette .builder-palette-grid{
+    grid-template-columns:minmax(0,1fr)}
+  .form-builder-root .builder-palette .builder-palette-tile-label,
+  .form-builder-root .builder-palette .builder-palette-group-title .muted{
+    display:none}
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:hover .builder-palette,
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:focus-within .builder-palette{
+    position:absolute;left:0;top:0;width:var(--ds-builder-palette-w);
+    max-height:max(240px,calc(100dvh - 176px));overflow-y:auto;
+    background:var(--ds-surface);border:1px solid var(--ds-border-subtle);
+    border-radius:8px;box-shadow:0 12px 32px rgb(0 0 0 / 22%)}
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:hover .builder-palette-grid,
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:focus-within .builder-palette-grid{
+    grid-template-columns:repeat(3,minmax(0,1fr))}
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:hover .builder-palette-tile-label,
+  .form-builder-root .builder-layout>.scroll-cue-wrap:first-child:focus-within .builder-palette-tile-label{
+    display:block}
+}
+@media (max-width:899px){
+  .form-builder-root .builder-layout,
+  .form-builder-root .builder-layout.left-collapsed,
+  .form-builder-root .builder-layout.right-collapsed,
+  .form-builder-root .builder-layout.left-collapsed.right-collapsed{
+    grid-template-columns:minmax(0,1fr)}
+  .form-builder-root .builder-layout>.builder-center{order:-1}
+  .form-builder-root .builder-layout>.scroll-cue-wrap{position:static}
+  .form-builder-root .builder-palette{max-height:40dvh}
+  .form-builder-root .builder-properties{max-height:70dvh}
+}

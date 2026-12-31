@@ -30,10 +30,11 @@ import {
   simulatedGroups, viewAsBlocked, ViewAsMode,
 } from '../formspike/actions';
 import { DS_TOKENS } from '../designSystem';
+import { matchesSearch } from '../searchText';
 import {
   CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
   UpOutlined,
-  ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined as DeleteIcon,
+  ArrowDownOutlined, ArrowUpOutlined, CopyOutlined,
   DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
   RocketOutlined, TabletOutlined, UndoOutlined,
   EyeInvisibleOutlined, EyeOutlined, SettingOutlined,
@@ -460,16 +461,26 @@ export function FormBuilder({
   };
 
   const previewSchema = useDeferredValue(schema);
-  // Property search: lọc field panel phải theo tên label.
+  // Property search: matcher chung searchText (không dấu gồm đ),
+  // haystack = label + aria-label + title trong field; đếm visible
+  // để hiện empty-state như palette/tree (trước đây im lặng trống).
+  const [propVisibleCount, setPropVisibleCount] = useState(1);
   useEffect(() => {
-    const q = propQuery.trim().toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    let visible = 0;
     document.querySelectorAll<HTMLElement>('.builder-properties .field')
       .forEach((field) => {
-        const text = (field.querySelector('label')?.textContent ?? '')
-          .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        field.style.display = !q || text.includes(q) ? '' : 'none';
+        const haystack = [
+          field.querySelector('label')?.textContent ?? '',
+          ...[...field.querySelectorAll('[aria-label]')]
+            .map((el) => el.getAttribute('aria-label') ?? ''),
+          ...[...field.querySelectorAll('[title]')]
+            .map((el) => el.getAttribute('title') ?? ''),
+        ].join(' ');
+        const show = matchesSearch(haystack, propQuery);
+        field.style.display = show ? '' : 'none';
+        if (show) visible += 1;
       });
+    setPropVisibleCount((current) => (current === visible ? current : visible));
   }, [propQuery, selectedId]);
   const selected = findComponent(schema.components, selectedId);
   const selectedParent = selectedId
@@ -927,14 +938,12 @@ export function FormBuilder({
   // Tree panel: cây cấu trúc component, click chọn đồng bộ canvas,
   // expand/collapse container, tìm kiếm không dấu (giữ tổ tiên của kết quả),
   // kéo node thả lên node khác = chèn trước, thả lên container = đưa vào trong.
-  const fold = (v: string) => v.toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
   const treeMatches = (component: FormComponent): boolean => {
-    const q = fold(treeQuery.trim());
-    if (!q) return true;
-    const self = fold(`${resolveLabel(component.label, 'vi')} `
+    if (!treeQuery.trim()) return true;
+    const self = matchesSearch(
+      `${resolveLabel(component.label, 'vi')} `
       + `${resolveLabel(component.label, 'en')} ${component.type} `
-      + `${component.variable ?? ''}`).includes(q);
+      + `${component.variable ?? ''}`, treeQuery);
     if (self) return true;
     const lists = [component.components ?? [], component.detailComponents ?? [],
       ...sectionListOf(component).map((sec) => sec.components)];
@@ -1344,6 +1353,11 @@ export function FormBuilder({
                 placeholder={tr('formBuilder.searchProperties1f1e')}
                 value={propQuery}
                 onChange={(event) => setPropQuery(event.target.value)}  />
+              {propQuery.trim() && propVisibleCount === 0 && (
+                <p className="muted" role="status" style={{ fontSize: 12 }}>
+                  {tr('formBuilder.noMatchFor')}{propQuery}”.
+                </p>
+              )}
               <PropertyPanel
                 identity={identity}
                 locale={locale}
@@ -6349,6 +6363,7 @@ function BuilderItem(props: BuilderListProps & {
   const offset = layoutOffset(component);
   const [resizingSpan, setResizingSpan] = useState<number | null>(null);
   const [editingLabel, setEditingLabel] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const isSelected = component.id === selectedId;
   const commitLabel = () => {
     if (editingLabel !== null) props.onRename(component.id, editingLabel);
@@ -6443,22 +6458,71 @@ function BuilderItem(props: BuilderListProps & {
           ? componentCssStyle(component.style) : {}),
       }}
       title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
-      tabIndex={0}
+      data-canvas-item={component.id}
+      tabIndex={isSelected || (selectedId === null
+        && props.depth === 0 && index === 0) ? 0 : -1}
       role="button"
       aria-label={`${resolveLabel(component.label, locale)} · ${component.type}`}
       aria-pressed={isSelected}
+      aria-keyshortcuts="ArrowDown ArrowUp Alt+ArrowDown Alt+ArrowUp Shift+ArrowRight Shift+ArrowLeft Delete"
       onKeyDown={(event) => {
-        // L05: canvas dùng được bằng phím — Enter/Space chọn,
-        // Alt+Arrow di chuyển (handler toàn cục), [ ] đổi bề rộng.
+        // P1-C canvas keyboard trọn vòng: mũi tên chọn item kề (roving
+        // tabIndex, focus theo selection), Alt+mũi tên di chuyển thứ tự,
+        // Shift+mũi tên ngang / [ ] resize span, Delete xoá rồi focus
+        // item kề, Enter/Space chọn. Undo/redo Ctrl+Z/Y handler toàn cục.
         if (event.target !== event.currentTarget) return;
-        if (event.key === 'Enter' || event.key === ' ') {
+        const el = event.currentTarget as HTMLElement;
+        const items = [...(el.closest('.builder-canvas')
+          ?.querySelectorAll<HTMLElement>('[data-canvas-item]') ?? [])]
+          .filter((node) => node.offsetParent !== null);
+        const at = items.indexOf(el);
+        const focusItem = (node: HTMLElement | undefined) => {
+          if (!node) return;
+          props.onSelect(node.dataset.canvasItem ?? component.id);
+          node.focus();
+        };
+        const resizeBy = (delta: number) => {
+          props.onSelect(component.id);
+          props.onResize(component.id, Math.max(1,
+            Math.min(12 - offset, span + delta)));
+        };
+        if (event.altKey && event.key.startsWith('Arrow')) {
+          event.preventDefault(); event.stopPropagation();
+          props.onSelect(component.id);
+          props.onMoveSibling(component.id,
+            event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1);
+          requestAnimationFrame(() => el.focus());
+        } else if (event.shiftKey
+          && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+          event.preventDefault(); event.stopPropagation();
+          resizeBy(event.key === 'ArrowRight' ? 1 : -1);
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+          event.preventDefault(); event.stopPropagation();
+          focusItem(items[Math.min(items.length - 1, at + 1)]);
+        } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+          event.preventDefault(); event.stopPropagation();
+          focusItem(items[Math.max(0, at - 1)]);
+        } else if (event.key === 'Home' || event.key === 'End') {
+          event.preventDefault(); event.stopPropagation();
+          focusItem(event.key === 'Home' ? items[0] : items[items.length - 1]);
+        } else if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault(); event.stopPropagation();
+          const neighbour = items[at + 1] ?? items[at - 1];
+          props.onRemove(component.id);
+          if (neighbour) {
+            const neighbourId = neighbour.dataset.canvasItem;
+            requestAnimationFrame(() => {
+              const node = document.querySelector<HTMLElement>(
+                `[data-canvas-item="${neighbourId}"]`);
+              if (node) { props.onSelect(neighbourId ?? ''); node.focus(); }
+            });
+          }
+        } else if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault(); event.stopPropagation();
           props.onSelect(component.id);
         } else if (event.key === '[' || event.key === ']') {
           event.preventDefault(); event.stopPropagation();
-          props.onSelect(component.id);
-          props.onResize(component.id, Math.max(1,
-            Math.min(12 - offset, span + (event.key === ']' ? 1 : -1))));
+          resizeBy(event.key === ']' ? 1 : -1);
         }
       }}
       draggable={resizingSpan === null}
@@ -6519,13 +6583,44 @@ function BuilderItem(props: BuilderListProps & {
         </span>
       )}
       <CanvasMock component={component} locale={locale} currentUser={props.currentUser} />
-      {isSelected && (
+      {isSelected && (<>
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label={tr('formBuilder.componentActions')}>
           <DsIconBtn label={tr('common.duplicate')} icon={<CopyOutlined />} dataIcon="copy" size="sm" onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }} />
-          <DsIconBtn label={tr('form.clear')} icon={<DeleteIcon />} dataIcon="trash" size="sm" danger onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }} />
+          <DsIconBtn label={tr('work.moreActions')}
+            icon={<CanonicalIcon action="more" />} dataIcon="more" size="sm"
+            aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={(event) => { event.stopPropagation(); setMenuOpen((v) => !v); }} />
         </span>
-      )}
+        {menuOpen && (
+          <span className="builder-item-menu" role="menu"
+            aria-label={tr('formBuilder.componentActions')}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.stopPropagation(); setMenuOpen(false);
+              }
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+                setMenuOpen(false);
+              }
+            }}>
+            <button type="button" role="menuitem" className="builder-item-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                setEditingLabel(resolveLabel(component.label, locale));
+              }}>
+              {tr('documents.rename')}
+            </button>
+            <button type="button" role="menuitem"
+              className="builder-item-menu-item danger"
+              onClick={() => { setMenuOpen(false); props.onRemove(component.id); }}>
+              {tr('common.delete')}
+            </button>
+          </span>
+        )}
+      </>)}
       {(component.type === 'subform' || component.type === 'panel'
         || component.type === 'modal' || component.type === 'sidePanel') && (
         <div className="builder-nested-wrap">

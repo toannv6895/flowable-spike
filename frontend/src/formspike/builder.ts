@@ -1,4 +1,5 @@
 import { t as tr } from '../i18n';
+import { matchesSearch } from '../searchText';
 import {
   ComponentType,
   Condition,
@@ -267,12 +268,10 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
-function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
-/** Tìm palette theo tên vi/en/type, không phân biệt dấu. */
+/** Tìm palette theo tên vi/en/type, matcher chung searchText (không dấu). */
 export function searchPalette(query:string, modelType:'form'|'page'='form'): PaletteItem[] {
-  const items=paletteFor(modelType);
-  const q=foldText(query.trim()); if(!q) return items;
-  return items.filter(i=>foldText(`${i.label.vi} ${i.label.en} ${i.type}`).includes(q));
+  return paletteFor(modelType).filter((i) =>
+    matchesSearch(`${i.label.vi} ${i.label.en} ${i.type}`, query));
 }
 export function paletteGroupOf(type:ComponentType):PaletteGroupId{
   return PALETTE_GROUPS.find(g=>g.types.includes(type))?.id ?? 'display';

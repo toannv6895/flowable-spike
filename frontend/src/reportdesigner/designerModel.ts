@@ -1,3 +1,4 @@
+import { foldSearchText } from '../searchText';
 import {
   BARCODE_SYMBOLOGIES,
   CHART_TYPES,
@@ -134,10 +135,8 @@ export function withUniqueKey(
 }
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 
-export function normalizeSearch(text: string): string {
-  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/\u0111/g, "d").replace(/\u0110/g, "D").toLowerCase().trim();
-}
+// Cùng matcher searchText với Page/Form (P1-C), giữ tên cũ cho caller report.
+export const normalizeSearch = foldSearchText;
 
 export function createEmptyReport(key: string, name: string): ReportDefinition {
   return {
