@@ -2054,6 +2054,34 @@ export function nextZoomStep(current: number, dir: 1 | -1): number {
 /** Evaluate an allowlisted AST expression against one entered
  *  sample row (computed columns / totals on canvas). Field refs
  *  read the row first, then deterministic sample values. */
+/** T3 L32: Pageless hyperlink href mirroring the print
+ * policy (ReportHyperlinkPolicy): http/https/mailto or an
+ * internal #anchor; anything else renders as plain text. */
+export function pagelessHyperlinkHref(
+  url?: string, anchor?: string,
+): string | null {
+  if (anchor && /^[A-Za-z0-9_-]+$/.test(anchor)) {
+    return `#${anchor}`;
+  }
+  if (!url) return null;
+  if (/^mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
+      .test(url)) return url;
+  if (/^https?:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::[0-9]{1,5})?(?:[/?#]\S*)?$/
+      .test(url) && !url.includes("@")) return url;
+  return null;
+}
+
+/** T3 L32: signed map-region shading alpha. Negative values
+ * shade toward the low end instead of mirroring positives
+ * through abs(). */
+export function mapRegionAlpha(
+  value: number, min: number, max: number,
+): number {
+  if (!(max > min)) return 0.65;
+  const t = Math.max(0, Math.min(1, (value - min) / (max - min)));
+  return 0.25 + 0.75 * t;
+}
+
 export function evalSampleRow(
   def: ReportDefinition, expr: Expression,
   row: Record<string, unknown>,
