@@ -397,6 +397,9 @@ export type TableCellProps = {
   color?: string;
   fontSizePt?: number;
   bold?: boolean;
+  italic?: boolean;
+  /** Proportional line spacing 0.8-3 (F C7 S3). */
+  lineSpacing?: number;
   borderPreset?: TableBorderPreset;
   /** Per-edge override over borderPreset (F C7): an authored
    *  edge wins, absent edges follow the preset. */
@@ -453,6 +456,10 @@ export function tableCellCss(
   if (def.color) css.color = def.color;
   css.fontSize = `${def.fontSizePt ?? tableFontPt}pt`;
   if (def.bold !== undefined) css.fontWeight = def.bold ? 700 : 400;
+  if (def.italic !== undefined) {
+    css.fontStyle = def.italic ? "italic" : "normal";
+  }
+  if (def.lineSpacing !== undefined) css.lineHeight = def.lineSpacing;
   if (def.borderEdges) {
     const line = `${tableBorderWidthPx(def.borderWidthPt ?? 0.5)}px `
       + `solid ${def.borderColor ?? "#94a3b8"}`;
@@ -501,6 +508,7 @@ export type TableStyleProps = {
   headerBackgroundColor?: string;
   headerColor?: string;
   headerBold?: boolean;
+  headerItalic?: boolean;
   zebra?: boolean;
   oddRowColor?: string;
   evenRowColor?: string;
@@ -529,6 +537,7 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   headerBackgroundColor: "#ffffff",
   headerColor: "#0f172a",
   headerBold: true,
+  headerItalic: false,
   zebra: false,
   oddRowColor: "#ffffff",
   evenRowColor: "#f6f9fb",
@@ -546,6 +555,32 @@ export function tableStyleOf(
   table?: TableProps | null,
 ): Required<TableStyleProps> {
   return { ...DEFAULT_TABLE_STYLE, ...(table?.style ?? {}) };
+}
+
+/** Header-cell props shared by EVERY visible column (F C3):
+ * the STT row-number header is not a column, so the column
+ * panel could never style it and it printed white beside a
+ * coloured header. When the author gave every column the
+ * same header background/colour/bold/italic/size, that is
+ * the table header style and STT inherits it; a mixed header
+ * keeps the table-level style for STT. */
+export function commonHeaderCell(
+  table?: TableProps | null,
+): TableCellProps {
+  const cols = (table?.columns ?? [])
+    .filter((column) => column.visible !== false);
+  if (!cols.length) return {};
+  const out: TableCellProps = {};
+  const keys = ["backgroundColor", "color", "bold", "italic",
+    "fontSizePt"] as const;
+  for (const key of keys) {
+    const first = cols[0].headerCell?.[key];
+    if (first !== undefined
+        && cols.every((c) => c.headerCell?.[key] === first)) {
+      (out as Record<string, unknown>)[key] = first;
+    }
+  }
+  return out;
 }
 
 /** Screen width for an authored border. borderWidthPt is print

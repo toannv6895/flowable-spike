@@ -2095,7 +2095,7 @@ public final class ReportDefinitionValidator {
             checkUnknownKeys(ctx, style,
                     Set.of("borderPreset", "borderStyle", "borderColor",
                             "borderWidthPt", "headerBackgroundColor",
-                            "headerColor", "headerBold", "zebra",
+                            "headerColor", "headerBold", "headerItalic", "zebra",
                             "oddRowColor", "evenRowColor",
                             "footerBackgroundColor", "groupBackgroundColor",
                             "footerBold",
@@ -2144,7 +2144,7 @@ public final class ReportDefinitionValidator {
                             "Màu bảng phải dạng #RRGGBB");
                 }
             }
-            for (String boolProp : List.of("headerBold", "zebra",
+            for (String boolProp : List.of("headerBold", "headerItalic", "zebra",
                     "footerBold")) {
                 if (style.containsKey(boolProp)
                         && !(style.get(boolProp) instanceof Boolean)) {
@@ -3107,6 +3107,7 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, cell,
                 Set.of("paddingPt", "paddingVerticalPt",
                         "backgroundColor", "color", "fontSizePt", "bold",
+                        "italic", "lineSpacing",
                         "borderPreset", "borderEdges", "borderColor",
                         "borderWidthPt"),
                 path, "REPORT_TABLE_PROPS");
@@ -3148,6 +3149,19 @@ public final class ReportDefinitionValidator {
                 && !(cell.get("bold") instanceof Boolean)) {
             ctx.error("REPORT_TABLE_PROPS", path + ".bold",
                     "Chữ đậm của ô phải là đúng/sai");
+        }
+        if (cell.containsKey("italic")
+                && !(cell.get("italic") instanceof Boolean)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".italic",
+                    "Chữ nghiêng của ô phải là đúng/sai");
+        }
+        if (cell.containsKey("lineSpacing")
+                && (!(cell.get("lineSpacing") instanceof Number spacing)
+                        || !Double.isFinite(spacing.doubleValue())
+                        || spacing.doubleValue() < 0.8
+                        || spacing.doubleValue() > 3)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".lineSpacing",
+                    "Giãn dòng của ô phải từ 0,8 đến 3");
         }
         String preset = str(cell.get("borderPreset"));
         if (cell.containsKey("borderPreset")
