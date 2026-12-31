@@ -5566,21 +5566,27 @@ export default function ReportDesigner({
                     {fieldLabel(value, selected.expression.ref)
                       || t("reportTable.expression")}
                   </span>
-                  <Segmented size="small" disabled={locked}
+                </div>
+                {propRow(t("reportTable.align"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
                     aria-label={t("reportTable.align")}
                     value={effectiveAlign(selected, selectedField)}
-                    onChange={(align) => patchColumn(selectedIndex, {
-                      align: align as "LEFT" | "CENTER" | "RIGHT",
-                    })}
                     options={[
                       { value: "LEFT",
-                        icon: <AlignLeftOutlined aria-hidden /> },
+                        label: t('reportDesigner.alignLeft') },
                       { value: "CENTER",
-                        icon: <AlignCenterOutlined aria-hidden /> },
+                        label: t('reportDesigner.alignCenter') },
                       { value: "RIGHT",
-                        icon: <AlignRightOutlined aria-hidden /> },
-                    ]} />
-                </div>
+                        label: t('reportDesigner.alignRight') },
+                      { value: "JUSTIFY",
+                        label: t('reportDesigner.alignJustify') },
+                    ]}
+                    onChange={(align) => patchColumn(selectedIndex, {
+                      align: align as
+                        "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY",
+                    })} />
+                ))}
                 {propRow(t("reportTable.format"), (
                   <AutoComplete size="small" className="rd-grow"
                     disabled={locked}
@@ -7587,7 +7593,7 @@ export default function ReportDesigner({
             || primary.chart?.chartType === "DOUGHNUT"
             || !!primary.chart?.seriesExpression))
           && propRow(t('reportDesigner.chartLegendPosition'), (
-          <Segmented size="small" block disabled={locked}
+          <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.chartLegendPosition')}
             value={primary.chart?.legendPosition ?? "BOTTOM"}
             onChange={(legendPosition) => patchPrimary({

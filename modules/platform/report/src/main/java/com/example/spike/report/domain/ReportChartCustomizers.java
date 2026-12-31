@@ -141,8 +141,26 @@ public final class ReportChartCustomizers {
                 }
                 if (min != null) na.setLowerBound(
                         Double.parseDouble(min));
-                if (max != null) na.setUpperBound(
-                        Double.parseDouble(max));
+                if (max != null) {
+                    double upper = Double.parseDouble(max);
+                    // F31 C4: a fixed range ignores
+                    // upperMargin, so the top data label
+                    // (245 under max 250) clipped at the
+                    // plot top. With labels on, add headroom
+                    // that stays below the next tick so the
+                    // authored tick labels do not change.
+                    if ("true".equals(jrChart.getPropertiesMap()
+                            .getProperty("ux28.showDataLabels"))) {
+                        double lower = min != null
+                                ? Double.parseDouble(min) : 0;
+                        double headroom = step != null
+                                && Double.parseDouble(step) > 0
+                                ? Double.parseDouble(step) * 0.6
+                                : Math.abs(upper - lower) * 0.08;
+                        upper += headroom;
+                    }
+                    na.setUpperBound(upper);
+                }
             } catch (NumberFormatException ignored) {
                 // schema fences numbers
             }

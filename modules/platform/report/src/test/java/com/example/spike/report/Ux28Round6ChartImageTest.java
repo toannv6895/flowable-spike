@@ -159,4 +159,42 @@ class Ux28Round6ChartImageTest {
             assertTrue(pdf.length > 500, fit + " PDF too small");
         }
     }
+
+    /** F31 devB C4 seeded: data label 245 under an authored
+     *  max 250 (step 50) clipped at the plot top because a
+     *  fixed range ignores upperMargin. Labels on must add
+     *  headroom below the next tick (300), tick stays 50. */
+    @Test
+    void dataLabelsGetHeadroomAboveAuthoredMax() {
+        var dataset =
+                new org.jfree.data.category.DefaultCategoryDataset();
+        dataset.addValue(245, "2026", "T6");
+        org.jfree.chart.JFreeChart chart =
+                org.jfree.chart.ChartFactory.createBarChart(
+                        "Doanh thu", "Tháng", "Triệu đồng",
+                        dataset);
+        var jr = new net.sf.jasperreports.charts.design
+                .JRDesignChart(null,
+                        net.sf.jasperreports.charts.type
+                                .ChartTypeEnum.BAR);
+        jr.getPropertiesMap().setProperty(
+                "ux28.showDataLabels", "true");
+        jr.getPropertiesMap().setProperty(
+                "ux28.valueAxisMin", "0");
+        jr.getPropertiesMap().setProperty(
+                "ux28.valueAxisMax", "250");
+        jr.getPropertiesMap().setProperty(
+                "ux28.valueAxisStep", "50");
+        new com.example.spike.report.domain
+                .ReportChartCustomizers.LabelsColors()
+                .customize(chart, jr);
+        var axis = (org.jfree.chart.axis.NumberAxis) chart
+                .getCategoryPlot().getRangeAxis();
+        assertEquals(0.0, axis.getLowerBound());
+        assertTrue(axis.getUpperBound() > 250.0
+                        && axis.getUpperBound() < 300.0,
+                "label headroom below next tick, upper="
+                        + axis.getUpperBound());
+        assertEquals(50.0, axis.getTickUnit().getSize());
+    }
 }

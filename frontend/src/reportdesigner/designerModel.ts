@@ -2662,7 +2662,11 @@ export function buildBlankTableElement(
       label: modelT("reportDesigner.blankColumnLabel", [i + 1]),
       width: mm(i === count - 1
         ? round1(printable - each * (count - 1)) : each),
-      align: "LEFT" as const,
+      // F31 C3: no placeholder align stamp. An explicit LEFT
+      // here survived FX binding and beat effectiveAlign /
+      // BE derivedAlign, so quantity/price/amount columns
+      // printed left. Absent align derives from the bound
+      // field; the panel cell-align control authors it explicitly.
       expression: { kind: "LITERAL" as const, value: "" },
       shrinkPriority: 2 as const,
       flexWeight: 1,
