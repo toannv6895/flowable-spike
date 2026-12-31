@@ -2125,7 +2125,18 @@ public final class ReportDatasetResolver {
             }
             Map<String, Object> entry = (Map<String, Object>) raw;
             String field = String.valueOf(entry.get("field"));
-            String parameter = String.valueOf(entry.get("parameter"));
+            // G2-next-C: a fixed filter binds either a declared
+            // parameter (run-time value) or a literal authored
+            // value (per-table section filter). Exactly one.
+            boolean hasLiteral = entry.containsKey("value");
+            Object parameterRaw = entry.get("parameter");
+            String parameter = parameterRaw == null
+                    ? null : String.valueOf(parameterRaw);
+            if (hasLiteral == (parameter != null)) {
+                throw new Refused(
+                        "Bộ lọc phải khai đúng một trong tham số"
+                                + " hoặc giá trị cố định: " + field);
+            }
             String operator = String.valueOf(
                     entry.getOrDefault("operator", "EQ"));
             DatasetField declared = byKey.get(field);
@@ -2143,8 +2154,8 @@ public final class ReportDatasetResolver {
                 throw new Refused(
                         "Trường lọc không dùng được: " + field);
             }
-            if (boundParameters == null
-                    || !boundParameters.containsKey(parameter)) {
+            if (!hasLiteral && (boundParameters == null
+                    || !boundParameters.containsKey(parameter))) {
                 throw new Refused(
                         "Bộ lọc thiếu tham số: " + parameter);
             }
@@ -2156,7 +2167,9 @@ public final class ReportDatasetResolver {
                         "Toán tử lọc không hỗ trợ: " + operator);
             }
             assertQueryable(compiled, declared.source());
-            Object value = boundParameters.get(parameter);
+            Object value = hasLiteral
+                    ? literalFilterValue(entry.get("value"), field)
+                    : boundParameters.get(parameter);
             if (op == RecordQuery.FilterOp.IN
                     || op == RecordQuery.FilterOp.RANGE) {
                 // Multi-select (IN) and date-range (RANGE) bind a
@@ -2225,6 +2238,26 @@ public final class ReportDatasetResolver {
         }
         nodes.addAll(paramNodes);
         return combine(nodes);
+    }
+
+    /** G2-next-C literal filter value: scalar or bounded
+     *  scalar list only; anything else fails closed. The
+     *  value still binds as a query parameter downstream. */
+    private static Object literalFilterValue(
+            Object raw, String field) {
+        java.util.function.Predicate<Object> scalar = v ->
+                v instanceof String text
+                        ? text.length() <= 500
+                        : v instanceof Number || v instanceof Boolean;
+        if (scalar.test(raw)) {
+            return raw;
+        }
+        if (raw instanceof List<?> list && list.size() <= 100
+                && list.stream().allMatch(scalar)) {
+            return list;
+        }
+        throw new Refused(
+                "Giá trị lọc cố định không hợp lệ: " + field);
     }
 
     /** Filter comparison value: decimals/dates as exact strings. */
