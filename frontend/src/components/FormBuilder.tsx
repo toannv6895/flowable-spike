@@ -242,6 +242,10 @@ export interface FormBuilderProps {
   onSchemaChange: (schema: FormSchema, options?: { dirty?: boolean }) => void;
   handlers?: FormHandlers;
   onDeployed?: (schema: FormSchema, version: unknown) => void;
+  /** Deploy từ ngoài builder (save-all ở shell): nonce tăng mỗi lần
+   *  deploy thành công để builder xoá dirty + cập nhật version,
+   *  tránh nhãn trạng thái nói dối sau khi shell đã deploy. */
+  externalDeployed?: { nonce: number; version?: unknown };
   /** Đóng editor (nút đóng top bar): panel cha chuyển về tab Chạy form. */
   onClose?: () => void;
   /** Hợp nhất Page/Form: 'page' dùng palette page, ẩn outcomes,
@@ -251,7 +255,7 @@ export interface FormBuilderProps {
 
 export function FormBuilder({
   identity, locale, schema, onSchemaChange, handlers, onDeployed, onClose,
-  modelType = 'form',
+  externalDeployed, modelType = 'form',
 }: FormBuilderProps) {
   const isPage = modelType === 'page';
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -303,6 +307,21 @@ export function FormBuilder({
   const [treeDropId, setTreeDropId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
+  // Save-all ở shell deploy thay builder: đồng bộ dirty/version.
+  const externalDeployedNonce = externalDeployed?.nonce ?? 0;
+  useEffect(() => {
+    if (externalDeployedNonce > 0) {
+      setDirty(false);
+      if (externalDeployed?.version != null) {
+        setDeployedVersion(externalDeployed.version);
+      }
+    }
+    // Chỉ chạy khi nonce đổi (một lần deploy ngoài mới).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalDeployedNonce]);
+  // Ctrl+S gọi deploy mới nhất mà không cần handler phím phụ thuộc
+  // closure deploy (định nghĩa phía dưới).
+  const deployRef = useRef<() => Promise<void>>(async () => {});
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
   const undoStack = useRef<FormSchema[]>([]);
   const redoStack = useRef<FormSchema[]>([]);
@@ -410,6 +429,8 @@ export function FormBuilder({
     syncHistoryCounts();
     setDirty(true);
     onSchemaChange(next, { dirty: true });
+    setSelectedId((current) => (current
+      && findComponent(next.components, current) ? current : null));
   }, [schema, onSchemaChange]);
   const duplicateSelected = useCallback(() => {
     if (!selectedId) return;
@@ -433,7 +454,17 @@ export function FormBuilder({
       const editing = Boolean(target?.closest(
         'input, textarea, select, [contenteditable="true"]'));
       const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+      if (mod && event.key.toLowerCase() === 's') {
+        // Không có lưu nháp cho Page/Form: Ctrl+S = Triển khai như
+        // nút Deploy (cùng ngữ nghĩa save-all của shell), chặn hộp
+        // thoại lưu trang của trình duyệt kể cả khi đang gõ.
+        event.preventDefault();
+        if (!busy) void deployRef.current();
+      } else if (event.key === 'Escape' && !editing && selectedId
+        && !target?.closest('.ant-modal, .ant-dropdown,'
+          + ' .ant-select-dropdown, [role="dialog"], [role="menu"]')) {
+        setSelectedId(null);
+      } else if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         if (!editing) { event.preventDefault(); undo(); }
       } else if (mod && (event.key.toLowerCase() === 'y'
         || (event.key.toLowerCase() === 'z' && event.shiftKey))) {
@@ -453,7 +484,7 @@ export function FormBuilder({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, duplicateSelected, removeSelected, selectedId, schema]);
+  }, [undo, redo, duplicateSelected, removeSelected, selectedId, schema, busy]);
   const applyComponents = (components: FormComponent[]) =>
     applySchema({ ...schema, components });
   const patchSelected = (patch: Partial<FormComponent>) => {
@@ -686,6 +717,8 @@ export function FormBuilder({
     }
   };
 
+  deployRef.current = deploy;
+
   const switchMode = (next: 'drag' | 'json') => {
     if (next === 'json') {
       setEditorText(JSON.stringify(schema, null, 2));
@@ -826,17 +859,27 @@ export function FormBuilder({
           shell header, không lặp ở đây. */}
       <div className="builder-topbar" data-region="builder.topbar" data-row>
         <div className="builder-topbar-title" data-row>
+          {/* Nhãn trung thực: không có lưu nháp, chỉ có triển khai.
+              Sạch + chưa từng deploy không được nói "Đã lưu". */}
           <span className={`status-dot ${dirty ? 'dirty' : 'clean'}`} role="img"
-            aria-label={dirty ? tr('formBuilder.unsaved') : tr('formBuilder.saved')}
+            aria-label={dirty
+              ? tr('formBuilder.undeployedChanges')
+              : deployedVersion != null
+                ? tr('formBuilder.deployedV', [deployedVersion])
+                : tr('formBuilder.notDeployedYet')}
             title={dirty
               ? tr('common.unsavedChanges', [deployedVersion != null
                 ? tr('common.deployedV', [deployedVersion])
                 : tr('common.notDeployed')])
               : deployedVersion != null
-                ? tr('common.savedDeployedV', [deployedVersion])
+                ? tr('formBuilder.deployedV', [deployedVersion])
                 : tr('common.neverDeployed')} />
           <span className="muted" style={{ fontSize: 12 }}>
-            {dirty ? tr('formBuilder.unsaved') : tr('formBuilder.saved')}
+            {dirty
+              ? tr('formBuilder.undeployedChanges')
+              : deployedVersion != null
+                ? tr('formBuilder.deployedV', [deployedVersion])
+                : tr('formBuilder.notDeployedYet')}
           </span>
         </div>
         <div className="builder-topbar-tools" data-row>
@@ -860,7 +903,7 @@ export function FormBuilder({
           <span className="builder-topbar-sep" aria-hidden />
           <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy} aria-label={tr('common.validate')} onClick={() => void validate()}>
             {tr('common.validate')}</Btn>
-          <Btn variant="primary" className="builder-deploy" disabled={busy} onClick={() => void deploy()}><RocketOutlined aria-hidden /> {tr('common.deploy')}</Btn>
+          <Btn variant="primary" className="builder-deploy" disabled={busy} title={`${tr('common.deploy')} (Ctrl+S)`} onClick={() => void deploy()}><RocketOutlined aria-hidden /> {tr('common.deploy')}</Btn>
           {onClose && (
             <DsIconBtn label={tr('formBuilder.closeEditor')} onClick={onClose} icon={<CloseOutlined />} dataIcon="close" />
           )}
