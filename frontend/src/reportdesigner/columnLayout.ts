@@ -567,7 +567,9 @@ export type ColumnContent = {
   numeric: boolean;
   headerMm?: number;
   /** One-line header width at the 7.5pt shrink floor;
-   *  0/absent when even that exceeds the 45mm feasible cap. */
+   *  0/absent when even that exceeds the 50mm feasible cap
+   *  (cap applies at the floor size, not authored size:
+   *  a 54mm@9pt header fits one line at 7.5pt in 47.5mm). */
   headerFitMm?: number;
   headerFloorMm?: number;
 };
@@ -816,10 +818,9 @@ export function contentProfileFromRows(
           .map((w) => measureTextMm(w, true, colHeaderFontPt)
             + paddingMm), 5);
     const fitPt = Math.min(colHeaderFontPt, 7.5);
-    const headerFitMm = headerFull <= 45
-      ? measureTextMm(column.label ?? "", true, fitPt)
-        + paddingMm + headerSafetyMm(fitPt)
-      : 0;
+    const headerFitRaw = measureTextMm(column.label ?? "", true,
+        fitPt) + paddingMm + headerSafetyMm(fitPt);
+    const headerFitMm = headerFitRaw <= 50 ? headerFitRaw : 0;
     const headerFloor = Math.max(0,
       ...intrinsicSegments(column.label ?? "")
         .map((seg) => measureTextMm(seg, true, colHeaderFontPt)
@@ -870,9 +871,11 @@ export function contentProfileFromRows(
           expr, column.expression, rows));
       }
     }
-    desired = Math.max(desired, Math.min(headerMm, 45));
+    const contentDesired = desired;
+    desired = Math.max(desired, Math.min(headerMm, 45),
+      headerFitMm);
     const floorMm = numeric
-      ? Math.max(10, desired, headerFloor)
+      ? Math.max(10, contentDesired, headerFloor)
       : Math.max(5, Math.min(28,
           Math.min(Math.max(longestWord, headerFloor), desired)));
     out.set(column.key, {
@@ -897,8 +900,7 @@ export function headerKeepMm(
   content: ColumnContent | undefined, authored: number,
 ): number {
   if (!content?.headerFitMm || content.headerFitMm <= 0) return 0;
-  return (content.headerMm ?? 0) > authored
-    ? authored : Math.min(authored, content.headerFitMm);
+  return Math.min(authored, content.headerFitMm);
 }
 
 export function solveTableLayout(
@@ -1018,7 +1020,7 @@ export function solveTableLayout(
       const authored = authoredWidths[i];
       adjusted.set(spec.column.key, { ...c,
         desiredMm: Math.max(authored,
-          Math.min(c.headerMm ?? 0, 45)),
+          Math.min(c.headerMm ?? 0, 45), c.headerFitMm ?? 0),
         floorMm: Math.min(c.floorMm, authored) });
     });
     effectiveProfile = adjusted;
@@ -1039,8 +1041,10 @@ export function solveTableLayout(
         return false;
       }
       // DEV-C mirror: feasible one-line header must fit too.
-      return !content.headerMm || content.headerMm >= 45
-        || authoredWidths[i] >= content.headerMm - 0.05;
+      return (!content.headerMm || content.headerMm >= 45
+        || authoredWidths[i] >= content.headerMm - 0.05)
+        && (!content.headerFitMm
+          || authoredWidths[i] >= content.headerFitMm - 0.05);
     });
   if (keepAuthored) {
     specs.forEach((spec, i) => {
@@ -1075,7 +1079,8 @@ export function solveTableLayout(
       let cap = spec.priority === 0
         ? Math.min(usableLeaves * 0.8,
             Math.max(36, authoredWidth,
-              Math.min(content.headerMm ?? 0, 45)))
+              Math.min(content.headerMm ?? 0, 45),
+              content.headerFitMm ?? 0))
         : Math.min(authoredWidth * (wrap ? 1.6 : 1.35),
             usableLeaves * (wrap ? 0.5 : 0.8));
       const max = spec.column.maxWidth?.value ?? 0;
@@ -1109,7 +1114,9 @@ export function solveTableLayout(
         && (spec.priority === 0
           || ((effectiveProfile!.get(spec.column.key)?.headerMm ?? 0)
             > width[i] && (effectiveProfile!.get(spec.column.key)
-              ?.headerMm ?? 0) < 45));
+              ?.headerMm ?? 0) < 45)
+          || (effectiveProfile!.get(spec.column.key)
+            ?.headerFitMm ?? 0) > width[i]);
       const need = specs.reduce((total, spec, i) =>
         recipient(spec, i)
           ? total + target[i] - width[i] : total, 0);
@@ -1149,7 +1156,9 @@ export function solveTableLayout(
     // claimed the surplus first.
     if (pool > EPS) {
       const headerTarget = specs.map((spec, i) => Math.min(
-        target[i], effectiveProfile!.get(spec.column.key)?.headerMm ?? 0));
+        target[i], Math.max(
+          effectiveProfile!.get(spec.column.key)?.headerMm ?? 0,
+          effectiveProfile!.get(spec.column.key)?.headerFitMm ?? 0)));
       const headerNeed = headerTarget.reduce((total, value, i) =>
         value > width[i] ? total + value - width[i] : total, 0);
       if (headerNeed > EPS) {

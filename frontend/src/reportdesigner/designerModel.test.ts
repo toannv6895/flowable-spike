@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addElement,
+  addPaletteElement,
+  buildBlankTableElement,
   addTotal,
   allDatasetFields,
   fillPlaceholders,
@@ -14,6 +16,7 @@ import {
   duplicateElements,
   ensurePagelessView,
   expressionLabel,
+  hasTableFooter,
   FUNCTION_CATALOG,
   migrateFlowLayout,
   moveBand,
@@ -663,14 +666,14 @@ describe("R2 render F34-1/2/3 seeded regression", () => {
     const { def: withTable } = applyTableWizard(def, {
       fieldKeys: def.dataset.fields.map((f) => f.key),
       groupFieldKeys: [], totals: [] });
-    // R10: 20-col wizard table already rotated to A4 landscape
-    // (printable 273), so that is the width being resized from.
+    // G2 slice B: 13-20 col wizard keeps authored orientation
+    // (A4 portrait printable 186); only >20 cols rotate landscape.
     const before = withTable.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
-    expect(before?.width.value).toBe(273);
+    expect(before?.width.value).toBe(186);
     const a3 = resizeTablesForPage({ ...withTable,
       page: { ...withTable.page, size: "A3",
-        orientation: "LANDSCAPE" } }, 273);
+        orientation: "LANDSCAPE" } }, 186);
     const table = a3.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
     expect(table?.width.value).toBe(396);
@@ -707,5 +710,55 @@ describe("R2 seeded amount-words binding", () => {
     ];
     const spi = defaultElement("SPI", def);
     expect(spi.spi?.properties?.field).toBe("thanhtien");
+  });
+});
+
+describe("G2 batch E footer label without total (case03)", () => {
+  const col = (extra: object = {}) => ({
+    key: "a", label: "A", width: mm(40),
+    expression: { kind: "FIELD", ref: "a" }, ...extra,
+  }) as never;
+  it("authored label alone prints footer; blank/absent does not", () => {
+    expect(hasTableFooter({ columns: [col()],
+      footerLabel: { text: "Cong" } })).toBe(true);
+    expect(hasTableFooter({ columns: [col()],
+      footerLabel: { text: " " } })).toBe(false);
+    expect(hasTableFooter({ columns: [col()] })).toBe(false);
+    expect(hasTableFooter(undefined)).toBe(false);
+  });
+  it("total expression still prints footer; group mirror", () => {
+    const total = col({ footerExpression:
+      { kind: "FUNCTION", function: "SUM", args: [] } });
+    expect(hasTableFooter({ columns: [total] })).toBe(true);
+    expect(hasTableFooter({ columns: [col()],
+      groupFooterLabel: { text: "Cong nhom" } }, true)).toBe(true);
+    expect(hasTableFooter({ columns: [col()],
+      footerLabel: { text: "Cong" } }, true)).toBe(false);
+  });
+});
+
+describe("G2 batch E wizard add drops blank placeholder (case12)", () => {
+  it("palette blank + wizard add leaves one bound table", () => {
+    const base = invoice();
+    const first = applyTableWizard(base, {
+      fieldKeys: ["item", "amount"], groupFieldKeys: [],
+      totals: [], repeatHeader: true,
+    }).def;
+    const withBlank = addPaletteElement(first, "detail",
+      buildBlankTableElement(first));
+    const detailTables = (d: ReportDefinition) => d.bands
+      .find((b) => b.type === "DETAIL")!.elements
+      .filter((e) => e.type === "TABLE");
+    expect(detailTables(withBlank)).toHaveLength(2);
+    const { def: next } = applyTableWizard(withBlank, {
+      mode: "add",
+      dataset: withBlank.dataset,
+      fieldKeys: ["item", "amount"], groupFieldKeys: [],
+      totals: [], repeatHeader: true,
+    });
+    const tables = detailTables(next);
+    expect(tables).toHaveLength(2);
+    expect(tables.every((t) => t.table?.columns.some(
+      (c) => c.expression?.kind === "FIELD"))).toBe(true);
   });
 });

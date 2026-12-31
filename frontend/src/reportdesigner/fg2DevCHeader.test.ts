@@ -142,3 +142,65 @@ describe("G2 geometry case02 donor keep-bound", () => {
     expect(ten.widthMm).toBeGreaterThanOrEqual(30);
   });
 });
+
+describe("G2 next C header fit cap at shrink floor", () => {
+  const build = (spec: [string, string, number, string][],
+      rows: Record<string, unknown>[], usable: number) => {
+    const def = createEmptyReport("g2nextc", "G2 NEXT C");
+    def.dataset.fields = spec.map(([key, label, , type]) =>
+      ({ key, label, type })) as never;
+    const table = { key: "t", type: "TABLE", x: mm(0), y: mm(0),
+      width: mm(usable), height: mm(60),
+      table: { style: { fontSizePt: 9, cellPaddingPt: 2 },
+        columns: spec.map(([key, label, w]) => ({ key, label,
+          width: mm(w), preferredWidth: mm(w),
+          expression: { kind: "FIELD", ref: key } })) } } as never;
+    const profile = contentProfileFromRows(table,
+      def.dataset.fields, rows);
+    console.log("CNEXT PROFILE", [...profile.entries()].map(
+      ([k, v]) => [k, v.desiredMm, v.headerFitMm]));
+    const layout = solveTableLayout(table, def.dataset.fields,
+      273, usable, profile);
+    console.log("CNEXT LEAVES", layout.leaves.map(
+      (l) => [l.key, +l.widthMm.toFixed(1), l.headerLines,
+        l.headerFontPt]));
+    return layout;
+  };
+  it("case02 chua header one line at shrink floor", () => {
+    const layout = build([
+      ["stt", "STT", 8, "STRING"],
+      ["tenhang", "Tên hàng hóa, dịch vụ", 37, "STRING"],
+      ["dvt", "Đơn vị tính", 14, "STRING"],
+      ["soluong", "Số lượng", 12, "NUMBER"],
+      ["dongia", "Đơn giá", 17, "MONEY"],
+      ["thuesuat", "Thuế suất", 12, "STRING"],
+      ["chua", "Thành tiền chưa có thuế GTGT", 48, "MONEY"],
+      ["thue", "Tiền thuế GTGT", 17, "MONEY"],
+      ["co", "Thành tiền có thuế GTGT", 21, "MONEY"]],
+      [{ stt: "1", tenhang: "Hàng hóa A", dvt: "Cái", soluong: 2,
+        dongia: 1000000, thuesuat: "10%", chua: 2000000,
+        thue: 200000, co: 2200000 }], 186);
+    for (const key of ["tenhang", "chua"]) {
+      const leaf = layout.leaves.find((l) => l.key === key)!;
+      expect(leaf.headerLines, key + " w=" + leaf.widthMm).toBe(1);
+    }
+  });
+  it("case16 bilingual ten header one line at shrink floor", () => {
+    const layout = build([
+      ["stt", "STT (No)", 11, "STRING"],
+      ["ten", "Tên hàng hóa (Name of goods)", 51, "STRING"],
+      ["dvt", "Đơn vị tính (Unit of measurement)", 16, "STRING"],
+      ["sl", "Số lượng (Quantity)", 16, "NUMBER"],
+      ["dongia", "Đơn giá (Unit price)", 18, "MONEY"],
+      ["thuesuat", "Thuế suất (Tax rate)", 16, "STRING"],
+      ["ttchua", "Thành tiền chưa có thuế GTGT (Amount excluding VAT)", 23, "MONEY"],
+      ["ttvat", "Tiền thuế GTGT (VAT)", 16, "MONEY"],
+      ["ttco", "Thành tiền có thuế GTGT (Amount including VAT)", 19, "MONEY"]],
+      [{ stt: "1", ten: "Hàng hóa A", dvt: "Cái", sl: 2,
+        dongia: 1000000, thuesuat: "10%", ttchua: 2000000,
+        ttvat: 200000, ttco: 2200000 }], 190);
+    const ten = layout.leaves.find((l) => l.key === "ten")!;
+    expect(ten.headerLines, "ten w=" + ten.widthMm).toBe(1);
+    expect(ten.widthMm).toBeGreaterThanOrEqual(42);
+  });
+});

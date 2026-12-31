@@ -1201,6 +1201,10 @@ class ReportDynamicJasperEngineTest {
                     : listOf(tableOf(noGrand).get("columns"))) {
                 column.remove("footerExpression");
             }
+            // G2 batch E: an authored footer label alone prints
+            // its row (case03), so a true no-grand variant must
+            // remove the label as well as the total expressions.
+            tableOf(noGrand).remove("footerLabel");
             JasperPrint noGrandPrint = renderer.fill(noGrand, rows,
                     Map.of());
             String noGrandText = allText(noGrandPrint);

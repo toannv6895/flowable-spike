@@ -487,7 +487,11 @@ public final class ReportColumnLayout {
                         && (c.headerMm() <= 0
                                 || c.headerMm() >= 45 - EPS
                                 || c.preferredMm()
-                                        >= c.headerMm() - 0.05));
+                                        >= c.headerMm() - 0.05)
+                        && (c.headerFitMm() <= 0
+                                || c.preferredMm()
+                                        >= c.headerFitMm()
+                                                - 0.05));
         if (keepAuthored) {
             base = authored.clone();
         }
@@ -881,9 +885,7 @@ public final class ReportColumnLayout {
         if (column.headerFitMm() <= 0) {
             return 0;
         }
-        return column.headerMm() > authored
-                ? authored
-                : Math.min(authored, column.headerFitMm());
+        return Math.min(authored, column.headerFitMm());
     }
 
     private static void reclaimForNumeric(List<Column> visible,
@@ -902,8 +904,10 @@ public final class ReportColumnLayout {
             // "Khach hang" does not wrap mid-token while a
             // donor column holds surplus (G2 case06).
             boolean headerRecipient = column.shrinkPriority() != 0
-                    && column.headerMm() > base[i] + EPS
-                    && column.headerMm() < 45 - EPS;
+                    && ((column.headerMm() > base[i] + EPS
+                            && column.headerMm() < 45 - EPS)
+                            || column.headerFitMm()
+                                    > base[i] + EPS);
             if (column.fixed() || (column.shrinkPriority() != 0
                     && !headerRecipient)
                     || column.contentMm() <= 0) {
@@ -911,8 +915,10 @@ public final class ReportColumnLayout {
                 continue;
             }
             if (headerRecipient) {
-                reclaimTarget[i] = Math.min(column.headerMm(),
-                        usableMm * 0.8);
+                reclaimTarget[i] = Math.min(Math.max(
+                        column.headerMm() < 45 - EPS
+                                ? column.headerMm() : 0,
+                        column.headerFitMm()), usableMm * 0.8);
                 if (column.maxMm() > 0) {
                     reclaimTarget[i] = Math.min(reclaimTarget[i],
                             column.maxMm());
@@ -923,8 +929,9 @@ public final class ReportColumnLayout {
             // (FE mirror): safety margin at 10pt put case07
             // header at 36.2mm, cap left it wrapping.
             double cap = Math.max(RECLAIM_READABLE_MM,
-                    Math.max(authored[i] * 1.25,
-                            Math.min(column.headerMm(), 45)));
+                    Math.max(authored[i] * 1.25, Math.max(
+                            Math.min(column.headerMm(), 45),
+                            column.headerFitMm())));
             if (column.maxMm() > 0) {
                 cap = Math.min(cap, column.maxMm());
             }

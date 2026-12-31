@@ -21,7 +21,8 @@ import {
 import {
   allDatasetFields, amountWordsVi, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
-  elementStyle, footerLabelSpan, sampleValue, subtotalLabelText,
+  elementStyle, footerLabelSpan, hasTableFooter, sampleValue,
+  subtotalLabelText,
   validateLocal,
 } from "./designerModel";
 import {
@@ -1585,11 +1586,9 @@ export default function PagelessViewer({ value, parameters = {},
       return left === null || left === undefined ? {}
         : { left, position: "sticky" as const, zIndex: 2 };
     };
-    const hasFooter = leaves.some(
-      (leaf) => leaf.column.footerExpression)
+    const hasFooter = hasTableFooter(table)
       && table?.footerMode !== "NONE";
-    const hasGrandFooter = leaves.some(
-      (leaf) => leaf.column.footerExpression)
+    const hasGrandFooter = hasTableFooter(table)
       && (table?.footerMode ?? "SUMMARY") === "SUMMARY";
     const hasGroupSubtotal = leaves.some(
       (leaf) => leaf.column.groupFooterExpression)

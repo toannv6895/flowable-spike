@@ -820,6 +820,24 @@ export function placementNotice(
   };
 }
 
+/** G2 batch E (case03): a table footer row exists when a column
+ *  carries a footer expression OR the author set a non-blank
+ *  footer label (blank-form "Cong" line with no total column);
+ *  a blank label is the explicit opt-out. Mirror of the server
+ *  JasperDesignCompiler.hasFooter. */
+export function hasTableFooter(
+  table: { columns?: TableColumn[]; footerLabel?: TableFooterLabel;
+    groupFooterLabel?: TableFooterLabel } | undefined,
+  groupFooter = false,
+): boolean {
+  if (!table) return false;
+  const label = groupFooter ? table.groupFooterLabel
+    : table.footerLabel;
+  if (label?.text?.trim()) return true;
+  return (table.columns ?? []).some((c) => groupFooter
+    ? c.groupFooterExpression : c.footerExpression);
+}
+
 /** G2 P2: footer label span. An authored colSpan is exact;
  *  absent colSpan auto-spans every leading column before the
  *  first total column, so "Cộng" / "Tổng cộng (Total):" is
@@ -2400,24 +2418,27 @@ export type TableWizardConfig = {
   stylePreset?: TableStylePresetKey;
 };
 
-/** R10: a >12-column wizard table rotates to landscape; a
- * >20-column one also tightens page margins (12mm -> 8mm sides)
- * so each of 26 columns gains width for its header instead of
- * wrapping word-by-word. Margins only ever shrink, and only
- * when authored in mm. */
+/** R10: a >20-column wizard table rotates to landscape and
+ * tightens page margins (12mm -> 8mm sides) so each of 26
+ * columns gains width for its header instead of wrapping
+ * word-by-word. 13-20 columns keep the authored orientation:
+ * statutory forms such as 05-VT (16 columns) are portrait, and
+ * silently rotating a page the user already set up breaks the
+ * authored geometry. Margins only ever shrink, and only when
+ * authored in mm. */
 function wideTablePage(
   def: ReportDefinition, columnCount: number,
 ): ReportDefinition {
-  if (columnCount <= 12) return def;
+  if (columnCount <= 20) return def;
   const shrink = (len: ReturnType<typeof mm>,
     cap: number) => len.unit === "mm" && len.value > cap
     ? mm(cap) : len;
   const m = def.page.margins;
   return { ...def, page: { ...def.page, orientation: "LANDSCAPE",
-    ...(columnCount > 20 ? { margins: {
+    margins: {
       top: shrink(m.top, 10), bottom: shrink(m.bottom, 10),
       left: shrink(m.left, 8), right: shrink(m.right, 8),
-    } } : {}) } };
+    } } };
 }
 
 function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
@@ -2555,8 +2576,13 @@ export function fitContentToPage(
   def: ReportDefinition,
 ): ReportDefinition {
   const oldPrintable = printableWidthMm(def);
+  // Authored wide margins (>12mm, e.g. 22/29mm matching a narrow
+  // reference form) are intent, not slack: FIT must not override
+  // them to 10mm (slice A case09/11 finding). Only default/narrow
+  // margins (<=12mm) narrow to 10mm as before.
   const shrink = (len: ReturnType<typeof mm>) =>
-    len.unit === "mm" && len.value > 10 ? mm(10) : len;
+    len.unit === "mm" && len.value > 10 && len.value <= 12
+      ? mm(10) : len;
   const m = def.page.margins;
   let next: ReportDefinition = { ...def, page: { ...def.page,
     margins: { top: shrink(m.top), bottom: shrink(m.bottom),
@@ -3223,13 +3249,19 @@ function applyAddTableWizard(
     dataset: grouped.dataset,
     groups: grouped.groups ?? [],
   };
-  const bottom = detail.elements.reduce(
+  // G2 batch E (case12/16 multi-table): a palette click drops a
+  // blank placeholder table before the wizard opens; in add mode
+  // the wizard table supersedes that placeholder instead of
+  // leaving an unbound "Cot 1..3" table in the printout.
+  const kept = detail.elements.filter(
+    (e) => !isBlankTableElement(e));
+  const bottom = kept.reduce(
     (max, e) => Math.max(max, e.y.value + e.height.value), 0);
-  table.y = mm(detail.elements.length === 0 ? 0 : bottom + 4);
+  table.y = mm(kept.length === 0 ? 0 : bottom + 4);
   const next = updateBand(def, detail.key, {
     height: mm(Math.max(detail.height.value,
       table.y.value + table.height.value + 4)),
-    elements: [...detail.elements, table],
+    elements: [...kept, table],
   });
   return { def: orderBands(next),
     ref: { bandKey: detail.key, elementKey: table.key } };

@@ -5454,6 +5454,16 @@ public final class JasperDesignCompiler {
     }
 
     private boolean hasFooter(Map<String, Object> tableElement, String prop) {
+        // G2 batch E (case03): an authored footer label with no
+        // total column still prints its footer row (blank-form
+        // "Cong" line); a blank label stays the explicit opt-out.
+        String labelKey = "groupFooterExpression".equals(prop)
+                ? "groupFooterLabel" : "footerLabel";
+        String labelText = str(map(map(tableElement.get("table"))
+                .get(labelKey)).get("text"));
+        if (labelText != null && !labelText.isBlank()) {
+            return true;
+        }
         if ("footerExpression".equals(prop)
                 && ReportTableSemantics.carryEnabled(tableElement)
                 && !ReportTableSemantics.carryColumnKeys(
@@ -5462,6 +5472,16 @@ public final class JasperDesignCompiler {
         }
         return list(map(tableElement.get("table")).get("columns")).stream()
                 .anyMatch(c -> c.get(prop) != null
+                        && !Boolean.FALSE.equals(c.get("visible"))
+                        && !Boolean.TRUE.equals(c.get("dynamic")));
+    }
+
+    /** G2 batch E: a label-only footer row is not a grand total,
+     *  so it must not suppress the one-group subtotal. */
+    private boolean hasFooterExpression(
+            Map<String, Object> tableElement, String prop) {
+        return list(map(tableElement.get("table")).get("columns"))
+                .stream().anyMatch(c -> c.get(prop) != null
                         && !Boolean.FALSE.equals(c.get("visible"))
                         && !Boolean.TRUE.equals(c.get("dynamic")));
     }
@@ -7521,7 +7541,7 @@ public final class JasperDesignCompiler {
             String resetGroupKey) {
         if (resetGroupKey == null
                 || !isOutermostGroup(ctx, resetGroupKey)
-                || !hasFooter(table, "footerExpression")
+                || !hasFooterExpression(table, "footerExpression")
                 || "NONE".equals(footerMode(table))) {
             return;
         }
