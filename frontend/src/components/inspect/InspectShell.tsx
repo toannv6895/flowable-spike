@@ -747,9 +747,16 @@ export function InspectShell({ identity }: { identity: Identity }) {
           </span>
         </div>
         {(total > 8 || query) && (
-        <TextField controlClassName="inspect-search" value={query}
+        <TextField type="search" controlClassName="inspect-search" value={query}
           placeholder={tr('inspect.searchScope')}
           aria-label={tr('inspect.searchScope')}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && query) {
+              e.preventDefault();
+              setQuery('');
+              setPage(0);
+            }
+          }}
           onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
         )}
         <div className="inspect-list inspect-list-main">
@@ -761,6 +768,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 {query ? tr('inspect.noResults')
                   : tr('inspect.emptyTitle')}
               </span>
+              {query && (
+                <Btn variant="ghost" size="sm"
+                  onClick={() => { setQuery(''); setPage(0); }}>
+                  {tr('inspect.clearSearch')}
+                </Btn>
+              )}
             </div>
           )}
           {instances.map((instance) => (
