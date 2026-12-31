@@ -10,8 +10,12 @@ const panel = readFileSync(new URL('./FormSpikePanel.tsx', import.meta.url),
   'utf8');
 
 describe('robert form/page fixes', () => {
-  it('L03 deploy phải xác nhận nêu key + bản đang chạy', () => {
-    expect(builder).toContain("tr('formBuilder.deployConfirm'");
+  it('L03/C2 deploy review nêu key + bản đang chạy + số thay đổi', () => {
+    // Wave C thay confirm một dòng bằng review-changes: vẫn xác nhận
+    // trước khi chạy, thêm số thay đổi + confirm đích riêng.
+    expect(builder).toContain("tr('formBuilder.deployReview'");
+    expect(builder).toContain('reviewDeployChanges(');
+    expect(builder).toContain("tr('formBuilder.deployDestinationConfirm'");
     expect(builder).toContain('window.confirm');
   });
 

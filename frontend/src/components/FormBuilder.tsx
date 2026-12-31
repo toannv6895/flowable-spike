@@ -18,6 +18,10 @@ import {
   recordBuilderHistory, redoBuilderHistory, undoBuilderHistory,
 } from './builderHistory';
 import {
+  draftStatus, formatDraftTime, reviewDeployChanges,
+  shouldWarnBeforeUnload,
+} from './builderLifecycle';
+import {
   ColumnExtraFieldsEditor, DatatableExtrasEditor, QueryDatasourceEditor,
   RuleBadgeColorField, StaticItemsEditor,
 } from './ListViewPanelEditors';
@@ -25,6 +29,7 @@ import { parsePollingInput } from '../formspike/listViewPanel';
 import { DS_TOKENS } from '../designSystem';
 import {
   CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
+  UpOutlined,
   ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined as DeleteIcon,
   DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
   RocketOutlined, TabletOutlined, UndoOutlined,
@@ -42,7 +47,7 @@ import {
 } from './elements/P0ePropertyEditors';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
-  Hint, InlineError, ScrollCue, useToastNotice,
+  Hint, ScrollCue, useToastNotice,
 } from './ui';
 import {
   Btn, CheckboxField, Chip, IconBtn as DsIconBtn, SelectField,
@@ -197,6 +202,10 @@ const dropKey = (target: DropTarget): string =>
    builder phía trên layout (đo capture F6: palette top 163px). */
 const LOCAL_CSS = `
 .form-builder-root{min-width:0;max-width:100%}
+.form-builder-root .builder-status-dock{position:relative;display:flex;align-items:center;gap:8px;height:32px;min-height:32px;max-height:32px;padding:0 8px;border-bottom:1px solid var(--ds-border-subtle);font-size:12px;box-sizing:border-box}
+.form-builder-root .builder-status-dock .builder-dock-status{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.form-builder-root .builder-status-dock .builder-dock-status.invalid{color:var(--ds-danger-fill);font-weight:600}
+.form-builder-root .builder-dock-panel{position:absolute;top:100%;left:0;right:0;z-index:30;max-height:240px;overflow:auto;padding:8px 12px;background:var(--ds-surface);border:1px solid var(--ds-border-subtle);box-shadow:0 8px 24px rgb(0 0 0 / 18%);box-sizing:border-box}
 .form-builder-root .builder-layout>.scroll-cue-wrap{
   max-height:max(240px,calc(100dvh - 176px))}
 .form-builder-root .builder-layout>.scroll-cue-wrap>.scroll-cue{
@@ -250,6 +259,9 @@ export interface FormBuilderProps {
   onSchemaChange: (schema: FormSchema, options?: { dirty?: boolean }) => void;
   handlers?: FormHandlers;
   onDeployed?: (schema: FormSchema, version: unknown) => void;
+  /** Lý do chặn save-all (JSON hỏng/đổi key/trùng đích): save-all
+   *  không có bước review nên phải nhường nút Triển khai. */
+  onDeployBlockedChange?: (reason: string | null) => void;
   /** Đóng editor (nút đóng top bar): panel cha chuyển về tab Chạy form. */
   onClose?: () => void;
   /** Hợp nhất Page/Form: 'page' dùng palette page, ẩn outcomes,
@@ -259,6 +271,7 @@ export interface FormBuilderProps {
 
 export function FormBuilder({
   identity, locale, schema, onSchemaChange, handlers, onDeployed, onClose,
+  onDeployBlockedChange,
   modelType = 'form',
 }: FormBuilderProps) {
   const isPage = modelType === 'page';
@@ -314,6 +327,16 @@ export function FormBuilder({
   const draftStorageKey = builderDraftKey(
     identity.tenant, identity.user, modelType, schema.key);
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  // Snapshot schema của lần lưu nháp gần nhất: nhãn "Đã lưu nháp
+  // HH:mm" chỉ đúng khi schema hiện tại khớp snapshot này.
+  const [draftSavedSnapshot, setDraftSavedSnapshot] =
+    useState<string | null>(null);
+  // Baseline review-changes: bản đã tải/xuất bản gần nhất; null =
+  // tạo mới chưa có bản gốc để so.
+  const [baseline, setBaseline] = useState<FormSchema | null>(schema);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const jsonErrorRef = useRef<string | null>(null);
+  jsonErrorRef.current = jsonError;
   const restoredDraftFor = useRef<string | null>(null);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -335,7 +358,10 @@ export function FormBuilder({
     const ok = writeBuilderDraft(
       draftStorageKey, schemaRef.current, deployedVersionRef.current,
       draftConflictRef.current);
-    if (ok) setDraftSavedAt(Date.now());
+    if (ok) {
+      setDraftSavedAt(Date.now());
+      setDraftSavedSnapshot(JSON.stringify(schemaRef.current));
+    }
     return ok;
   }, [draftStorageKey]);
   // Autosave debounce 800ms khi có sửa chưa deploy.
@@ -344,6 +370,11 @@ export function FormBuilder({
     const timer = window.setTimeout(() => { saveDraftNow(); }, 800);
     return () => window.clearTimeout(timer);
   }, [dirty, schema, saveDraftNow]);
+  // Baseline đi theo schema sạch đã tải (khai trước effect khôi phục
+  // nháp để nháp khôi phục không thành baseline của chính nó).
+  useEffect(() => {
+    if (!dirty) setBaseline(schema);
+  }, [dirty, schema]);
   // Khôi phục nháp khi vừa tải definition sạch (mount/mở definition).
   useEffect(() => {
     if (dirty) return;
@@ -360,6 +391,9 @@ export function FormBuilder({
       setMessage(tr('formBuilder.draftDiscardedStale'));
     } else if (draft) {
       setDirty(true);
+      setDraftSavedAt(draft.savedAt || null);
+      setDraftSavedSnapshot(decision === 'restore'
+        ? JSON.stringify(draft.schema) : null);
       if (decision === 'restore-conflict') {
         // Rebase nháp xung đột lên version mới: deploy lại là ghi đè có
         // chủ đích sau khi người dùng đã thấy cảnh báo xung đột.
@@ -381,10 +415,13 @@ export function FormBuilder({
   // Reload/đóng cửa sổ khi dirty: flush nháp đồng bộ + hỏi xác nhận.
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirtyRef.current) return;
-      writeBuilderDraft(
-        draftStorageKey, schemaRef.current, deployedVersionRef.current,
-        draftConflictRef.current);
+      if (!shouldWarnBeforeUnload(
+        dirtyRef.current, Boolean(jsonErrorRef.current))) return;
+      if (dirtyRef.current) {
+        writeBuilderDraft(
+          draftStorageKey, schemaRef.current, deployedVersionRef.current,
+          draftConflictRef.current);
+      }
       event.preventDefault();
       event.returnValue = '';
     };
@@ -705,6 +742,9 @@ export function FormBuilder({
       }
       resetHistory();
       setDirty(false);
+      setBaseline(definition);
+      setDraftSavedAt(null);
+      setDraftSavedSnapshot(null);
       setDeployedVersion((payload as { version?: unknown })?.version ?? null);
       onSchemaChange(definition, { dirty: false });
       refreshJsonEditor(definition);
@@ -739,6 +779,9 @@ export function FormBuilder({
       ...(isPage ? { modelType: 'page' as const, schemaVersion: 2 } : {}),
     };
     setDeployedVersion(null);
+    setBaseline(null);
+    setDraftSavedAt(null);
+    setDraftSavedSnapshot(null);
     // A4: tạo mới là điểm bắt đầu mới — xoá undo/redo, set schema
     // trực tiếp (applySchema sẽ push schema cũ, undo hồi sinh nó).
     historyRef.current = clearBuilderHistory();
@@ -754,6 +797,12 @@ export function FormBuilder({
   };
 
   const validate = async () => {
+    if (jsonError) {
+      // JSON hỏng: không kiểm tra bản hợp lệ cũ rồi báo đạt giả.
+      setProblemsOpen(true);
+      setMessage(tr('formBuilder.jsonInvalidReason'));
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -766,7 +815,8 @@ export function FormBuilder({
     } catch (error) {
       if (error instanceof FormApiError && error.problems.length > 0) {
         setProblems(error.problems);
-        setMessage(tr('formBuilder.validationFailedHTTP', [error.status]));
+        setProblemsOpen(true);
+        setMessage(tr('formBuilder.validationFailedHTTP'));
       } else {
         setProblems(null);
         setMessage(tr('formBuilder.validationFailed', [describeError(error)]));
@@ -777,26 +827,58 @@ export function FormBuilder({
   };
 
   const deploy = async () => {
-    // L03: deploy thay bản đang chạy nên phải xác nhận, nêu key +
-    // phiên bản hiện tại; huỷ thì không gọi API, nháp giữ nguyên.
-    const running = deployedVersion != null
-      ? `v${String(deployedVersion)}` : tr('common.neverDeployed');
-    if (!window.confirm(tr('formBuilder.deployConfirm',
-      [schema.key, running]))) return;
+    // C5: JSON hỏng chặn Xuất bản kèm lý do, tuyệt đối không triển
+    // khai bản hợp lệ cũ trong khi người dùng đang nhìn JSON hỏng.
+    if (jsonError) {
+      setProblemsOpen(true);
+      setMessage(tr('formBuilder.jsonInvalidReason'));
+      return;
+    }
+    // C2 review-changes: key đích + bản đang chạy ở đích + số thay
+    // đổi so baseline, trước khi chạy; huỷ thì không gọi API.
+    const review = reviewDeployChanges(
+      baseline, schema, definitions, deployedVersion);
+    const running = review.runningVersion != null
+      ? `v${String(review.runningVersion)}`
+      : tr('formBuilder.deployReviewNoRunning');
+    const reviewText = (review.keyChanged
+      ? `${tr('formBuilder.deployReviewKeyChanged',
+          [review.baselineKey ?? '', review.key])}\n` : '')
+      + tr('formBuilder.deployReview', [
+        review.key, running, review.totalChanges, review.added,
+        review.removed, review.changed, review.settingsChanged,
+        review.outcomesChanged,
+      ]);
+    if (!window.confirm(reviewText)) return;
+    // C5 confirm đích riêng khi ghi đè định nghĩa khác đã có.
+    if (review.needsDestinationConfirm
+      && !window.confirm(tr('formBuilder.deployDestinationConfirm',
+        [review.key, running]))) return;
+    // expectedVersion phải là version của ĐÍCH: đổi key/tạo mới mà
+    // mang version bản cũ thì hoặc 409 oan, hoặc trùng version đích
+    // rồi ghi đè lặng lẽ. Danh sách đích chưa tải kịp -> version 0,
+    // server 409 fail-closed thay vì ghi đè.
+    const deploySchema: FormSchema = {
+      ...schema,
+      version: typeof review.runningVersion === 'number'
+        ? review.runningVersion : 0,
+    };
     setBusy(true);
     setMessage(null);
     try {
       const body = isPage
-        ? await workApi.deployPageDefinition(identity, schema as never)
-        : await workApi.deployFormDefinition(identity, schema);
+        ? await workApi.deployPageDefinition(identity, deploySchema as never)
+        : await workApi.deployFormDefinition(identity, deploySchema);
       const deployed = (isPage
         ? normalizeUnifiedPageDefinition(body, schema.key)
-        : normalizeFormDefinition(body, schema.key)) ?? schema;
+        : normalizeFormDefinition(body, schema.key)) ?? deploySchema;
       const version = (body as { version?: unknown })?.version;
       resetHistory();
       draftConflictRef.current = false;
       clearBuilderDraft(draftStorageKey);
       setDraftSavedAt(null);
+      setDraftSavedSnapshot(null);
+      setBaseline(deployed);
       setDirty(false); setDeployedVersion(version ?? null);
       onSchemaChange(deployed, { dirty: false });
       refreshJsonEditor(deployed);
@@ -807,6 +889,7 @@ export function FormBuilder({
     } catch (error) {
       if (error instanceof FormApiError && error.problems.length > 0) {
         setProblems(error.problems);
+        setProblemsOpen(true);
       }
       if (error instanceof FormApiError
         && (error.status === 409 || error.errorCode === 'VERSION_CONFLICT')) {
@@ -938,6 +1021,40 @@ export function FormBuilder({
     );
   });
 
+  // Save-all không có bước review: chặn khi JSON hỏng, đổi key hoặc
+  // tạo mới trùng đích, nhường nút Triển khai có review+confirm đích.
+  useEffect(() => {
+    if (!onDeployBlockedChange) return;
+    const review = reviewDeployChanges(
+      baseline, schema, definitions, deployedVersion);
+    onDeployBlockedChange(jsonError
+      ? tr('formBuilder.jsonInvalidReason')
+      : review.keyChanged || review.needsDestinationConfirm
+        ? tr('formBuilder.deploySaveAllBlocked')
+        : null);
+  }, [onDeployBlockedChange, jsonError, baseline, schema, definitions,
+    deployedVersion]);
+
+  const status = draftStatus({
+    dirty,
+    draftSavedAt,
+    savedMatchesCurrent: draftSavedSnapshot != null
+      && draftSavedSnapshot === JSON.stringify(schema),
+    deployedVersion,
+    jsonInvalid: Boolean(jsonError),
+  });
+  const statusText = status.kind === 'draft-saved' && status.savedAt != null
+    ? tr('formBuilder.draftSavedAt', [formatDraftTime(status.savedAt)])
+    : status.kind === 'draft-pending'
+      ? tr('formBuilder.draftPending')
+      : status.kind === 'deployed'
+        ? tr('formBuilder.statusDeployed', [deployedVersion])
+        : status.kind === 'json-invalid'
+          ? tr('formBuilder.jsonInvalidStatus')
+          : tr('formBuilder.statusNotDeployed');
+  const dockProblems = problems ?? [];
+  const dockCount = dockProblems.length + (jsonError ? 1 : 0);
+
   return (
     <div className="form-builder-root">
       <style>{LOCAL_CSS}</style>
@@ -955,9 +1072,6 @@ export function FormBuilder({
               : deployedVersion != null
                 ? tr('common.savedDeployedV', [deployedVersion])
                 : tr('common.neverDeployed')} />
-          <span className="muted" style={{ fontSize: 12 }}>
-            {dirty ? tr('formBuilder.unsaved') : tr('formBuilder.saved')}
-          </span>
         </div>
         <div className="builder-topbar-tools" data-row>
           <BuilderModeToggle mode={mode} onMode={switchMode} />
@@ -988,6 +1102,37 @@ export function FormBuilder({
           )}
         </div>
       </div>
+      {/* C8 dock Vấn đề + trạng thái: thanh cố định 32px luôn hiện,
+          danh sách mở dạng overlay nên lỗi xuất hiện/mở-gập không
+          xê dịch canvas/layout phía dưới. */}
+      <div className="builder-status-dock" data-region="builder.statusDock">
+        <span className={`builder-dock-status${jsonError ? ' invalid' : ''}`}
+          role="status" aria-label={statusText} title={statusText}>
+          {statusText}
+        </span>
+        <Btn variant="ghost" size="sm" className="builder-mini"
+          aria-expanded={problemsOpen}
+          aria-label={tr('formBuilder.problemsDock', [dockCount])}
+          onClick={() => setProblemsOpen((open) => !open)}>
+          {tr('formBuilder.problemsDock', [dockCount])}
+          {problemsOpen ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />}
+        </Btn>
+        {problemsOpen && (
+          <div className="builder-dock-panel" role="region"
+            aria-label={tr('formBuilder.problemsDock', [dockCount])}>
+            {dockCount === 0 ? (
+              <span className="muted">{tr('formBuilder.problemsNone')}</span>
+            ) : (
+              <>
+                {jsonError && (
+                  <div role="alert">{jsonError} {tr('formBuilder.jsonInvalidReason')}</div>
+                )}
+                <FormProblems problems={dockProblems} />
+              </>
+            )}
+          </div>
+        )}
+      </div>
       {previewMode ? null : mode === 'json' ? (
         <div>
           <TextAreaField mono aria-label="JSON" value={editorText} rows={24}
@@ -1000,10 +1145,6 @@ export function FormBuilder({
                 applySchema(parsed.schema);
               }
             }}  />
-          {jsonError && (
-            <InlineError
-              error={tr('formBuilder.previewKeepsTheLatestValidVersion', [jsonError])} />
-          )}
         </div>
       ) : (
         <div className={`builder-layout${leftCollapsed ? ' left-collapsed' : ''}`
@@ -1373,14 +1514,6 @@ export function FormBuilder({
                 <DsIconBtn label={tr('formBuilder.createNewForm')} onClick={createNew} icon={<FileAddOutlined />} dataIcon="domain:new-file" />
               </div>
       </Drawer>
-
-      {problems !== null && problems.length > 0 && (
-        <div className="inline-error" role="alert">
-          <span className="inline-error-text">
-            <FormProblems problems={problems} />
-          </span>
-        </div>
-      )}
 
       {previewMode && (<>
       <div className="row builder-preview-head">
