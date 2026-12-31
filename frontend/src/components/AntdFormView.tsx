@@ -3370,6 +3370,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           {props.schema.components.map((component) => (
             <Col
               key={component.id} xs={24} md={layoutSpan(component) * 2}
+              data-preview-component={component.type}
               style={{
                 ...(layoutOffset(component) > 0
                   ? { marginLeft: `${(layoutOffset(component) / 12) * 100}%` }

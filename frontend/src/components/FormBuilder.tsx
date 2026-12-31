@@ -6994,6 +6994,7 @@ function BuilderItem(props: BuilderListProps & {
       }}
       title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
       data-canvas-item={component.id}
+      data-component-type={component.type}
       tabIndex={isSelected || (selectedId === null
         && props.depth === 0 && index === 0) ? 0 : -1}
       role="button"
