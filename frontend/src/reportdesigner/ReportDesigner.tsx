@@ -105,6 +105,7 @@ import {
   chartDataLabelsChanged, chartGridlinesChanged,
   chartLegendPositionChanged, chartLegendShowChanged,
   chartShowLegendDefault, groupDisplayChanged, styleKeyChanged,
+  switchChanged,
 } from "./propChanged";
 import {
   TEXT_BEARING_TYPES, displaySectionApplies, frameSectionApplies,
@@ -5058,12 +5059,29 @@ export default function ReportDesigner({
                   setTableColumnKey(result.columnKey ?? null);
                 }
               };
+              // S6: gate.changed (checked vs the row's seeded
+              // default, via switchChanged at the call site)
+              // surfaces the row in Basic with the same marker
+              // propRow rows carry.
               const switchRow = (label: string, checked: boolean,
-                onChange: (next: boolean) => void) => (
+                onChange: (next: boolean) => void,
+                gate?: { id: string; changed?: boolean }) => (
                 <PropRowGate label={label}
+                  surfaceChanged={gate?.changed}
                   searching={searching} query={propQuery}>
-                <label className="rd-switch-line">
-                  <span>{label}</span>
+                <label className="rd-switch-line"
+                  data-ui-gate-prop={gate?.id}
+                  data-ui-gate-prop-changed={
+                    gate?.changed ? "" : undefined}
+                  data-ui-gate-prop-surface={
+                    gate?.changed ? "" : undefined}>
+                  <span>
+                    {gate?.changed && (
+                      <i className="rd-prop-marker" aria-hidden
+                        data-ui-gate-prop-marker="" />
+                    )}
+                    {label}
+                  </span>
                   <span className="rd-inline">
                     <Switch size="small" disabled={locked}
                       aria-label={label} title={label} checked={checked}
@@ -5454,7 +5472,9 @@ export default function ReportDesigner({
                       : undefined } })}
                 </details>
                 {switchRow(t("reportTable.zebra"), tStyle.zebra,
-                  (zebra) => patchTableStyle({ zebra }))}
+                  (zebra) => patchTableStyle({ zebra }),
+                  { id: "table.zebra",
+                    changed: switchChanged(tStyle.zebra, false) })}
                 {tStyle.zebra && (<>
                   {colorRow(t("reportTable.oddRow"), tStyle.oddRowColor,
                     (hex) => patchTableStyle({ oddRowColor: hex }),
@@ -5606,21 +5626,35 @@ export default function ReportDesigner({
                 {switchRow(t("reportTable.interactiveFilter"),
                   primary.table.interactive?.filter !== false,
                   (filter) => patchTable({ interactive: {
-                    ...primary.table!.interactive, filter } }))}
+                    ...primary.table!.interactive, filter } }),
+                  { id: "table.interactive-filter",
+                    changed: switchChanged(primary.table.interactive?.filter !== false, true) })}
                 {switchRow(t("reportTable.interactiveToggle"),
                   primary.table.interactive?.toggleGroups !== false,
                   (toggleGroups) => patchTable({ interactive: {
                     ...primary.table!.interactive,
-                    toggleGroups } }))}
+                    toggleGroups } }),
+                  { id: "table.interactive-toggle",
+                    changed: switchChanged(
+                      primary.table.interactive?.toggleGroups
+                        !== false, true) })}
                 {switchRow(t("reportTable.interactiveSortable"),
                   primary.table.interactive?.sortable !== false,
                   (sortable) => patchTable({ interactive: {
-                    ...primary.table!.interactive, sortable } }))}
+                    ...primary.table!.interactive, sortable } }),
+                  { id: "table.interactive-sortable",
+                    changed: switchChanged(
+                      primary.table.interactive?.sortable
+                        !== false, true) })}
                 {switchRow(t("reportTable.interactiveFreezeHeader"),
                   primary.table.interactive?.freezeHeader !== false,
                   (freezeHeader) => patchTable({ interactive: {
                     ...primary.table!.interactive,
-                    freezeHeader } }))}
+                    freezeHeader } }),
+                  { id: "table.interactive-freeze-header",
+                    changed: switchChanged(
+                      primary.table.interactive?.freezeHeader
+                        !== false, true) })}
                 {propRow(t("reportTable.interactiveFreezeColumns"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={5} step={1} disabled={locked}
@@ -5747,7 +5781,9 @@ export default function ReportDesigner({
                   (enabled) => patchTable({ rowNumber: {
                     scope: "REPORT", label: "STT", widthMm: 12,
                     ...primary.table!.rowNumber, enabled,
-                  } }))}
+                  } }),
+                  { id: "table.row-number",
+                    changed: switchChanged(primary.table.rowNumber?.enabled ?? false, false) })}
                 {primary.table.rowNumber?.enabled && (<>
                   {propRow(t("reportTable.rowNumberScope"), (
                     <Segmented size="small" block disabled={locked}
@@ -6388,12 +6424,16 @@ export default function ReportDesigner({
                     : undefined } })}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
-                  (visible) => patchColumn(selectedIndex, { visible }))}
+                  (visible) => patchColumn(selectedIndex, { visible }),
+                  { id: "column.visible",
+                    changed: switchChanged(selected.visible !== false, true) })}
                 {switchRow(t('reportDesigner.dynamicColumn'),
                   selected.dynamic ?? false,
                   (dynamic) => patchColumn(selectedIndex,
                     setDynamicColumn(selected, dynamic,
-                      value.dataset.fields[0]?.key)))}
+                      value.dataset.fields[0]?.key)),
+                  { id: "column.dynamic",
+                    changed: switchChanged(selected.dynamic ?? false, false) })}
                 {selected.dynamic && (
                   <p className="rd-muted rd-prop-note">
                     {t('reportDesigner.dynamicColumnNote')}
@@ -6440,7 +6480,9 @@ export default function ReportDesigner({
                   "#0f172a")}
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
-                  (headerBold) => patchTableStyle({ headerBold }))}
+                  (headerBold) => patchTableStyle({ headerBold }),
+                  { id: "table.header-bold",
+                    changed: switchChanged(tStyle.headerBold, true) })}
                 <PropSection id="table-footer" sub
                   searching={searching} query={propQuery} mode={propMode}
                   title={t("reportTable.footer")}>
@@ -6455,7 +6497,9 @@ export default function ReportDesigner({
                     { groupBackgroundColor: hex }), "#ffffff")}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
-                  (footerBold) => patchTableStyle({ footerBold }))}
+                  (footerBold) => patchTableStyle({ footerBold }),
+                  { id: "table.footer-bold",
+                    changed: switchChanged(tStyle.footerBold, true) })}
                 {propRow(t("reportTable.footerSpacing"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={20} step={1} disabled={locked}
@@ -8042,7 +8086,7 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, seriesColors },
             });
-          }, CHART_SERIES_COLORS[i])}
+          }, CHART_SERIES_COLORS[i]))}
       </PropSection>
       </>)}
       {frameSectionApplies(primary.type) && (
