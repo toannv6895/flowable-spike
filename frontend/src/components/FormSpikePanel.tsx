@@ -1,7 +1,10 @@
 import { t as tr, useLocale } from '../i18n';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component, ReactNode, useCallback, useEffect, useMemo, useRef,
+  useState,
+} from 'react';
 import { Identity } from '../api/types';
-import { describeError, workApi } from '../formspike/api';
+import { describeError, FormApiError, workApi } from '../formspike/api';
 import { LOAN_FORM_KEY, SAMPLE_PAGE_KEY } from '../formspike/constants';
 import { FormHandlers, SubmitResult } from '../formspike/env';
 import {
@@ -33,6 +36,29 @@ import { useToastNotice } from './ui';
 // mode page tải definition GET /api/pages/{pageKey} (lỗi thì giữ fallback
 // local; riêng page mẫu slaDefinitionsPage có fallback hardcode);
 // builder kéo-thả trên schema riêng (+ JSON nâng cao), validate/deploy /api/forms.
+
+/** L06: lỗi render trong builder không được trắng trang mất việc;
+ *  nháp autosave (localStorage) vẫn còn, tải lại khôi phục. */
+class BuilderErrorBoundary extends Component<
+  { children: ReactNode }, { crashed: boolean }> {
+  state = { crashed: false };
+  static getDerivedStateFromError() { return { crashed: true }; }
+  componentDidCatch() { /* draft autosave giữ nguyên trong storage */ }
+  render() {
+    if (!this.state.crashed) return this.props.children;
+    return (
+      <div className="inline-error" role="alert">
+        <span className="inline-error-text">
+          {tr('formBuilder.builderCrashed')}
+        </span>
+        <button type="button" className="btn btn-secondary btn-sm"
+          onClick={() => window.location.reload()}>
+          {tr('common.retry')}
+        </button>
+      </div>
+    );
+  }
+}
 
 interface Submission {
   submissionId?: string;
@@ -76,6 +102,10 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   const [submitProblems, setSubmitProblems] = useState<FormProblem[]>([]);
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
   const [apiError, setApiError] = useState<string | null>(null);
+  // L02 fail-closed: tải definition lỗi (khác 404 = chưa có, tạo mới)
+  // thì không mở builder trên fallback hardcode sửa/deploy được.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadNonce, setLoadNonce] = useState(0);
   // Version definition báo lên shell header (nguồn duy nhất).
   const [definitionVersion, setDefinitionVersion] = useState<number | null>(null);
   usePublishEditorVersion(saveTabId, definitionVersion);
@@ -93,7 +123,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
 
   // Form definition từ backend /api/forms nếu có; lỗi thì dùng bản hardcode.
   useEffect(() => {
+    if (mode === 'page') return undefined;
     let cancelled = false;
+    setLoadFailed(false);
     workApi.getFormDefinition(identity, formKey)
       .then((definition) => {
         const content = normalizeFormDefinition(definition, formKey);
@@ -112,10 +144,15 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
       .catch((error: unknown) => {
         if (!cancelled) {
           setFormSource(tr('formBuilder.hardcodedFallbackBackendLoadError', [describeError(error)]));
+          // 404 = definition chưa có (tạo mới trên giấy trắng);
+          // lỗi khác = fail-closed, không sửa/deploy fallback.
+          if (!(error instanceof FormApiError && error.status === 404)) {
+            setLoadFailed(true);
+          }
         }
       });
     return () => { cancelled = true; };
-  }, [identity, formKey]);
+  }, [identity, formKey, mode, loadNonce]);
 
   // Page definition từ backend /api/pages/{key} — chỉ ở mode page, mode
   // form/run không tải page (trước đây builder form cũng GET page mẫu).
@@ -123,6 +160,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   useEffect(() => {
     if (mode !== 'page') return undefined;
     let cancelled = false;
+    setLoadFailed(false);
     workApi.getPageDefinition(identity, pageKey)
       .then((definition) => {
         const version = (definition as { version?: unknown })?.version;
@@ -133,11 +171,17 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
             setPageBuilderSchema(page);
           }
         }
-        // Lỗi tải: giữ fallback hardcode trong builder.
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        // L02: không nuốt lỗi tải Page; 404 = tạo mới, còn lại
+        // fail-closed thay vì builder trên fallback hardcode.
+        if (!cancelled
+          && !(error instanceof FormApiError && error.status === 404)) {
+          setLoadFailed(true);
+        }
+      });
     return () => { cancelled = true; };
-  }, [identity, mode, pageKey]);
+  }, [identity, mode, pageKey, loadNonce]);
 
   const handleSubmit = useCallback((result: SubmitResult) => {
     if (result.kind !== 'form') return;
@@ -191,8 +235,18 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   return (
     <div>
       <section className="card" style={{ marginBottom: 16 }}>
-        {mode === 'page' ? (
-          <>
+        {loadFailed ? (
+          <div className="inline-error" role="alert">
+            <span className="inline-error-text">
+              {tr('formBuilder.loadFailedBlocked')}
+            </span>
+            <button type="button" className="btn btn-secondary btn-sm"
+              onClick={() => setLoadNonce((n) => n + 1)}>
+              {tr('common.retry')}
+            </button>
+          </div>
+        ) : mode === 'page' ? (
+          <BuilderErrorBoundary>
             <FormBuilder
               identity={identity}
               locale={locale}
@@ -210,9 +264,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 }
               }}
             />
-          </>
+          </BuilderErrorBoundary>
         ) : mode === 'run' ? (
-          <>
+          <BuilderErrorBoundary>
             <AntdFormView
               key={`run-${locale}-${formSource}-${identityKey}`}
               identity={identity}
@@ -220,9 +274,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
               locale={locale}
               handlers={handlers}
             />
-          </>
+          </BuilderErrorBoundary>
         ) : (
-          <>
+          <BuilderErrorBoundary>
             <FormBuilder
               identity={identity}
               locale={locale}
@@ -241,7 +295,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setFormSource(`backend /api/forms/${deployed.key} v${version ?? '?'}`);
               }}
             />
-          </>
+          </BuilderErrorBoundary>
         )}
 
         <FileDownloadLinks identity={identity} files={uploadedFiles} />

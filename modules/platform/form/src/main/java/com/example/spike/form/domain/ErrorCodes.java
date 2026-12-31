@@ -10,6 +10,9 @@ public final class ErrorCodes {
     /** Save with missing/stale expectedVersion on an existing form (HTTP 409). */
     public static final String VERSION_CONFLICT = "FORM_VERSION_CONFLICT";
     public static final String SUBMISSION_INVALID = "FORM_SUBMISSION_INVALID";
+    /** Same Idempotency-Key reused with a different payload (HTTP 409). */
+    public static final String IDEMPOTENCY_CONFLICT =
+            "FORM_IDEMPOTENCY_CONFLICT";
     public static final String TASK_NOT_FOUND = "FORM_TASK_NOT_FOUND";
     public static final String TASK_HAS_NO_FORM = "FORM_TASK_HAS_NO_FORM";
     /** Submit/complete on an unassigned task (HTTP 409): claim first. */

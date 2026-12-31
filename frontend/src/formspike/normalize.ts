@@ -949,6 +949,23 @@ function normalizeUnifiedComponent(raw: unknown, pageKey = ''): FormComponent | 
     else delete component.sorts;
   }
   if (raw.type === 'detail') component.type = 'scopeDetail';
+  // L14 mixed legacy: một sibling non-legacy kéo cả page sang đường
+  // unified, nhưng block legacy vẫn phải giữ nghĩa cũ — text đoạn
+  // văn (có `text`, không variable) là label, không phải ô nhập;
+  // filterBar là ô lọc keyword. Không đổi thì lưu lại là lật nghĩa.
+  if (raw.type === 'text' && raw.text !== undefined
+      && typeof raw.variable !== 'string') {
+    component.type = 'label';
+  }
+  if (raw.type === 'filterBar') {
+    component.type = 'text';
+    if (typeof raw.variable !== 'string') {
+      component.variable = 'keyword';
+    }
+    if (component.placeholder === undefined) {
+      component.placeholder = asLocalizedText(raw.label);
+    }
+  }
   if (Array.isArray(raw.components)) {
     component.components = raw.components
       .map((c) => normalizeUnifiedComponent(c, pageKey))
@@ -959,6 +976,9 @@ function normalizeUnifiedComponent(raw: unknown, pageKey = ''): FormComponent | 
       (component as Record<string, unknown>)[key] = (raw[key] as unknown[])
         .filter(isRecord)
         .map((section) => ({
+          // L19: giữ mọi field section (description...) thay vì
+          // dựng lại từ danh sách trắng làm mất cấu hình lặng lẽ.
+          ...section,
           label: asLocalizedText(section.label) ?? '',
           // Giữ điều kiện section: backend tôn trọng khi submit, strip
           // ở đây làm runtime hiện mục đáng lẽ ẩn (mất dữ liệu lặng lẽ).

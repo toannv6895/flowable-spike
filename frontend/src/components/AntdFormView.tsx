@@ -2892,6 +2892,11 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   };
 
   const submittingRef = useRef(false);
+  // L58: một Idempotency-Key cho một ý định gửi (url+outcome+payload);
+  // retry/double-click cùng payload dùng lại key, thành công thì xoá
+  // để lần gửi chủ đích tiếp theo là submission mới.
+  const submitKeyRef = useRef<{ fingerprint: string; key: string } | null>(
+    null);
   const submit = useCallback(async (outcome: FormOutcome) => {
     if (submittingRef.current) return;
     submittingRef.current = true;
@@ -2988,15 +2993,27 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       }
     }
     const variables = outcome.ignorePayload ? {} : collectPayload(props.schema, current, props.identity.user);
+    const fingerprint = JSON.stringify(
+      { url, outcome: outcome.value, variables });
+    if (submitKeyRef.current?.fingerprint !== fingerprint) {
+      submitKeyRef.current = {
+        fingerprint,
+        key: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+    }
     try {
       const response = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Idempotency-Key': submitKeyRef.current.key,
           ...identityHeaders(props.identity),
         },
         body: JSON.stringify({ outcome: outcome.value, variables }),
       });
+      if (response.ok) submitKeyRef.current = null;
       const text = await response.text().catch(() => '');
       let body: unknown = null;
       try { body = text ? JSON.parse(text) : null; } catch { body = text; }

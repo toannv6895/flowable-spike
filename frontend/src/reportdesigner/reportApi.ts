@@ -185,6 +185,7 @@ export function parseReportWarnings(
 export type ReportSaveResult = {
   version?: number;
   status?: string;
+  contentHash?: string;
   warnings: ReportValidationIssue[];
 };
 
@@ -195,13 +196,19 @@ export type ReportSaveResult = {
  *  table engine) so the override is shown, never silent. */
 export async function saveReportDraft(
   identity: Identity, definition: ReportDefinition,
+  expectedContentHash?: string | null,
 ): Promise<ReportSaveResult> {
   const response = await reportFetch(identity,
     `/definitions/${encodeURIComponent(definition.key)}/draft`, {
-      method: "PUT", body: JSON.stringify({ definition }),
+      method: "PUT",
+      body: JSON.stringify({
+        definition: expectedContentHash
+          ? { ...definition, expectedContentHash }
+          : definition,
+      }),
     });
   const body = await response.json() as {
-    version?: number; status?: string };
+    version?: number; status?: string; contentHash?: string };
   return { ...body, warnings: parseReportWarnings(body) };
 }
 

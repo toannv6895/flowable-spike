@@ -55,6 +55,14 @@ public class FormSubmissionEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** L58: client Idempotency-Key for standalone submit dedupe. */
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
+    /** SHA-256 of outcome+variables for the idempotency key. */
+    @Column(name = "payload_hash", length = 64)
+    private String payloadHash;
+
     public FormSubmissionEntity() {
     }
 
@@ -121,5 +129,18 @@ public class FormSubmissionEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public String getPayloadHash() {
+        return payloadHash;
+    }
+
+    public void setIdempotency(String key, String hash) {
+        this.idempotencyKey = key;
+        this.payloadHash = hash;
     }
 }

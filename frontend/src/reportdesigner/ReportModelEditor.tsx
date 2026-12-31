@@ -90,6 +90,10 @@ export function ReportModelEditor({ identity, model, saveTabId,
   // (QA28 DES-1). Every definition write goes through
   // updateDefinition so the ref can never lag the state.
   const definitionRef = useRef<ReportDefinition | null>(null);
+  // L59: hash của bản nháp report-store lần lưu gần nhất trong phiên
+  // này; lần lưu sau gửi kèm làm precondition, người khác lưu chen
+  // giữa thì server trả 409 thay vì ghi đè lặng lẽ.
+  const draftHashRef = useRef<string | null>(null);
   const updateDefinition = useCallback((
     next: ReportDefinition | null
       | ((current: ReportDefinition | null) => ReportDefinition | null),
@@ -324,7 +328,9 @@ export function ReportModelEditor({ identity, model, saveTabId,
       // loudly.
       let draftWarnings: Awaited<ReturnType<typeof saveReportDraft>>["warnings"] = [];
       try {
-        const draft = await saveReportDraft(identity, definition);
+        const draft = await saveReportDraft(
+          identity, definition, draftHashRef.current);
+        if (draft.contentHash) draftHashRef.current = draft.contentHash;
         draftWarnings = draft.warnings;
       } catch (e) {
         if (definition.dataset.sourceKey
@@ -371,7 +377,9 @@ export function ReportModelEditor({ identity, model, saveTabId,
           identity, model, JSON.stringify(definition), version);
         setVersion(saved.version);
       }
-      const draft = await saveReportDraft(identity, definition);
+      const draft = await saveReportDraft(
+        identity, definition, draftHashRef.current);
+      if (draft.contentHash) draftHashRef.current = draft.contentHash;
       setSavedJson(JSON.stringify(definition));
       await syncAcl(definition);
       const published = await publishReport(
