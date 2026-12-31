@@ -7322,6 +7322,27 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
+                {propRow(t('reportDesigner.chartTitleAlign'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.chartTitleAlign')}
+                    value={primary.chart?.titleAlign ?? "CENTER"}
+                    onChange={(titleAlign) => patchPrimary({
+                      chart: {
+                        chartType: primary.chart?.chartType ?? "COLUMN",
+                        ...primary.chart,
+                        titleAlign: titleAlign as
+                          "LEFT" | "CENTER" | "RIGHT",
+                      },
+                    })}
+                    options={[
+                      { value: "LEFT",
+                        label: t('reportDesigner.alignLeft') },
+                      { value: "CENTER",
+                        label: t('reportDesigner.alignCenter') },
+                      { value: "RIGHT",
+                        label: t('reportDesigner.alignRight') },
+                    ]} />
+                ))}
                 {expressionRow(primary.chart?.chartType === "SCATTER"
                     ? t('reportDesigner.chartAxisX')
                     : primary.chart?.chartType === "TIME_SERIES"
@@ -8279,6 +8300,45 @@ export default function ReportDesigner({
           { id: `chart.${prop}`,
             changed: chartAxisScaleChanged(
               primary.chart?.[prop]) }))}
+        {propRow(t('reportDesigner.chartValueAxisFormat'), (
+          <Input size="small" className="rd-grow" disabled={locked}
+            maxLength={40}
+            aria-label={t('reportDesigner.chartValueAxisFormat')}
+            value={primary.chart?.valueAxisFormat ?? ""}
+            onChange={(e) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                valueAxisFormat: e.target.value || undefined },
+            })} />
+        ), undefined,
+        { id: "chart.valueAxisFormat",
+          changed: !!primary.chart?.valueAxisFormat })}
+        {propRow(t('reportDesigner.chartValueAxisDivisor'), (
+          <InputNumber size="small" className="rd-grow"
+            disabled={locked} min={0}
+            aria-label={t('reportDesigner.chartValueAxisDivisor')}
+            value={primary.chart?.valueAxisDivisor}
+            onChange={(v) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                valueAxisDivisor: v ?? undefined },
+            })} />
+        ), undefined,
+        { id: "chart.valueAxisDivisor",
+          changed: primary.chart?.valueAxisDivisor != null })}
+        {propRow(t('reportDesigner.chartBarWidthRatio'), (
+          <InputNumber size="small" className="rd-grow"
+            disabled={locked} min={0.1} max={1} step={0.05}
+            aria-label={t('reportDesigner.chartBarWidthRatio')}
+            value={primary.chart?.barWidthRatio}
+            onChange={(v) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                barWidthRatio: v ?? undefined },
+            })} />
+        ), undefined,
+        { id: "chart.barWidthRatio",
+          changed: primary.chart?.barWidthRatio != null })}
       </PropSection>
       )}
       <PropSection id="chart-labels" searching={searching} query={propQuery} mode={propMode}
@@ -8294,6 +8354,57 @@ export default function ReportDesigner({
         ), undefined,
         { id: "chart.show-data-labels",
           changed: chartDataLabelsChanged(primary.chart) })}
+        {propRow(t('reportDesigner.chartDataLabelFormat'), (
+          <Select size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.chartDataLabelFormat')}
+            value={primary.chart?.dataLabelFormat
+              ?? "CATEGORY_VALUE"}
+            onChange={(dataLabelFormat) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                dataLabelFormat: dataLabelFormat as
+                  "VALUE" | "PERCENT" | "CATEGORY_VALUE"
+                  | "CATEGORY_PERCENT" },
+            })}
+            options={[
+              { value: "CATEGORY_VALUE", label: "Nhóm: giá trị" },
+              { value: "VALUE", label: "Giá trị" },
+              { value: "PERCENT", label: "Phần trăm" },
+              { value: "CATEGORY_PERCENT",
+                label: "Nhóm: phần trăm" },
+            ]} />
+        ), undefined,
+        { id: "chart.dataLabelFormat",
+          changed: !!primary.chart?.dataLabelFormat })}
+        {primary.chart?.chartType === "DOUGHNUT"
+          && propRow(t('reportDesigner.chartCenterLabel'), (
+          <Input size="small" className="rd-grow" disabled={locked}
+            maxLength={100}
+            aria-label={t('reportDesigner.chartCenterLabel')}
+            value={primary.chart?.centerLabel ?? ""}
+            onChange={(e) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                centerLabel: e.target.value || undefined },
+            })} />
+        ), undefined,
+        { id: "chart.centerLabel",
+          changed: !!primary.chart?.centerLabel })}
+        {(primary.chart?.chartType === "DOUGHNUT"
+          || primary.chart?.chartType === "PIE")
+          && propRow(t('reportDesigner.chartStartAngle'), (
+          <InputNumber size="small" className="rd-grow"
+            disabled={locked} min={-360} max={360}
+            aria-label={t('reportDesigner.chartStartAngle')}
+            value={primary.chart?.startAngle}
+            onChange={(v) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                startAngle: v ?? undefined },
+            })} />
+        ), undefined,
+        { id: "chart.startAngle",
+          changed: primary.chart?.startAngle != null })}
         {[0, 1, 2].map((i) => colorRow(
           t('reportDesigner.chartSeriesColor', [i + 1]),
           primary.chart?.seriesColors?.[i]
@@ -8699,18 +8810,45 @@ export default function ReportDesigner({
           <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.paperSize')}
             value={value.page.size}
-            options={["A3", "A4", "A5", "LETTER", "LEGAL"].map((s) => ({
+            options={["A3", "A4", "A5", "LETTER", "LEGAL",
+              "CUSTOM"].map((s) => ({
               value: s, label: s === "LETTER" ? "Letter"
-                : s === "LEGAL" ? "Legal" : s,
+                : s === "LEGAL" ? "Legal"
+                : s === "CUSTOM"
+                  ? t('reportDesigner.paperSizeCustom') : s,
             }))}
             onChange={(size) => emit(resizeTablesForPage({
-              ...value, page: { ...value.page, size },
+              ...value, page: size === "CUSTOM"
+                ? { ...value.page, size,
+                    widthMm: value.page.widthMm ?? sheetWmm,
+                    heightMm: value.page.heightMm ?? sheetHmm }
+                : { ...value.page, size,
+                    widthMm: undefined, heightMm: undefined },
             }, printable))} />
         ), value.page.size !== "A4"
           ? resetButton(t('reportDesigner.resetPaperSizeA4'), () => emit({
-              ...value, page: { ...value.page, size: "A4" } }))
+              ...value, page: { ...value.page, size: "A4",
+                widthMm: undefined, heightMm: undefined } }))
           : undefined,
         { id: "layout.page-size", changed: value.page.size !== "A4" })}
+        {value.page.size === "CUSTOM" && (
+          <div className="rd-grid2 rd-margin-grid">
+            {([["widthMm", 'reportDesigner.pageWidthMm'],
+              ["heightMm", 'reportDesigner.pageHeightMm']] as const)
+              .map(([prop, labelKey]) => (
+              <label key={prop} className="rd-row rd-row-col">
+                <span>{t(labelKey)}</span>
+                <InputNumber size="small" min={30} max={1000}
+                  disabled={locked} aria-label={t(labelKey)}
+                  value={value.page[prop]}
+                  onChange={(v) => emit(resizeTablesForPage({
+                    ...value, page: { ...value.page,
+                      [prop]: v ?? value.page[prop] },
+                  }, printable))} />
+              </label>
+            ))}
+          </div>
+        )}
         {propRow(t('reportDesigner.orientation'), (
           <Segmented size="small" block disabled={locked}
             aria-label={t('reportDesigner.pageOrientation')}

@@ -16,13 +16,13 @@ import {
   hyperlinkUrlIssue,
   isTenantFontRef,
   mm,
+  pageSizeMm,
   printableHeightMm,
   printableWidthMm,
   columnWidthMm,
   lengthMm,
   ROTATABLE_TYPES,
   ROTATION_DEGREES,
-  PAGE_MM,
   type BandType,
   type ChartProps,
   type ChartType,
@@ -4693,7 +4693,7 @@ export function validateLocal(
       }
       const landscapeTable = element.type === "TABLE"
         && element.table?.overflowPolicy === "LANDSCAPE";
-      const landscapePrintable = (PAGE_MM[def.page.size]?.[1] ?? 297)
+      const landscapePrintable = Math.max(...pageSizeMm(def))
         - def.page.margins.left.value - def.page.margins.right.value;
       if (element.x.value + element.width.value > printable + 0.5
         && !(landscapeTable
@@ -4786,7 +4786,7 @@ export function validateLocal(
         }
         // Shared solver (mirror of server): hidden/dynamic/flex/shrink
         // and overflow policy decide fit, never a silent cut.
-        const landscapeUsable = (PAGE_MM[def.page.size]?.[1] ?? 297)
+        const landscapeUsable = Math.max(...pageSizeMm(def))
           - def.page.margins.left.value - def.page.margins.right.value
           - element.x.value;
         const layout = solveTableLayout(element, allDatasetFields(def),

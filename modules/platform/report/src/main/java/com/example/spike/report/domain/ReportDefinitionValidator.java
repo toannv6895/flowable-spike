@@ -171,13 +171,6 @@ public final class ReportDefinitionValidator {
     // Hyperlink fence (parity A4 + QASEC-02): one shared model
     // in ReportHyperlinkPolicy for validator, compiler and the
     // HTML href filter; javascript:/data:/file: fail closed.
-    /** Page sizes in millimetres, portrait: width x height. */
-    private static final Map<String, double[]> PAGE_MM = Map.of(
-            "A3", new double[]{297, 420},
-            "A4", new double[]{210, 297},
-            "A5", new double[]{148, 210},
-            "LETTER", new double[]{216, 279},
-            "LEGAL", new double[]{216, 356});
     private static final double PT_TO_MM = 25.4 / 72.0;
     private static final double EPSILON_MM = 0.5;
 
@@ -1380,9 +1373,31 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_PAGE_MISSING", "$.page", "Báo cáo chưa khai khổ trang");
             return 0;
         }
-        double[] size = PAGE_MM.get(str(page.get("size")));
+        boolean custom = ReportPageLayout.CUSTOM.equals(
+                str(page.get("size")));
+        double[] size = custom
+                ? new double[]{
+                        ReportPageLayout.customMm(page, "widthMm"),
+                        ReportPageLayout.customMm(page, "heightMm")}
+                : ReportPageLayout.PAGE_MM.get(str(page.get("size")));
         if (size == null) {
             ctx.error("REPORT_PAGE_SIZE", "$.page.size", "Khổ trang không thuộc danh sách cho phép");
+            return 0;
+        }
+        if (custom && (!ReportPageLayout.validCustomMm(size[0])
+                || !ReportPageLayout.validCustomMm(size[1]))) {
+            ctx.error("REPORT_PAGE_SIZE", "$.page.widthMm",
+                    "Khổ tuỳ chỉnh cần chiều rộng/cao từ "
+                            + (int) ReportPageLayout.MIN_CUSTOM_MM
+                            + " đến "
+                            + (int) ReportPageLayout.MAX_CUSTOM_MM
+                            + "mm");
+            return 0;
+        }
+        if (!custom && (page.containsKey("widthMm")
+                || page.containsKey("heightMm"))) {
+            ctx.error("REPORT_PAGE_SIZE", "$.page.widthMm",
+                    "Chiều rộng/cao chỉ dùng với khổ tuỳ chỉnh");
             return 0;
         }
         // Fail-closed page shape (QA đội E 2026-12-26): khoá lạ,
@@ -1391,6 +1406,7 @@ public final class ReportDefinitionValidator {
         // coi như PORTRAIT). Mẫu hoá đơn/phiếu thu chỉ cần
         // size/orientation/margins/watermark.
         checkUnknownKeys(ctx, page, Set.of("size", "orientation",
+                "widthMm", "heightMm",
                 "margins", "watermark", "columnCount",
                 "columnSpacingMm", "printOrder", "titleNewPage",
                 "summaryNewPage"),
@@ -3397,7 +3413,11 @@ public final class ReportDefinitionValidator {
                         "seriesColors", "startExpression",
                         "endExpression", "progressExpression",
                         "valueAxisStep", "valueAxisMin",
-                        "valueAxisMax", "showGridlines"),
+                        "valueAxisMax", "showGridlines",
+                        "titleAlign", "valueAxisFormat",
+                        "valueAxisDivisor", "dataLabelFormat",
+                        "centerLabel", "barWidthRatio",
+                        "startAngle"),
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
@@ -3436,6 +3456,87 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_CHART_PROPS",
                     path + ".chart.categoryLabelAngle",
                     "Góc nhãn trục nhóm phải từ -90 đến 90 độ");
+        }
+        // Chart geometry props (G2-B): authored axis/title/
+        // label shape must fail closed, never silently print
+        // engine defaults the designer did not show.
+        String chartType0 = str(chart.get("chartType"));
+        if (chart.containsKey("titleAlign")
+                && !in(Set.of("LEFT", "CENTER", "RIGHT"),
+                        str(chart.get("titleAlign")))) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.titleAlign",
+                    "Căn tiêu đề biểu đồ chỉ nhận trái/giữa/phải");
+        }
+        Object axisFormat = chart.get("valueAxisFormat");
+        if (axisFormat != null
+                && (!(axisFormat instanceof String af)
+                        || af.length() > 40
+                        || !af.matches("[#0,.%'a-zA-Z ]+")
+                        || !(af.contains("0") || af.contains("#")))) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.valueAxisFormat",
+                    "Định dạng trục giá trị không hợp lệ");
+        }
+        Object divisor = chart.get("valueAxisDivisor");
+        if (divisor != null
+                && (!(divisor instanceof Number dn)
+                        || !Double.isFinite(dn.doubleValue())
+                        || dn.doubleValue() <= 0
+                        || dn.doubleValue() > 1e12)) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.valueAxisDivisor",
+                    "Hệ số chia trục giá trị phải là số dương");
+        }
+        String labelFormat = str(chart.get("dataLabelFormat"));
+        if (chart.containsKey("dataLabelFormat")
+                && !in(Set.of("VALUE", "PERCENT",
+                        "CATEGORY_VALUE", "CATEGORY_PERCENT"),
+                        labelFormat)) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.dataLabelFormat",
+                    "Định dạng nhãn dữ liệu không hợp lệ");
+        }
+        if (labelFormat != null && labelFormat.contains("PERCENT")
+                && !"PIE".equals(chartType0)
+                && !"DOUGHNUT".equals(chartType0)) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.dataLabelFormat",
+                    "Nhãn phần trăm chỉ dùng cho biểu đồ tròn/vành");
+        }
+        Object centerLabel = chart.get("centerLabel");
+        if (centerLabel != null
+                && (!(centerLabel instanceof String cl)
+                        || cl.length() > 100
+                        || !"DOUGHNUT".equals(chartType0))) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.centerLabel",
+                    "Nhãn giữa chỉ dùng cho biểu đồ vành khuyên, "
+                            + "tối đa 100 ký tự");
+        }
+        Object barRatio = chart.get("barWidthRatio");
+        if (barRatio != null
+                && (!(barRatio instanceof Number bn)
+                        || !Double.isFinite(bn.doubleValue())
+                        || bn.doubleValue() < 0.1
+                        || bn.doubleValue() > 1)) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.barWidthRatio",
+                    "Tỷ lệ rộng cột phải từ 0,1 đến 1");
+        }
+        Object startAngle = chart.get("startAngle");
+        if (startAngle != null
+                && (!(startAngle instanceof Number sn)
+                        || !Double.isFinite(sn.doubleValue())
+                        || sn.doubleValue() < -360
+                        || sn.doubleValue() > 360
+                        || (!"PIE".equals(chartType0)
+                                && !"DOUGHNUT".equals(chartType0)
+                                && !"PIE_3D".equals(chartType0)))) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.startAngle",
+                    "Góc bắt đầu chỉ dùng cho biểu đồ tròn/vành, "
+                            + "-360 đến 360 độ");
         }
         boolean gantt = "GANTT".equals(str(chart.get("chartType")));
         requireNestedExpression(ctx, chart, "categoryExpression",

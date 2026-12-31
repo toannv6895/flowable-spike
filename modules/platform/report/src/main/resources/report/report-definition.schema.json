@@ -236,6 +236,36 @@
         "valueAxisMax": {
           "type": "number"
         },
+        "titleAlign": {
+          "enum": ["LEFT", "CENTER", "RIGHT"]
+        },
+        "valueAxisFormat": {
+          "maxLength": 40,
+          "pattern": "^[#0,.%'a-zA-Z ]+$",
+          "type": "string"
+        },
+        "valueAxisDivisor": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "dataLabelFormat": {
+          "enum": ["VALUE", "PERCENT", "CATEGORY_VALUE",
+            "CATEGORY_PERCENT"]
+        },
+        "centerLabel": {
+          "maxLength": 100,
+          "type": "string"
+        },
+        "barWidthRatio": {
+          "maximum": 1,
+          "minimum": 0.1,
+          "type": "number"
+        },
+        "startAngle": {
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        },
         "seriesColors": {
           "items": {
             "pattern": "^#[0-9a-fA-F]{6}$",
@@ -1128,8 +1158,21 @@
             "A4",
             "A5",
             "LETTER",
-            "LEGAL"
+            "LEGAL",
+            "CUSTOM"
           ]
+        },
+        "widthMm": {
+          "description": "Custom paper width mm (size=CUSTOM only).",
+          "maximum": 1000,
+          "minimum": 30,
+          "type": "number"
+        },
+        "heightMm": {
+          "description": "Custom paper height mm (size=CUSTOM only).",
+          "maximum": 1000,
+          "minimum": 30,
+          "type": "number"
         },
         "watermark": {
           "maxLength": 100,

@@ -34,6 +34,54 @@ public final class ReportPageLayout {
     public static final Set<String> PRINT_ORDERS =
             Set.of("VERTICAL", "HORIZONTAL");
 
+    /** Preset page sizes in millimetres, portrait w x h.
+     *  CUSTOM carries authored widthMm/heightMm instead
+     *  (receipt/mobile/banner pages no preset matches:
+     *  Bold/Active custom paper size). One model shared by
+     *  validator, compilers, renderer and designer mirror. */
+    public static final java.util.Map<String, double[]> PAGE_MM =
+            java.util.Map.of(
+                    "A3", new double[]{297, 420},
+                    "A4", new double[]{210, 297},
+                    "A5", new double[]{148, 210},
+                    "LETTER", new double[]{216, 279},
+                    "LEGAL", new double[]{216, 356});
+    public static final String CUSTOM = "CUSTOM";
+    public static final double MIN_CUSTOM_MM = 30;
+    public static final double MAX_CUSTOM_MM = 1000;
+
+    /** Authored custom dimension, or NaN when absent/invalid. */
+    public static double customMm(Map<String, Object> page,
+                                  String key) {
+        return page != null
+                && page.get(key) instanceof Number n
+                && Double.isFinite(n.doubleValue())
+                ? n.doubleValue() : Double.NaN;
+    }
+
+    public static boolean validCustomMm(double value) {
+        return Double.isFinite(value)
+                && value >= MIN_CUSTOM_MM
+                && value <= MAX_CUSTOM_MM;
+    }
+
+    /** Portrait-base size mm; lenient for compilers (validator
+     *  already ran): unknown/invalid falls back to A4, never a
+     *  silent zero page. Orientation swap stays at callers. */
+    public static double[] sizeMm(Map<String, Object> page) {
+        if (page != null && CUSTOM.equals(page.get("size"))) {
+            double w = customMm(page, "widthMm");
+            double h = customMm(page, "heightMm");
+            if (validCustomMm(w) && validCustomMm(h)) {
+                return new double[]{w, h};
+            }
+            return PAGE_MM.get("A4");
+        }
+        double[] size = page == null ? null
+                : PAGE_MM.get(String.valueOf(page.get("size")));
+        return size != null ? size : PAGE_MM.get("A4");
+    }
+
     public record Layout(int columnCount, double columnSpacingMm,
                          String printOrder, boolean titleNewPage,
                          boolean summaryNewPage) {
