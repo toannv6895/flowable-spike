@@ -6111,6 +6111,9 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
 .builder-overview-hint,.bpmn-overview-hint{margin:0 0 8px;font-size:13px}
 .builder-overview .builder-mini{margin-bottom:12px}
 .builder-overview-title{margin:4px 0 10px;font-size:13px}
+.builder-overview .builder-outcome{align-content:flex-start;align-items:flex-start}
+.builder-overview .builder-outcome>.ds-field{flex:1 1 110px;width:auto;height:auto}
+.builder-outcome .ds-text-field{flex:none;height:32px;min-height:32px}
 .builder-overview-stats{display:grid;grid-template-columns:1fr 1fr;
   gap:10px 14px;margin:14px 0 0;padding-top:12px;
   border-top:1px solid var(--border)}

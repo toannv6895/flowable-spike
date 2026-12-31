@@ -11,7 +11,7 @@ import {
 } from '../api/errorSanitize';
 import {
   defaultTemplateModelInput, describeError, documentsApi, FormApiError,
-  templatesApi, workApi, type DocumentItem,
+  templatesApi, type DocumentItem,
 } from '../formspike/api';
 import {
   formatDocDate, normalizeSearchResult, scopeLabel,
@@ -2285,29 +2285,12 @@ async function createUnderlyingDefinition(
   identity: Identity, type: ModelType, key: string, name: string,
 ): Promise<string | null> {
   try {
-    if (type === 'form') {
-      await workApi.deployFormDefinition(identity, {
-        key,
-        name: { vi: name, en: name },
-        expressionSemanticsVersion: 2,
-        components: [{
-          id: 'title', type: 'text', variable: 'title',
-          label: { vi: 'Tiêu đề', en: 'Title' },
-        }],
-        outcomes: [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' }, primary: true }],
-      } as never);
-    } else if (type === 'page') {
-      await workApi.deployPageDefinition(identity, {
-        key,
-        name: { vi: name, en: name },
-        expressionSemanticsVersion: 2,
-        datasource: { type: 'slaDefinitions', url: `/api/pages/${key}/data` },
-        filterField: 'keyword',
-        columns: [
-          { name: 'key', label: tr('common.key'), sortable: true },
-          { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
-        ],
-      } as never);
+    if (type === 'form' || type === 'page') {
+      // R1 (Robert residual): tạo trống thật — không deploy seed
+      // Tiêu đề/bảng Mã-Tên. Definition chỉ sinh khi người thiết kế
+      // thêm thành phần và Xuất bản lần đầu; builder mở giấy trắng
+      // qua đường 404. Validator non-empty giữ nguyên.
+      return null;
     } else if (type === 'service') {
       const definition = newDefinition(identity.tenant);
       definition.key = key;

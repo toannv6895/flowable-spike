@@ -66,6 +66,7 @@ import {
 } from '../formspike/fieldWrapper';
 import { Heading, StatusText } from '../ui';
 import { modelTypesApi } from './modeltypes/api';
+import { sampleKpiValue, sampleRows } from '../formspike/pageformResidual';
 
 export type Row = Record<string, unknown>;
 
@@ -1979,6 +1980,8 @@ function pageDataQuery(
 
 export function UnifiedPageDataView(props: {
   identity: Identity; pageKey: string; component: FormComponent;
+  /** R2: dữ liệu mẫu preview — không gọi API đọc/ghi. */
+  sampleData?: boolean;
   locale: Locale; parameters: Record<string, string>; keyword?: string;
   handlers?: FormHandlers; scopeId?: string;
   onSelection?: (rows: Row[]) => void;
@@ -2017,6 +2020,7 @@ export function UnifiedPageDataView(props: {
   }, [c.pollingSeconds, c.type]);
   const needsAggregate = c.type === 'kpi' || (c.type === 'chart' && Boolean(c.pageDatasource));
   useEffect(() => {
+    if (props.sampleData) return undefined;
     if (!needsAggregate && c.type !== 'list') return undefined;
     let alive = true;
     const parameters = JSON.parse(debouncedParams) as Record<string, string>;
@@ -2057,10 +2061,10 @@ export function UnifiedPageDataView(props: {
   if (c.type === 'kpi') {
     return (
       <Card size="small" data-testid={`page-kpi-${c.id}`}>
-        {error && aggregate.value === undefined
+        {!props.sampleData && error && aggregate.value === undefined
           ? <RowsError error={error}
               onRetry={() => setPollTick((tick) => tick + 1)} />
-          : aggregateLoading && aggregate.value === undefined ? (
+          : !props.sampleData && aggregateLoading && aggregate.value === undefined ? (
             <Skeleton active paragraph={{ rows: 1 }} title={false} />
           ) : (
             <>
@@ -2072,7 +2076,7 @@ export function UnifiedPageDataView(props: {
                   onRetry={() => setPollTick((tick) => tick + 1)} />
               ) : null}
               <Statistic title={resolveLabel(c.label, props.locale)}
-                value={aggregate.value ?? 0}
+                value={props.sampleData ? sampleKpiValue(c) : aggregate.value ?? 0}
                 precision={c.aggregate === 'avg' ? 2 : 0} />
             </>
           )}
@@ -2082,11 +2086,14 @@ export function UnifiedPageDataView(props: {
   if (c.type === 'chart' && c.pageDatasource) {
     const chartComponent: FormComponent = {
       ...c,
-      data: (aggregate.points ?? []).map((point) => ({
-        label: point.label, value: point.value,
-      })),
+      data: props.sampleData
+        ? [{ label: 'Mẫu 1', value: 12 }, { label: 'Mẫu 2', value: 19 },
+          { label: 'Mẫu 3', value: 8 }]
+        : (aggregate.points ?? []).map((point) => ({
+          label: point.label, value: point.value,
+        })),
     };
-    if (error && !(aggregate.points?.length)) {
+    if (!props.sampleData && error && !(aggregate.points?.length)) {
       return <RowsError error={error}
         onRetry={() => setPollTick((tick) => tick + 1)} />;
     }
@@ -2106,7 +2113,7 @@ export function UnifiedPageDataView(props: {
   if (c.type === 'list' && c.pageDatasource) {
     return (
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
-        {error && listRows.length === 0
+        {!props.sampleData && error && listRows.length === 0
           ? <RowsError error={error}
               onRetry={() => setPollTick((tick) => tick + 1)} /> : (
           <>
@@ -2117,7 +2124,7 @@ export function UnifiedPageDataView(props: {
             <StaleStamp loadedAt={loadedAt} error={error}
               onRetry={() => setPollTick((tick) => tick + 1)} />
           ) : null}
-          <List size="small" dataSource={listRows}
+          <List size="small" dataSource={props.sampleData ? sampleRows(c) : listRows}
             loading={aggregateLoading}
             pagination={listRows.length > 10 ? {
               pageSize: 10,
@@ -2139,6 +2146,7 @@ export function UnifiedPageDataView(props: {
   // datatable (depth: column config/favorite/cell/group/expandable/select)
   return (
     <RichDataTable
+      sampleData={props.sampleData}
       identity={props.identity} pageKey={props.pageKey} component={c}
       locale={props.locale} parametersJson={debouncedParams}
       keyword={props.keyword} handlers={props.handlers}
@@ -2149,6 +2157,7 @@ export function UnifiedPageDataView(props: {
 
 function RichDataTable(props: {
   identity: Identity; pageKey: string; component: FormComponent;
+  sampleData?: boolean;
   locale: Locale; parametersJson: string; keyword?: string;
   handlers?: FormHandlers; onSelection?: (rows: Row[]) => void;
   reloadKey?: number;
@@ -2176,6 +2185,7 @@ function RichDataTable(props: {
   const [detail, setDetail] = useState<Row | null>(null);
 
   useEffect(() => {
+    if (props.sampleData) return undefined;
     let alive = true;
     requestJson<TablePreference>(props.identity,
       tablePreferenceUrl(props.pageKey, c.id))
@@ -2186,6 +2196,7 @@ function RichDataTable(props: {
 
   const savePreference = useCallback((next: TablePreference) => {
     setPreference(next);
+    if (props.sampleData) return;
     void requestJson(props.identity, tablePreferenceUrl(props.pageKey, c.id), {
       method: 'PUT', body: JSON.stringify(next),
     }).catch(() => { /* giữ state local nếu lưu lỗi */ });
@@ -2194,6 +2205,12 @@ function RichDataTable(props: {
   const effectiveKeyword = keyword || props.keyword || '';
   const filtersKey = JSON.stringify(columnFilters);
   useEffect(() => {
+    if (props.sampleData) {
+      const rows = sampleRows(c);
+      setRows(rows); setTotal(rows.length); setTableError('');
+      setLoading(false);
+      return undefined;
+    }
     let alive = true;
     setLoading(true);
     const parameters = JSON.parse(props.parametersJson) as Record<string, string>;
