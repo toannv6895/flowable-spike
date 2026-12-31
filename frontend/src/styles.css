@@ -7133,3 +7133,6 @@ html[data-a11y-focus="strong"] :focus-visible {
   padding:6px 4px 0;font-size:12px;color:var(--muted);
   font-variant-numeric:tabular-nums;
 }
+/* UI loop R31: tab inspector gọn hơn, đỡ quấn 2 hàng ở 292px */
+.builder-properties .builder-prop-tabs{gap:2px}
+.builder-properties button.builder-prop-tab{padding:5px 8px;font-size:12.5px}
