@@ -329,6 +329,11 @@ export function FormBuilder({
   // thành phần thêm/sửa/xoá trước khi triển khai (v7.4).
   const deployedSnapshotRef = useRef<FormSchema | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
+  // Schema sạch (mới load từ backend/deep-link, chưa sửa) là baseline
+  // diff; bắt đầu sửa (dirty) thì snapshot đóng băng tại bản đã deploy.
+  useEffect(() => {
+    if (!dirty) deployedSnapshotRef.current = schema;
+  }, [dirty, schema]);
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
   const undoStack = useRef<FormSchema[]>([]);
   const redoStack = useRef<FormSchema[]>([]);
