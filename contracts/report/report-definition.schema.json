@@ -1152,6 +1152,11 @@
         "titleNewPage": {
           "default": false,
           "type": "boolean"
+        },
+        "summaryNewPage": {
+          "default": false,
+          "description": "SUMMARY band on its own last page (JasperReports summaryNewPage).",
+          "type": "boolean"
         }
       },
       "required": [

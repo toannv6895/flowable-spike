@@ -6457,6 +6457,19 @@ export default function ReportDesigner({
                       image: { ...primary.image, alignV },
                     })} />
                 ))}
+                {propRow(t('reportDesigner.imageAltText'), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.imageAltText')}
+                    placeholder={t(
+                      'reportDesigner.imageAltTextPlaceholder')}
+                    maxLength={REPORT_LIMITS.imageAltTextMaxLength}
+                    value={primary.image?.altText ?? ""}
+                    onChange={(e) => patchPrimary({
+                      image: mergeBag(primary.image,
+                        { altText: e.target.value || undefined }),
+                    }, `image-alt:${primary.key}`)} />
+                ))}
               </>
             )}
             {primary.type === "SPI" && (
@@ -7873,18 +7886,6 @@ export default function ReportDesigner({
       )}
       <PropSection id="advanced" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.advanced')}>
-        {primary.type === "IMAGE" && propRow(
-          t('reportDesigner.imageAltText'), (
-          <Input size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.imageAltText')}
-            placeholder={t('reportDesigner.imageAltTextPlaceholder')}
-            maxLength={REPORT_LIMITS.imageAltTextMaxLength}
-            value={primary.image?.altText ?? ""}
-            onChange={(e) => patchPrimary({
-              image: mergeBag(primary.image,
-                { altText: e.target.value || undefined }),
-            }, `image-alt:${primary.key}`)} />
-        ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
           (expr) => patchPrimary({ printWhen: expr }), false,
           t('reportDesigner.printWhenAlways'))}
@@ -8234,6 +8235,24 @@ export default function ReportDesigner({
           : undefined,
         { id: "layout.title-new-page",
           changed: !!value.page.titleNewPage })}
+        {propRow(t("reportPanels.pageSummaryNewPage"), (
+          <Switch size="small" disabled={locked}
+            aria-label={t("reportPanels.pageSummaryNewPage")}
+            checked={!!value.page.summaryNewPage}
+            onChange={(summaryNewPage) => emit({
+              ...value,
+              page: { ...value.page,
+                summaryNewPage: summaryNewPage || undefined },
+            })} />
+        ), value.page.summaryNewPage
+          ? resetButton(t("reportPanels.pageSummaryNewPage"),
+              () => emit({
+                ...value,
+                page: { ...value.page,
+                  summaryNewPage: undefined } }))
+          : undefined,
+        { id: "layout.summary-new-page",
+          changed: !!value.page.summaryNewPage })}
         </PropSection>
       </PropSection>
       <PropSection id="report-info" searching={searching} query={propQuery} mode={propMode}
@@ -8725,7 +8744,9 @@ export default function ReportDesigner({
       [t('reportDesigner.chartAxis'), ["CHART"]],
       [t('reportDesigner.chartLabelsColors'), ["CHART"]],
       [t('reportDesigner.imageSizing'), ["IMAGE"]],
+      [t('reportDesigner.imageAlignV'), ["IMAGE"]],
       [t('reportDesigner.imageAlt'), ["IMAGE"]],
+      [t("reportPanels.pageSummaryNewPage"), []],
       [t('reportDesigner.amountWordsField'), ["SPI"]],
       [t('reportDesigner.addComputedColumn'), ["TABLE"]],
       [t('reportDesigner.printWhen'), null],

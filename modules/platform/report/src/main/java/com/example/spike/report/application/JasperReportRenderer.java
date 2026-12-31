@@ -924,7 +924,10 @@ public final class JasperReportRenderer {
                 String anchor = JasperDesignCompiler.tocAnchorKey(
                         definition, entries.get(i), i);
                 if (anchor != null && !pages.containsKey(anchor)) {
-                    int page = findAnchorPage(print, anchor);
+                    Object label = entries.get(i).get("label");
+                    int page = findAnchorPage(print, anchor,
+                            label == null ? null
+                                    : String.valueOf(label));
                     if (page > 0) {
                         pages.put(anchor, page);
                     }
@@ -937,14 +940,44 @@ public final class JasperReportRenderer {
         return out;
     }
 
-    private static int findAnchorPage(JasperPrint print, String anchor) {
+    private static int findAnchorPage(JasperPrint print, String anchor,
+            String label) {
         for (int i = 0; i < print.getPages().size(); i++) {
             if (containsKey(print.getPages().get(i).getElements(),
                     anchor)) {
                 return i + 1;
             }
         }
+        // FLATTEN table anchor: detail cells carry no table
+        // key, only the TOC label as anchor name (compiler).
+        // First occurrence is the table's first row page.
+        if (label != null && !label.isBlank()) {
+            for (int i = 0; i < print.getPages().size(); i++) {
+                if (containsAnchorName(
+                        print.getPages().get(i).getElements(),
+                        label)) {
+                    return i + 1;
+                }
+            }
+        }
         return -1;
+    }
+
+    private static boolean containsAnchorName(
+            java.util.List<JRPrintElement> elements, String label) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof net.sf.jasperreports.engine
+                    .JRPrintText text
+                    && label.equals(text.getAnchorName())) {
+                return true;
+            }
+            if (element instanceof JRPrintFrame frame
+                    && containsAnchorName(frame.getElements(),
+                            label)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean containsKey(
@@ -1054,7 +1087,13 @@ public final class JasperReportRenderer {
         // detail rows move with the closing, no row is lost
         // or duplicated, and reports without the orphan keep
         // their original pagination byte-for-byte.
-        boolean orphan = summaryOrphaned(definition, filled.print());
+        // Authored summaryNewPage: the closing alone on the
+        // last page is the design, not an orphan; the reserve
+        // refill must not pull detail rows onto that page.
+        boolean orphan = summaryOrphaned(definition, filled.print())
+                && !Boolean.TRUE.equals(
+                        asMap(definition.get("page"))
+                                .get("summaryNewPage"));
         // QA28-B-1 boundary: when exactly one detail row
         // spills to the last page, Jasper has already counted
         // it at column-header evaluation, so the summary-only
