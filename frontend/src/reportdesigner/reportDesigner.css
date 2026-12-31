@@ -2528,3 +2528,38 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-thumb-bars > span:nth-child(2) { height: 75%; }
 .rd-thumb-bars > span:nth-child(3) { height: 55%; }
 .rd-thumb-bars > span:nth-child(4) { height: 100%; }
+/* Phương án B: hàng tóm tắt Quyền — chữ tóm tắt được xuống
+   dòng trong panel 320 thay vì cắt cụt, chevron phải cho
+   biết bấm mở dialog; gutter ⋮ giữ nguyên. */
+.rd-properties .rd-permission-summary.ant-btn {
+  height: auto; min-height: 28px; padding: 4px 8px;
+  justify-content: space-between; text-align: left;
+  white-space: normal;
+}
+.rd-properties .rd-permission-summary > span {
+  overflow: visible; text-overflow: clip;
+}
+.rd-permission-summary-text {
+  flex: 1 1 auto; min-width: 0; line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rd-permission-dialog .rd-row {
+  grid-template-columns: 88px minmax(0, 1fr);
+  min-height: 32px; align-items: start;
+}
+.rd-permission-dialog-field {
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 0;
+}
+.rd-permission-caption { font-size: 12px; min-height: 16px; }
+.rd-permission-dialog-footer {
+  display: flex; justify-content: space-between; gap: 8px;
+}
+.rd-permission-dialog-actions {
+  display: inline-flex; gap: 8px;
+}
+
+/* Hàng Quyền ở cuối panel (Cơ bản khi khác mặc định): section
+   trong cột flex cuộn không được co dưới nội dung, nếu không
+   ghi chú hệ quả bị footer Phím tắt sticky che mất dòng cuối. */
+.rd-prop-body > .rd-prop-section { flex: none; }
