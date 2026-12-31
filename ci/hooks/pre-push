@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Local gate trigger (Robert L63): no GitHub CI by owner decision, so
+# the trigger lives here + ci/pipeline.sh on EC2. Install opt-in via
+# ci/install-hooks.sh; making it mandatory for every clone is a
+# policy decision for the owner, not assumed here.
+set -e
+ROOT="$(git rev-parse --show-toplevel)"
+python3 "$ROOT/ci/credential-scan.py" "$ROOT" \
+  --allowlist "$ROOT/ci/credential-allowlist.tsv"
+python3 "$ROOT/ci/supplychain-gate.py" "$ROOT"
+python3 "$ROOT/ci/test_platform_gates.py"
+echo "pre-push gates: PASS"
