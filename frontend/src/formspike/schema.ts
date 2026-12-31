@@ -1658,6 +1658,12 @@ export interface FormOutcome {
   styleClass?: StyleClass;
   /** true: không gửi/lưu payload biến, chỉ ghi outcome. */
   ignorePayload?: boolean;
+  /** Nhóm được bấm outcome này (rỗng/vắng = mọi người, admin qua);
+   *  ngoài nhóm nút ẩn ở runtime và máy chủ từ chối 403 khi gọi thẳng. */
+  permissionGroups?: string[];
+  /** Hỏi xác nhận trước khi gửi: true = chữ mặc định, object =
+   *  tiêu đề/nội dung riêng. Vắng/false = gửi ngay, không ma sát. */
+  confirm?: boolean | { title?: LocalizedText; message?: LocalizedText };
 }
 
 export interface FormSchema {

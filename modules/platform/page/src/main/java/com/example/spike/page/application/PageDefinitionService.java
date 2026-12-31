@@ -267,10 +267,14 @@ public class PageDefinitionService implements PageDefinitions {
     private JsonNode toSummary(PageDefinitionEntity entity) {
         ObjectNode summary = objectMapper.createObjectNode();
         summary.put(PageFields.KEY, entity.getPageKey());
-        JsonNode name = fromJson(entity.getDefinitionJson())
-                .get(PageFields.NAME);
+        JsonNode definition = fromJson(entity.getDefinitionJson());
+        JsonNode name = definition.get(PageFields.NAME);
         if (name != null && !name.isNull()) {
             summary.set(PageFields.NAME, name);
+        }
+        JsonNode allowedGroups = definition.get("allowedGroups");
+        if (allowedGroups != null && !allowedGroups.isNull()) {
+            summary.set("allowedGroups", allowedGroups);
         }
         summary.put(PageFields.VERSION, entity.getVersion());
         summary.put(PageFields.TENANT_ID, entity.getTenantId());

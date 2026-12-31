@@ -60,8 +60,14 @@ public class FormStartService {
     }
 
     public Map<String, Object> startForm(String tenantId, String processDefinitionKey) {
+        return startForm(tenantId, processDefinitionKey, null);
+    }
+
+    public Map<String, Object> startForm(String tenantId, String processDefinitionKey,
+                                         java.util.Set<String> groups) {
         ResolvedStart resolved = resolve(tenantId, processDefinitionKey);
         JsonNode definition = definition(tenantId, resolved);
+        GroupAccess.requireDefinition(definition, groups, groups == null);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("processDefinitionKey", processDefinitionKey);
         view.put("formKey", resolved.formKey());
@@ -74,10 +80,18 @@ public class FormStartService {
     @Transactional
     public StartResult submitStartForm(String tenantId, String processDefinitionKey, String outcome,
                                        JsonNode variables, String actor) {
+        return submitStartForm(tenantId, processDefinitionKey, outcome,
+                variables, actor, null);
+    }
+
+    @Transactional
+    public StartResult submitStartForm(String tenantId, String processDefinitionKey, String outcome,
+                                       JsonNode variables, String actor,
+                                       java.util.Set<String> groups) {
         ResolvedStart resolved = resolve(tenantId, processDefinitionKey);
         JsonNode definition = definition(tenantId, resolved);
         var submission = submissionService.submitAgainst(tenantId, definition, outcome, variables,
-                actor, null);
+                actor, null, null, null, groups);
         Map<String, Object> startVariables = new LinkedHashMap<>(
                 objectMapper.convertValue(submission.variables(), new TypeReference<Map<String, Object>>() {
                 }));

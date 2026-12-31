@@ -2,6 +2,7 @@ import {
   FormComponent, Locale, MasterDetailConfig, PropertyField,
   resolveLabel, SplitterConfig,
 } from './schema';
+import { hasGroupPermission } from './actions';
 
 /** Logic thuần lát B P0 desktop: gridData server-side, master-detail
  *  splitter, property grid MVP, splitter. Adapter antd lazy-load ở
@@ -68,9 +69,7 @@ export function isUpgradedMasterDetail(component: FormComponent): boolean {
 export function hasElementPermission(
   permissionGroups: string[] | undefined, userGroups: string[],
 ): boolean {
-  const groups = (permissionGroups ?? []).filter(Boolean);
-  return groups.length === 0
-    || groups.some((group) => userGroups.includes(group));
+  return hasGroupPermission(permissionGroups, userGroups);
 }
 
 export interface GridSort {

@@ -23,7 +23,8 @@ import {
 } from '../formspike/antdAdapter';
 import {
   applyDefaultValues, componentActions, computeComputedValues,
-  flatFormComponents, hasButtonPermission, newSubformRow, OnChangeGuard,
+  flatFormComponents, hasButtonPermission, hasOutcomePermission,
+  newSubformRow, OnChangeGuard, outcomeNeedsConfirm,
   detailActionScope, isDetailActionComponent, runActionChain,
   safeNavigationUrl,
 } from '../formspike/actions';
@@ -2434,6 +2435,12 @@ export interface AntdFormViewProps {
    * runtime thật không đổi.
    */
   dryRun?: boolean;
+  /**
+   * Nhóm chỉ để mô phỏng hiển thị (xem theo vai trò ở preview):
+   * quyết định tab/field/nút/outcome hiện hay ẩn, KHÔNG đổi identity
+   * gửi máy chủ — quyền thật vẫn do máy chủ xét theo nhóm thật.
+   */
+  displayGroups?: string[];
 }
 
 export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps) {
@@ -2442,8 +2449,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     semanticsVersion: expressionSemanticsOf(props.schema),
   }), [props.schema]);
   const userGroups = useMemo(
-    () => props.identity.groups.split(',').map((g) => g.trim()).filter(Boolean),
-    [props.identity.groups],
+    () => props.displayGroups
+      ?? props.identity.groups.split(',').map((g) => g.trim()).filter(Boolean),
+    [props.displayGroups, props.identity.groups],
   );
   const pageContext: PageContext = props.pageContext ?? {
     ...EMPTY_PAGE_CONTEXT,
@@ -2986,6 +2994,32 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         return;
       }
     }
+    if (outcomeNeedsConfirm(outcome)) {
+      // Hỏi xác nhận sau khi dữ liệu đã hợp lệ; bàn phím dùng được
+      // (Enter = xác nhận nhờ autoFocus, Esc = huỷ). Huỷ thì không
+      // gửi gì. Preview cũng hiện hộp này rồi mới chặn ghi.
+      const confirm = typeof outcome.confirm === 'object'
+        ? outcome.confirm : undefined;
+      const confirmed = await new Promise<boolean>((resolve) => {
+        Modal.confirm({
+          title: resolveLabel(confirm?.title, props.locale)
+            || tr('common.confirm'),
+          content: resolveLabel(confirm?.message, props.locale)
+            || tr('form.outcomeConfirmDefault',
+              [resolveLabel(outcome.label, props.locale)]),
+          okText: resolveLabel(outcome.label, props.locale)
+            || tr('common.confirm'),
+          cancelText: tr('common.cancel'),
+          okButtonProps: { danger: Boolean(outcome.ignoreValidation) },
+          autoFocusButton: 'ok',
+          keyboard: true,
+          maskClosable: false,
+          onOk: () => resolve(true),
+          onCancel: () => resolve(false),
+        });
+      });
+      if (!confirmed) return;
+    }
     if (previewSubmitBlocked(props.dryRun)) {
       setPreviewBlocked(true);
       return;
@@ -3087,8 +3121,10 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     props.schema, props.submitUrl, values, currentValues]);
 
   ctx.submitForm = () => {
-    const outcome = props.schema.outcomes.find((item) => item.primary)
-      ?? props.schema.outcomes[0];
+    const permitted = props.schema.outcomes.filter(
+      (item) => hasOutcomePermission(item, userGroups));
+    const outcome = permitted.find((item) => item.primary)
+      ?? permitted[0];
     if (outcome) void submit(outcome);
   };
 
@@ -3220,6 +3256,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         {props.schema.modelType !== 'page' && props.schema.outcomes.length > 0 ? (
           <Space style={{ marginTop: 16 }} wrap>
             {props.schema.outcomes
+              .filter((outcome) => hasOutcomePermission(outcome, userGroups))
               .filter((outcome) => evaluateCondition(outcome.visibleWhen, values, true, exprOptions))
               .map((outcome) => (
               <Button
@@ -3229,6 +3266,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
                 type={outcome.primary ? 'primary' : 'default'}
                 danger={outcome.ignoreValidation}
                 disabled={!evaluateCondition(outcome.enabledWhen, values, true, exprOptions)}
+                data-outcome={outcome.value}
                 data-optional-form={outcome.optionalOutcomeFormKey}
                 loading={submitting === outcome.value}
                 aria-label={resolveLabel(outcome.label, props.locale)}
@@ -3243,6 +3281,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     </ConfigProvider>
   );
 }, (prev, next) => prev.identity === next.identity
+  && (prev.displayGroups ?? []).join(',')
+    === (next.displayGroups ?? []).join(',')
   && prev.schema === next.schema
   && prev.locale === next.locale
   && prev.submitUrl === next.submitUrl

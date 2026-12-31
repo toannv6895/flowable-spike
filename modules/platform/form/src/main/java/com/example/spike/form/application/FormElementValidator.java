@@ -610,23 +610,8 @@ final class FormElementValidator {
      */
     static boolean permissionAllowed(JsonNode component, Set<String> groups,
                                      boolean system) {
-        JsonNode permissionGroups = component.get(FormFields.PERMISSION_GROUPS);
-        if (permissionGroups == null || !permissionGroups.isArray()
-                || permissionGroups.isEmpty() || system) {
-            return true;
-        }
-        if (groups == null) {
-            return false;
-        }
-        if (groups.contains("admin")) {
-            return true;
-        }
-        for (JsonNode group : permissionGroups) {
-            if (group.isString() && groups.contains(group.asString())) {
-                return true;
-            }
-        }
-        return false;
+        return GroupAccess.allowsField(component,
+                FormFields.PERMISSION_GROUPS, groups, system);
     }
 
     /** masked sensitive: che trong audit như password. */
