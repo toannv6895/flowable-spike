@@ -81,7 +81,267 @@ public class PageDefinitionService implements PageDefinitions {
                 }
             }
         }
-        return problems;
+        return enrichProblems(content, problems);
+    }
+
+    /** Gate B: element/field enrichment shared with the form validator. */
+    private List<ValidationProblem> enrichProblems(
+            JsonNode content, List<ValidationProblem> problems) {
+        List<com.example.spike.form.api.ValidationProblem> formProblems =
+                problems.stream().map(p ->
+                        new com.example.spike.form.api.ValidationProblem(
+                                p.problemId(), p.variable(), p.description(),
+                                p.code(), p.path(), p.message(),
+                                p.suggestion(), p.elementId(),
+                                p.elementType(), p.field())).toList();
+        return com.example.spike.form.application.ProblemEnrichment
+                .enrich(content, formProblems).stream()
+                .map(ValidationProblem::from).toList();
+    }
+
+    // ---- Gate B draft/publish helpers --------------------------------
+    // Draft lives at version 0; published versions are >= 1 and rows
+    // without a status field (pre-gate-B) are published. Runtime reads
+    // (getRequired with no version) therefore never see a draft.
+
+    private java.util.Optional<PageDefinitionEntity> publishedEntity(
+            String tenant, String key) {
+        return repository
+                .findByTenantIdAndPageKeyOrderByVersionDesc(tenant, key)
+                .stream().filter(e -> e.getVersion() > 0).findFirst();
+    }
+
+    private java.util.Optional<PageDefinitionEntity> draftEntity(
+            String tenant, String key) {
+        return repository.findByTenantIdAndPageKeyAndVersion(
+                tenant, key, PageDefaults.DRAFT_VERSION);
+    }
+
+    private int publishedVersion(String tenant, String key) {
+        return publishedEntity(tenant, key)
+                .map(PageDefinitionEntity::getVersion).orElse(0);
+    }
+
+    private void deleteDraft(String tenant, String key) {
+        draftEntity(tenant, key).ifPresent(entity -> {
+            repository.delete(entity);
+            repository.flush();
+        });
+    }
+
+    static boolean draftRequested(JsonNode content) {
+        return content != null && content.isObject()
+                && PageDefaults.STATUS_DRAFT.equals(
+                        content.path(PageFields.STATUS).asString(null));
+    }
+
+    private void requireKnownStatus(JsonNode content) {
+        if (content == null || !content.isObject()) {
+            return;
+        }
+        JsonNode status = content.get(PageFields.STATUS);
+        if (status != null && !status.isNull()
+                && !PageDefaults.STATUS_DRAFT.equals(status.asString(null))
+                && !PageDefaults.STATUS_PUBLISHED.equals(
+                        status.asString(null))) {
+            throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Page status must be DRAFT or PUBLISHED",
+                    List.of(ValidationProblem.of(
+                            ProblemIds.INVALID_DEFINITION,
+                            "status must be DRAFT or PUBLISHED")
+                            .atPath(PageFields.STATUS)));
+        }
+    }
+
+    private String text(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value != null && value.isString() ? value.asString() : null;
+    }
+
+    /** Response-only fields never persist into the stored document. */
+    private void stripResponseFields(ObjectNode node) {
+        node.remove(PageFields.EXPECTED_VERSION);
+        node.remove(PageFields.VALIDATIONS);
+        node.remove(PageFields.PUBLISHABLE);
+        node.remove(PageFields.HAS_DRAFT);
+    }
+
+    private JsonNode enrichResponse(String tenant, JsonNode definition) {
+        if (!(definition instanceof ObjectNode object)) {
+            return definition;
+        }
+        ObjectNode copy = object.deepCopy();
+        List<ValidationProblem> problems = validate(copy);
+        copy.set(PageFields.VALIDATIONS,
+                objectMapper.valueToTree(problems));
+        copy.put(PageFields.PUBLISHABLE, problems.isEmpty());
+        String key = text(copy, PageFields.KEY);
+        copy.put(PageFields.HAS_DRAFT, key != null
+                && draftEntity(tenant, key).isPresent());
+        if (!copy.hasNonNull(PageFields.STATUS)) {
+            copy.put(PageFields.STATUS, PageDefaults.STATUS_PUBLISHED);
+        }
+        return copy;
+    }
+
+    /** Gate B save entry: draft flag/status saves a draft, else deploy. */
+    @Transactional
+    public JsonNode save(String tenantId, JsonNode content, String actor,
+                         boolean draft) {
+        requireKnownStatus(content);
+        if (draft || draftRequested(content)) {
+            return saveDraft(tenantId, text(content, PageFields.KEY),
+                    content, actor);
+        }
+        return deploy(tenantId, content, actor, true);
+    }
+
+    @Transactional
+    public JsonNode saveForKey(String tenantId, String key, JsonNode content,
+                               String actor, boolean draft) {
+        requireKnownStatus(content);
+        if (draft || draftRequested(content)) {
+            return saveDraft(tenantId, key, content, actor);
+        }
+        return deployForKey(tenantId, key, content, actor, true);
+    }
+
+    /**
+     * Saves the single draft slot for a key. Only structural minimums
+     * block (non-object body, missing/mismatched key, explicit
+     * expectedVersion conflict); element/config problems are returned
+     * in {@code validations}; the published version is untouched.
+     */
+    @Transactional
+    public JsonNode saveDraft(String tenantId, String key, JsonNode content,
+                              String actor) {
+        String tenant = effectiveTenant(tenantId);
+        if (content == null || !content.isObject()) {
+            throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Page definition is invalid",
+                    List.of(ValidationProblem.of(
+                            ProblemIds.INVALID_DEFINITION,
+                            "Page definition content must be a JSON object")));
+        }
+        String bodyKey = text(content, PageFields.KEY);
+        if (key == null || key.isBlank()) {
+            key = bodyKey;
+        }
+        if (key == null || key.isBlank()) {
+            throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Page definition is invalid",
+                    List.of(ValidationProblem.of(ProblemIds.MISSING_KEY,
+                            "Page definition key is required and must be"
+                                    + " a non-blank string")
+                            .atPath(PageFields.KEY)));
+        }
+        if (bodyKey != null && !key.equals(bodyKey)) {
+            throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Page definition key does not match the path key",
+                    List.of(ValidationProblem.of(ProblemIds.KEY_MISMATCH,
+                            "Body key " + bodyKey
+                                    + " does not match path key " + key)
+                            .atPath(PageFields.KEY)));
+        }
+        int base = publishedVersion(tenant, key);
+        Integer expected = expectedVersion(content);
+        int draftBase = draftEntity(tenant, key)
+                .map(e -> fromJson(e.getDefinitionJson())
+                        .path(PageFields.VERSION).asInt(base))
+                .orElse(base);
+        if (expected != null && expected != base && expected != draftBase) {
+            throw new PageException(ErrorCodes.VERSION_CONFLICT, 409,
+                    "Page " + key + " is at version " + base
+                            + "; reload it and save again with"
+                            + " expectedVersion=" + base);
+        }
+        ObjectNode clean = (ObjectNode) converter.toUnified(content)
+                .deepCopy();
+        stripResponseFields(clean);
+        clean.put(PageFields.KEY, key);
+        clean.put(PageFields.STATUS, PageDefaults.STATUS_DRAFT);
+        clean.put(PageFields.VERSION, base);
+        clean.put(PageFields.TENANT_ID, tenant);
+        Instant now = Instant.now();
+        clean.put(PageFields.DRAFT_SAVED_AT, now.toString());
+        clean.put(PageFields.DEPLOYED_AT, now.toString());
+        SeedDefinitionSync.markUserOwned(clean);
+        deleteDraft(tenant, key);
+        repository.save(new PageDefinitionEntity(tenant, key,
+                PageDefaults.DRAFT_VERSION, toJson(clean), now));
+        audit(tenant, actor, "page.draft.save", key, "baseVersion=" + base);
+        if (designRegistry != null) {
+            designRegistry.ensureModel(tenant, ModelRegistryPort.TYPE_PAGE,
+                    key, displayName(clean), actor);
+        }
+        return enrichResponse(tenant, clean);
+    }
+
+    /**
+     * Gate B publish: with a body, publishes that content (full
+     * validation, legacy deploy rules); without a body, promotes the
+     * saved draft. Blocked publishes keep draft and published intact.
+     */
+    @Transactional
+    public JsonNode publish(String tenantId, String key, JsonNode content,
+                            String actor) {
+        String tenant = effectiveTenant(tenantId);
+        requireKnownStatus(content);
+        boolean hasBody = content != null && content.isObject()
+                && !content.isEmpty();
+        if (hasBody) {
+            ObjectNode copy = ((ObjectNode) content).deepCopy();
+            copy.remove(PageFields.STATUS);
+            return deployForKey(tenant, key, copy, actor, true);
+        }
+        var draft = draftEntity(tenant, key);
+        if (draft.isEmpty()) {
+            var published = publishedEntity(tenant, key);
+            if (published.isPresent()) {
+                return enrichResponse(tenant, toView(published.get()));
+            }
+            throw notFound(tenant, key);
+        }
+        JsonNode draftContent = fromJson(draft.get().getDefinitionJson());
+        int base = draftContent.path(PageFields.VERSION).asInt(0);
+        int current = publishedVersion(tenant, key);
+        if (base != current) {
+            throw new PageException(ErrorCodes.VERSION_CONFLICT, 409,
+                    "Page " + key + " draft is based on version " + base
+                            + " but version " + current
+                            + " is published; reload it before publishing");
+        }
+        ObjectNode copy = ((ObjectNode) draftContent).deepCopy();
+        copy.remove(PageFields.STATUS);
+        copy.remove(PageFields.DRAFT_SAVED_AT);
+        copy.remove(PageFields.VERSION);
+        copy.put(PageFields.EXPECTED_VERSION, current);
+        return deploy(tenant, copy, actor, true);
+    }
+
+    /** Designer read: draft when asked and present, else published. */
+    public JsonNode getForDesigner(String tenantId, String key,
+                                   Integer version, boolean draft) {
+        String tenant = effectiveTenant(tenantId);
+        JsonNode definition;
+        if (draft && version == null) {
+            var draftRow = draftEntity(tenant, key);
+            definition = draftRow.isPresent() ? toView(draftRow.get())
+                    : getRequired(tenant, key, null);
+        } else {
+            definition = getRequired(tenant, key, version);
+        }
+        return enrichResponse(tenant, definition);
+    }
+
+    /** Draft if present else published; 404 when neither exists. */
+    public JsonNode getDraftOrPublished(String tenantId, String key) {
+        String tenant = effectiveTenant(tenantId);
+        var draftRow = draftEntity(tenant, key);
+        if (draftRow.isPresent()) {
+            return toView(draftRow.get());
+        }
+        return getRequired(tenant, key, null);
     }
 
     @Transactional
@@ -103,6 +363,10 @@ public class PageDefinitionService implements PageDefinitions {
     @Transactional
     JsonNode deploy(String tenantId, JsonNode content, String actor,
                     boolean requireExpectedVersion) {
+        if (requireExpectedVersion && draftRequested(content)) {
+            return saveDraft(tenantId, text(content, PageFields.KEY),
+                    content, actor);
+        }
         List<ValidationProblem> problems = validate(content);
         if (!problems.isEmpty()) {
             throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
@@ -112,10 +376,7 @@ public class PageDefinitionService implements PageDefinitions {
         String key = content.get(PageFields.KEY).asString();
         Integer expected = expectedVersion(content);
         content = converter.toUnified(content);
-        int currentVersion = repository
-                .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key)
-                .map(e -> e.getVersion())
-                .orElse(0);
+        int currentVersion = publishedVersion(tenant, key);
         if (requireExpectedVersion
                 && (expected == null ? currentVersion != 0
                         : expected != currentVersion)) {
@@ -125,8 +386,10 @@ public class PageDefinitionService implements PageDefinitions {
                             + " expectedVersion=" + currentVersion);
         }
         ObjectNode clean = ((ObjectNode) content).deepCopy();
-        clean.remove(PageFields.EXPECTED_VERSION);
+        stripResponseFields(clean);
+        clean.remove(PageFields.DRAFT_SAVED_AT);
         JsonNode stored = store(tenant, key, currentVersion + 1, clean, false);
+        deleteDraft(tenant, key);
         audit(tenant, actor, "page.deploy", key,
                 "version=" + (currentVersion + 1));
         // Definition deployed qua API không được mồ côi khỏi Design:
@@ -136,7 +399,7 @@ public class PageDefinitionService implements PageDefinitions {
             designRegistry.ensureModel(tenant, ModelRegistryPort.TYPE_PAGE, key,
                     displayName(content), actor);
         }
-        return stored;
+        return enrichResponse(tenant, stored);
     }
 
     private Integer expectedVersion(JsonNode content) {
@@ -200,7 +463,7 @@ public class PageDefinitionService implements PageDefinitions {
     public java.util.List<DefinitionRow> rows(String tenantId) {
         return repository
                 .findByTenantIdOrderByPageKeyAscVersionDesc(tenantId)
-                .stream()
+                .stream().filter(row -> row.getVersion() > 0)
                 .map(row -> new DefinitionRow(row.getPageKey(),
                         row.getVersion(), row.getDefinitionJson()))
                 .toList();
@@ -227,26 +490,44 @@ public class PageDefinitionService implements PageDefinitions {
 
     @Override
     public boolean exists(String tenantId, String key) {
-        return repository
-                .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenantId, key)
-                .isPresent();
+        // Runtime mounting: a draft-only page does not exist yet.
+        return publishedEntity(effectiveTenant(tenantId), key).isPresent();
     }
 
     @Override
     public JsonNode getRequired(String tenantId, String key, Integer version) {
         String tenant = effectiveTenant(tenantId);
+        // No version = latest published (runtime); version 0 = draft.
         var entity = version != null
                 ? repository.findByTenantIdAndPageKeyAndVersion(tenant, key, version)
-                : repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key);
+                : publishedEntity(tenant, key);
         return entity.map(this::toView)
                 .orElseThrow(() -> notFound(tenant, key));
     }
 
     public List<JsonNode> list(String tenantId) {
         Map<String, JsonNode> latest = new LinkedHashMap<>();
-        // Ordered by key asc, version desc: the first row per key is its latest.
+        Map<String, Boolean> drafts = new LinkedHashMap<>();
+        // Published latest per key; draft-only keys still listed (DRAFT).
         repository.findByTenantIdOrderByPageKeyAscVersionDesc(effectiveTenant(tenantId))
-                .forEach(e -> latest.putIfAbsent(e.getPageKey(), toView(e)));
+                .forEach(e -> {
+                    if (e.getVersion() == PageDefaults.DRAFT_VERSION) {
+                        drafts.put(e.getPageKey(), true);
+                        latest.putIfAbsent(e.getPageKey(), toView(e));
+                    } else if (!latest.containsKey(e.getPageKey())
+                            || PageDefaults.STATUS_DRAFT.equals(latest
+                                    .get(e.getPageKey())
+                                    .path(PageFields.STATUS)
+                                    .asString(null))) {
+                        latest.put(e.getPageKey(), toView(e));
+                    }
+                });
+        latest.values().forEach(node -> {
+            if (node instanceof ObjectNode object) {
+                object.put(PageFields.HAS_DRAFT, drafts.containsKey(
+                        text(object, PageFields.KEY)));
+            }
+        });
         return List.copyOf(latest.values());
     }
 
@@ -258,9 +539,26 @@ public class PageDefinitionService implements PageDefinitions {
      */
     public List<JsonNode> listSummaries(String tenantId) {
         Map<String, JsonNode> latest = new LinkedHashMap<>();
+        Map<String, Boolean> drafts = new LinkedHashMap<>();
         repository.findByTenantIdOrderByPageKeyAscVersionDesc(effectiveTenant(tenantId))
-                .forEach(e -> latest.putIfAbsent(e.getPageKey(),
-                        toSummary(e)));
+                .forEach(e -> {
+                    if (e.getVersion() == PageDefaults.DRAFT_VERSION) {
+                        drafts.put(e.getPageKey(), true);
+                        latest.putIfAbsent(e.getPageKey(), toSummary(e));
+                    } else if (!latest.containsKey(e.getPageKey())
+                            || PageDefaults.STATUS_DRAFT.equals(latest
+                                    .get(e.getPageKey())
+                                    .path(PageFields.STATUS)
+                                    .asString(null))) {
+                        latest.put(e.getPageKey(), toSummary(e));
+                    }
+                });
+        latest.values().forEach(node -> {
+            if (node instanceof ObjectNode object) {
+                object.put(PageFields.HAS_DRAFT, drafts.containsKey(
+                        text(object, PageFields.KEY)));
+            }
+        });
         return List.copyOf(latest.values());
     }
 
@@ -272,11 +570,18 @@ public class PageDefinitionService implements PageDefinitions {
         if (name != null && !name.isNull()) {
             summary.set(PageFields.NAME, name);
         }
-        JsonNode allowedGroups = definition.get("allowedGroups");
+        JsonNode allowedGroups = definition.get(PageFields.ALLOWED_GROUPS);
         if (allowedGroups != null && !allowedGroups.isNull()) {
-            summary.set("allowedGroups", allowedGroups);
+            summary.set(PageFields.ALLOWED_GROUPS, allowedGroups);
         }
-        summary.put(PageFields.VERSION, entity.getVersion());
+        summary.put(PageFields.VERSION,
+                entity.getVersion() == PageDefaults.DRAFT_VERSION
+                        ? definition.path(PageFields.VERSION).asInt(0)
+                        : entity.getVersion());
+        summary.put(PageFields.STATUS,
+                entity.getVersion() == PageDefaults.DRAFT_VERSION
+                        ? PageDefaults.STATUS_DRAFT
+                        : PageDefaults.STATUS_PUBLISHED);
         summary.put(PageFields.TENANT_ID, entity.getTenantId());
         summary.put(PageFields.DEPLOYED_AT,
                 entity.getDeployedAt().toString());
@@ -287,6 +592,7 @@ public class PageDefinitionService implements PageDefinitions {
         String tenant = effectiveTenant(tenantId);
         List<JsonNode> versions = repository
                 .findByTenantIdAndPageKeyOrderByVersionDesc(tenant, key).stream()
+                .filter(e -> e.getVersion() > 0)
                 .map(this::toView)
                 .toList();
         if (versions.isEmpty()) {
@@ -325,6 +631,9 @@ public class PageDefinitionService implements PageDefinitions {
         } else {
             SeedDefinitionSync.markUserOwned(stored);
         }
+        stripResponseFields(stored);
+        stored.remove(PageFields.DRAFT_SAVED_AT);
+        stored.put(PageFields.STATUS, PageDefaults.STATUS_PUBLISHED);
         stored.put(PageFields.VERSION, version);
         stored.put(PageFields.TENANT_ID, tenant);
         stored.put(PageFields.DEPLOYED_AT, deployedAt.toString());
@@ -336,7 +645,14 @@ public class PageDefinitionService implements PageDefinitions {
         // Legacy stored versions read back as the unified schema.
         JsonNode node = converter.toUnified(fromJson(entity.getDefinitionJson()));
         if (node instanceof ObjectNode object) {
-            object.put(PageFields.VERSION, entity.getVersion());
+            boolean draft = entity.getVersion()
+                    == PageDefaults.DRAFT_VERSION;
+            if (!draft) {
+                object.put(PageFields.VERSION, entity.getVersion());
+            }
+            object.put(PageFields.STATUS, draft
+                    ? PageDefaults.STATUS_DRAFT
+                    : PageDefaults.STATUS_PUBLISHED);
             object.put(PageFields.TENANT_ID, entity.getTenantId());
             object.put(PageFields.DEPLOYED_AT, entity.getDeployedAt().toString());
         }
@@ -385,8 +701,7 @@ public class PageDefinitionService implements PageDefinitions {
      */
     private void seedSync(String key, String json) {
         JsonNode seed = converter.toUnified(fromJson(json));
-        var existing = repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(
-                PageDefaults.DEFAULT_TENANT, key);
+        var existing = publishedEntity(PageDefaults.DEFAULT_TENANT, key);
         SeedDefinitionSync.Decision decision;
         try {
             JsonNode existingContent = existing

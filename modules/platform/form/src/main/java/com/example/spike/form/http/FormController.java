@@ -90,6 +90,7 @@ public class FormController {
 
     @PostMapping
     public JsonNode deployForm(
+            @RequestParam(required = false) Boolean draft,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
@@ -100,33 +101,69 @@ public class FormController {
         if (contentKey != null && !contentKey.isBlank()) {
             requireExistingAccess(identity, contentKey);
         }
-        return definitionService.deploy(identity.effectiveTenant(), content,
-                identity.userId());
+        // Gate B: ?draft=true / status DRAFT saves a draft; else deploy.
+        return definitionService.save(identity.effectiveTenant(), content,
+                identity.userId(), Boolean.TRUE.equals(draft));
     }
 
     @GetMapping(ApiPaths.FORM)
     public JsonNode getForm(@PathVariable String key,
                             @RequestParam(required = false) Integer version,
+                            @RequestParam(required = false) Boolean draft,
                             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        JsonNode definition = definitionService.getRequired(
-                identity.effectiveTenant(), key, version);
+        // Gate B: ?draft=true is the designer/preview read (draft when
+        // present); the plain read stays latest published.
+        JsonNode definition = definitionService.getForDesigner(
+                identity.effectiveTenant(), key, version,
+                Boolean.TRUE.equals(draft));
         GroupAccess.requireDefinition(definition, identity.groups(), false);
         return definition;
     }
 
     @PutMapping(ApiPaths.FORM)
     public JsonNode updateForm(@PathVariable String key,
+                               @RequestParam(required = false) Boolean draft,
                                @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
         requireExistingAccess(identity, key);
-        return definitionService.deployForKey(identity.effectiveTenant(), key, content,
-                identity.userId());
+        // Gate B: ?draft=true / status DRAFT saves a draft; else deploy.
+        return definitionService.saveForKey(identity.effectiveTenant(), key,
+                content, identity.userId(), Boolean.TRUE.equals(draft));
+    }
+
+    /** Gate B publish: body publishes that content, empty promotes draft. */
+    @PostMapping(ApiPaths.FORM_PUBLISH)
+    public JsonNode publishForm(@PathVariable String key,
+                                @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                @RequestBody(required = false) JsonNode content) {
+        var identity = requireAccess(user, tenant, groups);
+        requireExistingAccess(identity, key);
+        return definitionService.publish(identity.effectiveTenant(), key,
+                content, identity.userId());
+    }
+
+    // Pre-gate-B signatures kept for direct (non-HTTP) callers/tests.
+    public JsonNode deployForm(String user, String tenant, String groups,
+                               JsonNode content) {
+        return deployForm(null, user, tenant, groups, content);
+    }
+
+    public JsonNode getForm(String key, Integer version, String user,
+                            String tenant, String groups) {
+        return getForm(key, version, null, user, tenant, groups);
+    }
+
+    public JsonNode updateForm(String key, String user, String tenant,
+                               String groups, JsonNode content) {
+        return updateForm(key, null, user, tenant, groups, content);
     }
 
     @DeleteMapping(ApiPaths.FORM)
@@ -135,8 +172,8 @@ public class FormController {
                                            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        JsonNode definition = definitionService.getRequired(
-                identity.effectiveTenant(), key, null);
+        JsonNode definition = definitionService.getDraftOrPublished(
+                identity.effectiveTenant(), key);
         GroupAccess.requireDefinition(definition, identity.groups(), false);
         definitionService.delete(identity.effectiveTenant(), key, identity.userId());
         return ResponseEntity.noContent().build();
@@ -181,8 +218,9 @@ public class FormController {
             HeaderAccessService.Identity identity, String key) {
         JsonNode existing;
         try {
-            existing = definitionService.getRequired(
-                    identity.effectiveTenant(), key, null);
+            // Draft-only definitions keep their allowedGroups gate too.
+            existing = definitionService.getDraftOrPublished(
+                    identity.effectiveTenant(), key);
         } catch (FormException e) {
             if (e.getStatus() == 404) {
                 return;

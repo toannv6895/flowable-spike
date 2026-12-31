@@ -27,6 +27,10 @@ public final class FormDefaults {
     public static final String SYSTEM_ACTOR = "system";
     public static final String VALIDATION_STATUS_VALID = "valid";
     public static final String VALIDATION_STATUS_ERROR = "error";
+    /** Gate B: draft row lives at version 0, published versions >= 1. */
+    public static final int DRAFT_VERSION = 0;
+    public static final String STATUS_DRAFT = "DRAFT";
+    public static final String STATUS_PUBLISHED = "PUBLISHED";
     private FormDefaults() {
     }
 }

@@ -1039,8 +1039,13 @@ public class FormDefinitionValidator {
                 }
             }
             case ComponentTypes.PDF_VIEWER -> {
-                JsonNode src = component.get(FormFields.SRC);
-                if (src != null && !src.isNull()
+                // Gate B: neither src nor fileIds is a dead placeholder;
+                // it may live in a draft but must not publish.
+                if (isBlank(text(component, FormFields.SRC))
+                        && !hasFileIds(component)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
+                            "Pdf viewer requires a src or fileIds"));
+                } else if (!isBlank(text(component, FormFields.SRC))
                         && !isSafeIframeSrc(text(component, FormFields.SRC), true)) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
                             "Pdf viewer src must be an http/https URL or a relative path"));
@@ -1235,8 +1240,12 @@ public class FormDefinitionValidator {
             }
             case ComponentTypes.PDF_VIEWER -> {
                 validateFileIds(component, type, problems);
-                JsonNode src = component.get(FormFields.SRC);
-                if (src != null && !src.isNull() && !isSafeIframeSrc(text(component, FormFields.SRC), true)) {
+                if (isBlank(text(component, FormFields.SRC))
+                        && !hasFileIds(component)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
+                            "Pdf viewer requires a src or fileIds"));
+                } else if (!isBlank(text(component, FormFields.SRC))
+                        && !isSafeIframeSrc(text(component, FormFields.SRC), true)) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
                             "Pdf viewer src must be an http/https URL or a relative path"));
                 }
@@ -1466,6 +1475,20 @@ public class FormDefinitionValidator {
     }
 
     /** fileIds: optional array of non-blank string file ids. */
+    private boolean hasFileIds(JsonNode component) {
+        JsonNode fileIds = component.get(FormFields.FILE_IDS);
+        if (fileIds == null || !fileIds.isArray()) {
+            return false;
+        }
+        for (JsonNode fileId : fileIds) {
+            if (fileId != null && fileId.isString()
+                    && !fileId.asString().isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void validateFileIds(JsonNode component, String type,
                                  List<ValidationProblem> problems) {
         JsonNode fileIds = component.get(FormFields.FILE_IDS);

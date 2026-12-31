@@ -31,6 +31,11 @@ public final class FormFields {
     public static final String DEPLOYED_AT = "deployedAt";
     public static final String VALIDATION_STATUS = "validationStatus";
     public static final String VALIDATIONS = "validations";
+    /** Gate B draft/publish: DRAFT | PUBLISHED (absent = PUBLISHED). */
+    public static final String STATUS = "status";
+    public static final String DRAFT_SAVED_AT = "draftSavedAt";
+    public static final String PUBLISHABLE = "publishable";
+    public static final String HAS_DRAFT = "hasDraft";
     public static final String REQUIRED = "required";
     public static final String REPEAT = "repeat";
     public static final String IGNORE_VALIDATION = "ignoreValidation";
