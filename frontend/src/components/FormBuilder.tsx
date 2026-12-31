@@ -348,12 +348,14 @@ export function FormBuilder({
   const previewSchema = useDeferredValue(schema);
   // Property search: lọc field panel phải theo tên label.
   useEffect(() => {
-    const q = propQuery.trim().toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const foldProp = (v: string) => v.toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd');
+    const q = foldProp(propQuery.trim());
     document.querySelectorAll<HTMLElement>('.builder-properties .field')
       .forEach((field) => {
-        const text = (field.querySelector('label')?.textContent ?? '')
-          .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const text = foldProp(
+          field.querySelector('label')?.textContent ?? '');
         field.style.display = !q || text.includes(q) ? '' : 'none';
       });
   }, [propQuery, selectedId]);
@@ -1201,9 +1203,15 @@ export function FormBuilder({
           <ScrollCue chip={false} className="builder-properties" label={tr('formBuilder.properties')}>
             <h3 style={{ marginTop: 0 }}>{tr('formBuilder.properties')}</h3>
             {selected ? (<>
-              <TextField aria-label={tr('formBuilder.searchProperties')} className="builder-palette-search"
+              <TextField type="search" aria-label={tr('formBuilder.searchProperties')} className="builder-palette-search"
                 placeholder={tr('formBuilder.searchProperties1f1e')}
                 value={propQuery}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && propQuery) {
+                    event.preventDefault();
+                    setPropQuery('');
+                  }
+                }}
                 onChange={(event) => setPropQuery(event.target.value)}  />
               <PropertyPanel
                 paletteMode={paletteMode}
