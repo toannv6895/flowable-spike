@@ -2265,6 +2265,12 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-grid2 .ant-input-number {
   flex: 1 1 auto; width: auto; min-width: 0;
 }
+/* Same squeeze in composite mini-fields (cell padding): the
+   InputNumber inside the compact addon collapsed to 0px. */
+.rd-mini-field .ant-space-compact { width: 100%; }
+.rd-mini-field .ant-input-number {
+  flex: 1 1 auto; width: auto; min-width: 0;
+}
 .rd-stack-label { font-size: 12px; color: var(--ds-text-muted); }
 .rd-prop-section[data-ui-gate-prop-section="page-margins"] > summary { display: none; }
 .rd-switch-row { min-height: 30px; justify-content: space-between; }
