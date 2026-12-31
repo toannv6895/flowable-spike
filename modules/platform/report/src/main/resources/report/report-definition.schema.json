@@ -1925,6 +1925,57 @@
           },
           "type": "object"
         },
+        "sectionHeading": {
+          "additionalProperties": false,
+          "description": "Heading printed immediately above this table in the flow (multi-table sections interleaved heading/table). Absent = no heading. Defaults: bold, 11pt, LEFT, heightMm 6, spacingBeforeMm 4, spacingAfterMm 2.",
+          "properties": {
+            "align": {
+              "default": "LEFT",
+              "enum": ["LEFT", "CENTER", "RIGHT", "JUSTIFY"]
+            },
+            "backgroundColor": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "bold": { "default": true, "type": "boolean" },
+            "color": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "fontSizePt": {
+              "default": 11,
+              "maximum": 24,
+              "minimum": 6,
+              "type": "number"
+            },
+            "heightMm": {
+              "default": 6,
+              "maximum": 40,
+              "minimum": 3,
+              "type": "number"
+            },
+            "italic": { "default": false, "type": "boolean" },
+            "spacingAfterMm": {
+              "default": 2,
+              "maximum": 40,
+              "minimum": 0,
+              "type": "number"
+            },
+            "spacingBeforeMm": {
+              "default": 4,
+              "maximum": 40,
+              "minimum": 0,
+              "type": "number"
+            },
+            "text": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": ["text"],
+          "type": "object"
+        },
         "style": {
           "additionalProperties": false,
           "properties": {
@@ -2025,6 +2076,28 @@
             "zebra": {
               "type": "boolean"
             }
+          },
+          "type": "object"
+        },
+        "summaryRow": {
+          "additionalProperties": false,
+          "description": "Style of the FIRST detail row (authored section-total row seeded first). Styles that row only; does not compute an aggregate. Absent = first row prints like every detail row.",
+          "properties": {
+            "backgroundColor": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "bold": { "type": "boolean" },
+            "color": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "fontSizePt": {
+              "maximum": 24,
+              "minimum": 6,
+              "type": "number"
+            },
+            "italic": { "type": "boolean" }
           },
           "type": "object"
         },

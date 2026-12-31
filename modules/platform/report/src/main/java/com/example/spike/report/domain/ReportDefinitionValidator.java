@@ -2928,7 +2928,8 @@ public final class ReportDefinitionValidator {
                         "rowNumber", "footerMode", "footerLabel",
                         "groupFooterLabel", "emptyDetailRow", "rows",
                         "widthMode", "engine", "dataset", "groups",
-                        "carryForward", "interactive"),
+                        "carryForward", "interactive",
+                        "sectionHeading", "summaryRow"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("footerMode")
                 && !Set.of("SUMMARY", "PAGE", "NONE")
@@ -2949,6 +2950,20 @@ public final class ReportDefinitionValidator {
                 path + ".table.footerLabel");
         validateFooterLabel(ctx, table.get("groupFooterLabel"),
                 path + ".table.groupFooterLabel");
+        validateSectionHeading(ctx, table.get("sectionHeading"),
+                path + ".table.sectionHeading");
+        validateSummaryRow(ctx, table.get("summaryRow"),
+                path + ".table.summaryRow");
+        // Deprecated render-only lowering never learned the
+        // section heading / summary row: fail closed instead
+        // of silently dropping them from the print.
+        if ("DYNAMICJASPER".equals(str(table.get("engine")))
+                && (table.get("sectionHeading") != null
+                        || table.get("summaryRow") != null)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.engine",
+                    "Tiêu đề phần và dòng tổng đầu bảng chỉ dựng"
+                            + " được bằng Chuẩn hoặc Dự phòng");
+        }
         if (table.containsKey("repeatHeader")
                 && !(table.get("repeatHeader") instanceof Boolean)) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.repeatHeader",
@@ -3486,6 +3501,112 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_TABLE_PROPS", path + ".align",
                     "Căn lề nhãn chân bảng không thuộc danh sách "
                             + "cho phép");
+        }
+    }
+
+    /** Section heading above the table (multi-table sections):
+     *  text plus bounded style/geometry, unknown keys rejected. */
+    private void validateSectionHeading(Ctx ctx, Object raw,
+            String path) {
+        if (raw == null) {
+            return;
+        }
+        Map<String, Object> heading = map(raw);
+        if (heading == null) {
+            ctx.error("REPORT_TABLE_PROPS", path,
+                    "Tiêu đề phần phải là đối tượng");
+            return;
+        }
+        checkUnknownKeys(ctx, heading,
+                Set.of("text", "align", "bold", "italic",
+                        "fontSizePt", "color", "backgroundColor",
+                        "heightMm", "spacingBeforeMm",
+                        "spacingAfterMm"),
+                path, "REPORT_TABLE_PROPS");
+        String text = str(heading.get("text"));
+        if (text == null || text.isBlank()
+                || text.length() > ReportLimits.MAX_LABEL_CHARS) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".text",
+                    "Tiêu đề phần phải có chữ tối đa 200 ký tự");
+        }
+        String align = str(heading.get("align"));
+        if (align != null && !Set.of("LEFT", "CENTER", "RIGHT",
+                "JUSTIFY").contains(align)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".align",
+                    "Căn tiêu đề phần không thuộc danh sách"
+                            + " cho phép");
+        }
+        validateSectionStyle(ctx, heading, path);
+        validateMmRange(ctx, heading, "heightMm", 3, 40, path);
+        validateMmRange(ctx, heading, "spacingBeforeMm", 0, 40,
+                path);
+        validateMmRange(ctx, heading, "spacingAfterMm", 0, 40,
+                path);
+    }
+
+    /** Summary-row style of the first detail row: bounded
+     *  style only, unknown keys rejected. An empty object is
+     *  a no-op style and stays valid (panel toggle creates
+     *  defaults, API authors may clear fields one by one). */
+    private void validateSummaryRow(Ctx ctx, Object raw,
+            String path) {
+        if (raw == null) {
+            return;
+        }
+        Map<String, Object> summary = map(raw);
+        if (summary == null) {
+            ctx.error("REPORT_TABLE_PROPS", path,
+                    "Dòng tổng đầu bảng phải là đối tượng");
+            return;
+        }
+        checkUnknownKeys(ctx, summary,
+                Set.of("backgroundColor", "color", "bold",
+                        "italic", "fontSizePt"),
+                path, "REPORT_TABLE_PROPS");
+        validateSectionStyle(ctx, summary, path);
+    }
+
+    private void validateSectionStyle(Ctx ctx,
+            Map<String, Object> style, String path) {
+        for (String colorProp : List.of("backgroundColor",
+                "color")) {
+            Object value = style.get(colorProp);
+            if (value != null && !(value instanceof String hex
+                    && hex.matches("#[0-9A-Fa-f]{6}"))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + "." + colorProp,
+                        "Màu phải dạng #RRGGBB");
+            }
+        }
+        if (style.containsKey("fontSizePt")
+                && (!(style.get("fontSizePt") instanceof Number size)
+                        || !Double.isFinite(size.doubleValue())
+                        || size.doubleValue() < 6
+                        || size.doubleValue() > 24)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".fontSizePt",
+                    "Cỡ chữ phải từ 6 đến 24pt");
+        }
+        for (String boolProp : List.of("bold", "italic")) {
+            if (style.containsKey(boolProp)
+                    && !(style.get(boolProp) instanceof Boolean)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + "." + boolProp,
+                        "Chữ đậm/nghiêng phải là đúng/sai");
+            }
+        }
+    }
+
+    private void validateMmRange(Ctx ctx,
+            Map<String, Object> holder, String prop,
+            double min, double max, String path) {
+        if (holder.containsKey(prop)
+                && (!(holder.get(prop) instanceof Number value)
+                        || !Double.isFinite(value.doubleValue())
+                        || value.doubleValue() < min
+                        || value.doubleValue() > max)) {
+            ctx.error("REPORT_TABLE_PROPS", path + "." + prop,
+                    "Giá trị phải từ " + (int) min + " đến "
+                            + (int) max + "mm");
         }
     }
 

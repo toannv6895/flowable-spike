@@ -157,6 +157,11 @@ public final class JasperDesignCompiler {
      *  compiler instance per compile, like finalVariables. */
     private String columnHeaderGroupName;
 
+    /** Synthetic outermost group carrying only the section
+     *  heading of a FLATTEN table with a repeating header
+     *  (see addGroups); null when not used. */
+    private String sectionHeadingGroupName;
+
     /** Synthetic COUNT variable reset by the innermost group:
      * 1 on the first detail row of an innermost run, which is
      * exactly where every merge segment anchor must print
@@ -358,6 +363,7 @@ public final class JasperDesignCompiler {
         nativeMergeSegments.clear();
         mergeSegmentVariable = null;
         columnHeaderGroupName = null;
+        sectionHeadingGroupName = null;
         JasperDesign design = new JasperDesign();
         design.setName(str(definition.get("key")));
         boolean hasNoData = list(definition.get("bands")).stream()
@@ -765,6 +771,41 @@ public final class JasperDesignCompiler {
         Map<String, Object> detail = bands.stream()
                 .filter(b -> "DETAIL".equals(str(b.get("type"))))
                 .findFirst().orElse(Map.of());
+        // Section heading over a FLATTEN table whose column
+        // header repeats: the heading must print once, above
+        // the column header, so it rides a synthetic outermost
+        // group (constant expression, no reprint) and the
+        // column header moves to a synthetic innermost group
+        // with reprint (below). A page-header column header
+        // would print above the heading on page one.
+        Map<String, Object> sectionTable = findTable(bands);
+        boolean sectionRepeat = sectionTable != null
+                && sectionHeadingOf(sectionTable) != null
+                && "REPEAT".equals(headerMode(sectionTable));
+        if (sectionRepeat) {
+            String name = "__section_heading";
+            while (design.getGroupsMap().containsKey(name)) {
+                name = name + "_";
+            }
+            JRDesignGroup section = new JRDesignGroup();
+            section.setName(name);
+            section.setExpression(expression("\"section\""));
+            section.setReprintHeaderOnEachPage(false);
+            section.setStartNewPage(false);
+            section.setKeepTogether(false);
+            section.setPreventOrphanFooter(false);
+            // Heading + column header + one detail row start
+            // together; never strand the heading at a page
+            // bottom.
+            section.setMinHeightToStartNewPage(
+                    sectionHeadingHeightPt(
+                            sectionHeadingOf(sectionTable))
+                            + rowHeightPt(sectionTable, "header")
+                            + bandHeightPt(detail, 6));
+            design.addGroup(section);
+            byKey.put(name, section);
+            sectionHeadingGroupName = name;
+        }
         for (Map<String, Object> group : groups) {
             JRDesignGroup jr = new JRDesignGroup();
             jr.setName(str(group.get("key")));
@@ -886,6 +927,31 @@ public final class JasperDesignCompiler {
                 byKey.put(name, synthetic);
                 columnHeaderGroupName = name;
             }
+        }
+        if (sectionRepeat && columnHeaderGroupName == null) {
+            String name = "__colhdr_section";
+            while (design.getGroupsMap().containsKey(name)) {
+                name = name + "_";
+            }
+            JRDesignGroup synthetic = new JRDesignGroup();
+            synthetic.setName(name);
+            synthetic.setExpression(expression(groups.isEmpty()
+                    ? "\"section\""
+                    : groupKeyExpression(str(groups.get(
+                            groups.size() - 1).get("field")))));
+            synthetic.setReprintHeaderOnEachPage(true);
+            synthetic.setStartNewPage(false);
+            synthetic.setKeepTogether(false);
+            synthetic.setPreventOrphanFooter(false);
+            synthetic.setMinHeightToStartNewPage(
+                    rowHeightPt(sectionTable, "header")
+                            + Math.max(1, rowCount(sectionTable,
+                                    "detail",
+                                    "minRowsAtPageStart", 1))
+                                    * bandHeightPt(detail, 6));
+            design.addGroup(synthetic);
+            byKey.put(name, synthetic);
+            columnHeaderGroupName = name;
         }
         return byKey;
     }
@@ -1028,16 +1094,25 @@ public final class JasperDesignCompiler {
         String headerGroupKey = table != null
                 && "REPEAT".equals(headerMode)
                 ? headerGroupKey(definition, bands) : null;
+        Map<String, Object> heading = table == null ? null
+                : sectionHeadingOf(table);
+        boolean headingRepeat = heading != null
+                && "REPEAT".equals(headerMode);
         if (table != null && "REPEAT".equals(headerMode)
-                && headerGroupKey == null && !hasPageHeader) {
+                && headerGroupKey == null && !headingRepeat
+                && !hasPageHeader) {
             JRDesignBand header = tableHeaderBand(ctx, table);
             suppressHeaderOnSummaryOnlyPage(header);
             design.setPageHeader(header);
         }
         if (table != null && "FIRST".equals(headerMode) && !hasTitle) {
             // First page only: the title band prints once, unlike the
-            // page header which repeats on every page.
-            design.setTitle(tableHeaderBand(ctx, table));
+            // page header which repeats on every page. The section
+            // heading sits directly above the column header.
+            design.setTitle(heading == null
+                    ? tableHeaderBand(ctx, table)
+                    : mergeBelow(sectionHeadingBand(table),
+                            tableHeaderBand(ctx, table)));
         }
         boolean[] columnHeaderBandAdded = {false};
         for (Map<String, Object> band : bands) {
@@ -1056,10 +1131,19 @@ public final class JasperDesignCompiler {
             switch (str(band.get("type"))) {
                 case "TITLE" -> design.setTitle(table != null
                         && "FIRST".equals(headerMode)
-                        ? mergeBelow(jr, tableHeaderBand(ctx, table)) : jr);
+                        ? mergeBelow(jr, heading == null
+                                ? tableHeaderBand(ctx, table)
+                                : mergeBelow(
+                                        sectionHeadingBand(table),
+                                        tableHeaderBand(ctx, table)))
+                        : table != null && heading != null
+                                && "NONE".equals(headerMode)
+                                ? mergeBelow(jr,
+                                        sectionHeadingBand(table))
+                                : jr);
                 case "PAGE_HEADER" -> design.setPageHeader(table != null
                         && "REPEAT".equals(headerMode)
-                        && headerGroupKey == null
+                        && headerGroupKey == null && !headingRepeat
                         ? mergeHeader(ctx, jr, table) : jr);
                 case "PAGE_FOOTER" -> design.setPageFooter(table != null
                         && "PAGE".equals(footerMode(table))
@@ -1123,6 +1207,27 @@ public final class JasperDesignCompiler {
                         "Loại dải không hỗ trợ: " + band.get("type"));
             }
         }
+        if (headingRepeat && sectionHeadingGroupName != null
+                && groups.get(sectionHeadingGroupName) != null) {
+            ((JRDesignSection) groups
+                    .get(sectionHeadingGroupName)
+                    .getGroupHeaderSection())
+                    .addBand(sectionHeadingBand(table));
+            if (!columnHeaderBandAdded[0]
+                    && columnHeaderGroupName != null
+                    && groups.get(columnHeaderGroupName) != null) {
+                columnHeaderBandAdded[0] = true;
+                ((JRDesignSection) groups
+                        .get(columnHeaderGroupName)
+                        .getGroupHeaderSection())
+                        .addBand(tableHeaderBand(ctx, table));
+            }
+        }
+        if (table != null && heading != null
+                && "NONE".equals(headerMode) && !hasTitle
+                && design.getTitle() == null) {
+            design.setTitle(sectionHeadingBand(table));
+        }
         boolean hasPageFooter = bands.stream()
                 .anyMatch(b -> "PAGE_FOOTER".equals(str(b.get("type"))));
         if (table != null && !hasPageFooter
@@ -1161,9 +1266,12 @@ public final class JasperDesignCompiler {
             // merged footer above.
             for (Map.Entry<String, JRDesignGroup> group
                     : groups.entrySet()) {
-                if (group.getKey().equals(columnHeaderGroupName)) {
-                    // Synthetic column-header group: no subtotal
-                    // of its own, the authored group resets it.
+                if (group.getKey().equals(columnHeaderGroupName)
+                        || group.getKey().equals(
+                                sectionHeadingGroupName)) {
+                    // Synthetic column-header / section-heading
+                    // group: no subtotal of its own, the authored
+                    // group resets it.
                     continue;
                 }
                 boolean hasBand = bands.stream().anyMatch(b ->
@@ -3330,6 +3438,9 @@ public final class JasperDesignCompiler {
         if (styleDef.get("bold") instanceof Boolean bold) {
             styled.setBold(bold);
         }
+        if (styleDef.get("italic") instanceof Boolean italic) {
+            styled.setItalic(italic);
+        }
         if (styleDef.get("fontSizePt") instanceof Number size) {
             styled.setFontSize((float) Math.max(6,
                     Math.min(24, size.doubleValue())));
@@ -3402,6 +3513,88 @@ public final class JasperDesignCompiler {
                     "Không tạo được kiểu điều kiện", e);
         }
         return name;
+    }
+
+    /** Authored section heading of a table, or null. Blank
+     *  text is no heading (validator rejects it on save; the
+     *  compiler stays total for draft definitions). */
+    private Map<String, Object> sectionHeadingOf(
+            Map<String, Object> tableElement) {
+        Map<String, Object> heading = map(map(
+                tableElement.get("table")).get("sectionHeading"));
+        String text = str(heading.get("text"));
+        return text == null || text.isBlank() ? null : heading;
+    }
+
+    /** Authored summary-row style (first detail row), or null. */
+    private Map<String, Object> summaryRowOf(
+            Map<String, Object> tableElement) {
+        Map<String, Object> summary = map(map(
+                tableElement.get("table")).get("summaryRow"));
+        return summary.isEmpty() ? null : summary;
+    }
+
+    private double headingMm(Map<String, Object> heading,
+            String prop, double fallback) {
+        return heading.get(prop) instanceof Number value
+                ? Math.max(0, Math.min(40, value.doubleValue()))
+                : fallback;
+    }
+
+    /** Total flow height of a section heading: spacing above,
+     *  the heading line, spacing below. */
+    private int sectionHeadingHeightPt(
+            Map<String, Object> heading) {
+        return pt(headingMm(heading, "spacingBeforeMm", 4)
+                + Math.max(3, headingMm(heading, "heightMm", 6))
+                + headingMm(heading, "spacingAfterMm", 2));
+    }
+
+    /** Heading text field at flow offset {@code y} (the spacing
+     *  above is inside the returned field's y). Width follows
+     *  the authored table element. */
+    private JRDesignTextField sectionHeadingField(
+            Map<String, Object> tableElement, int y) {
+        Map<String, Object> heading =
+                sectionHeadingOf(tableElement);
+        int x = pt(lengthMm(map(tableElement.get("x"))));
+        int width = Math.max(1,
+                pt(lengthMm(map(tableElement.get("width")))));
+        JRDesignTextField field = textField(
+                literal(str(heading.get("text"))), x,
+                y + pt(headingMm(heading, "spacingBeforeMm", 4)),
+                width,
+                pt(Math.max(3, headingMm(heading, "heightMm", 6))),
+                "base", null, str(heading.get("align")), null);
+        field.setKey("section-heading:"
+                + str(tableElement.get("key")));
+        field.setBold(!Boolean.FALSE.equals(heading.get("bold")));
+        field.setItalic(Boolean.TRUE.equals(heading.get("italic")));
+        field.setFontSize((float) Math.max(6, Math.min(24,
+                number(heading.get("fontSizePt"), 11))));
+        field.setVerticalTextAlign(VerticalTextAlignEnum.MIDDLE);
+        if (heading.get("color") != null) {
+            field.setForecolor(color(heading.get("color"),
+                    "#1f2937"));
+        }
+        if (heading.get("backgroundColor") != null) {
+            field.setMode(ModeEnum.OPAQUE);
+            field.setBackcolor(color(
+                    heading.get("backgroundColor"), "#ffffff"));
+        }
+        return field;
+    }
+
+    /** Band holding only the section heading (FLATTEN title /
+     *  synthetic group header placement). */
+    private JRDesignBand sectionHeadingBand(
+            Map<String, Object> tableElement) {
+        JRDesignBand band = new JRDesignBand();
+        band.setSplitType(SplitTypeEnum.PREVENT);
+        band.setHeight(sectionHeadingHeightPt(
+                sectionHeadingOf(tableElement)));
+        band.addElement(sectionHeadingField(tableElement, 0));
+        return band;
     }
 
     /** Detail style carrying zebra as a conditional style keyed on the
@@ -3609,6 +3802,28 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** FLATTEN summary-first-row clone: the base field is
+     *  restricted to rows after the first and the returned
+     *  clone carries the summary style on the first row.
+     *  Composes with an existing printWhen (merge anchor). */
+    private JRDesignTextField summaryClone(
+            JRDesignTextField field,
+            Map<String, Object> summary) {
+        String first = "$F{__zebraIndex} != null"
+                + " && $F{__zebraIndex} == 0";
+        String existing = field.getPrintWhenExpression() == null
+                ? null : field.getPrintWhenExpression().getText();
+        JRDesignTextField styled =
+                (JRDesignTextField) field.clone();
+        applyConditionalStyle(styled, summary);
+        styled.setPrintWhenExpression(expression(existing == null
+                ? first : "(" + existing + ") && (" + first + ")"));
+        field.setPrintWhenExpression(expression(existing == null
+                ? "!(" + first + ")"
+                : "(" + existing + ") && !(" + first + ")"));
+        return styled;
+    }
+
     private void addTableColumns(Ctx ctx,
                                  java.util.function.Consumer<JRDesignElement> group,
                                  Map<String, Object> element) {
@@ -3636,6 +3851,11 @@ public final class JasperDesignCompiler {
             applyTableCell(stt, style, CellRole.DETAIL, true,
                     leaves.isEmpty());
             group.accept(stt);
+            Map<String, Object> sttSummary =
+                    summaryRowOf(element);
+            if (sttSummary != null) {
+                group.accept(summaryClone(stt, sttSummary));
+            }
         }
         Map<String, String> mergeColumns = ReportGroupMerge
                 .mergeColumnsByKey(ctx.definition());
@@ -3679,6 +3899,25 @@ public final class JasperDesignCompiler {
                 image.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
                         + leaf.key());
                 group.accept(image);
+                Map<String, Object> imageSummary =
+                        summaryRowOf(element);
+                if (imageSummary != null
+                        && imageSummary.get("backgroundColor")
+                                != null) {
+                    String first = "$F{__zebraIndex} != null"
+                            + " && $F{__zebraIndex} == 0";
+                    JRDesignImage styled =
+                            (JRDesignImage) image.clone();
+                    styled.setMode(ModeEnum.OPAQUE);
+                    styled.setBackcolor(color(
+                            imageSummary.get("backgroundColor"),
+                            "#ffffff"));
+                    styled.setPrintWhenExpression(
+                            expression(first));
+                    image.setPrintWhenExpression(
+                            expression("!(" + first + ")"));
+                    group.accept(styled);
+                }
                 continue;
             }
             JRDesignTextField field = textField(expressionText, cell.x(),
@@ -3757,6 +3996,11 @@ public final class JasperDesignCompiler {
                         + leaf.key());
             }
             group.accept(field);
+            Map<String, Object> summary = masked ? null
+                    : summaryRowOf(element);
+            if (summary != null) {
+                group.accept(summaryClone(field, summary));
+            }
         }
     }
 
@@ -7366,6 +7610,28 @@ public final class JasperDesignCompiler {
         return image;
     }
 
+    /** Summary-first-row clone for a native detail cell that
+     *  carries no conditional partition of its own (STT):
+     *  base prints on rows after the first, the styled clone
+     *  on the first row (__zebraIndex 0). */
+    private void addSummaryClone(DesignCell cell,
+            JRDesignTextField field,
+            Map<String, Object> summary) {
+        String first = "$F{__zebraIndex} != null"
+                + " && $F{__zebraIndex} == 0";
+        String existing = field.getPrintWhenExpression() == null
+                ? null : field.getPrintWhenExpression().getText();
+        JRDesignTextField styled =
+                (JRDesignTextField) field.clone();
+        applyConditionalStyle(styled, summary);
+        styled.setPrintWhenExpression(expression(existing == null
+                ? first : "(" + existing + ") && (" + first + ")"));
+        field.setPrintWhenExpression(expression(existing == null
+                ? "!(" + first + ")"
+                : "(" + existing + ") && !(" + first + ")"));
+        cell.addElement(styled);
+    }
+
     private DesignCell nativeDetailCell(Ctx ctx,
                                         Map<String, Object> table,
                                         TableStyle style,
@@ -7382,7 +7648,12 @@ public final class JasperDesignCompiler {
             stt.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX + "__stt");
             applyTableCell(stt, style, CellRole.DETAIL, true,
                     leafCount <= 1);
-            return nativeCell(stt, height);
+            DesignCell sttCell = nativeCell(stt, height);
+            Map<String, Object> sttSummary = summaryRowOf(table);
+            if (sttSummary != null) {
+                addSummaryClone(sttCell, stt, sttSummary);
+            }
+            return sttCell;
         }
         Map<String, Object> column = node.columnDef();
         boolean masked = ctx.tainted().contains("column:"
@@ -7396,7 +7667,27 @@ public final class JasperDesignCompiler {
                     node.end() >= leafCount);
             image.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
                     + node.key());
-            return nativeCell(image, height);
+            DesignCell imageCell = nativeCell(image, height);
+            Map<String, Object> imageSummary =
+                    summaryRowOf(table);
+            if (imageSummary != null
+                    && imageSummary.get("backgroundColor")
+                            != null) {
+                String first = "$F{__zebraIndex} != null"
+                        + " && $F{__zebraIndex} == 0";
+                JRDesignImage styled =
+                        (JRDesignImage) image.clone();
+                styled.setMode(ModeEnum.OPAQUE);
+                styled.setBackcolor(color(
+                        imageSummary.get("backgroundColor"),
+                        "#ffffff"));
+                styled.setPrintWhenExpression(
+                        expression(first));
+                image.setPrintWhenExpression(
+                        expression("!(" + first + ")"));
+                imageCell.addElement(styled);
+            }
+            return imageCell;
         }
         String expressionText = masked ? "\"***\""
                 : compileExpr(map(column.get("expression")));
@@ -7482,10 +7773,22 @@ public final class JasperDesignCompiler {
                 : ReportTableSemantics.conditionalOf(column);
         Map<String, Object> negative = masked ? null
                 : negativeRedConditional(column);
-        if (conditional != null || negative != null) {
-            // Partition clones: base / authored / negative /
-            // authored+negative, so "[Red]" composes with an
-            // authored conditional on the same column.
+        Map<String, Object> summary = masked ? null
+                : summaryRowOf(table);
+        // PrintWhen-clone partitions: a JR conditional style on
+        // a native table cell evaluates in the main (empty)
+        // dataset, never the subdataset row, so conditional /
+        // negative-red / summary-first-row / zebra all lower to
+        // clones keyed on the row. Style precedence inside a
+        // partition: zebra background, then summary row, then
+        // authored conditional, then negative red. Zebra only
+        // partitions when no conditional/negative is authored
+        // (legacy behaviour); the summary row still composes
+        // with zebra on the remaining rows.
+        boolean zebraDim = style.zebra() && conditional == null
+                && negative == null;
+        if (conditional != null || negative != null
+                || summary != null || zebraDim) {
             String cond = conditional == null ? null
                     : "java.lang.Boolean.TRUE.equals("
                             + expressions.compile(map(conditional
@@ -7494,74 +7797,62 @@ public final class JasperDesignCompiler {
                     : "java.lang.Boolean.TRUE.equals("
                             + expressions.compile(map(negative
                                     .get("expression"))) + ")";
-            String existing = field.getPrintWhenExpression()
-                    == null ? null
-                    : field.getPrintWhenExpression().getText();
-            java.util.function.Function<String, String> withExisting =
-                    e -> existing == null ? e
-                            : "(" + existing + ") && (" + e + ")";
-            String baseWhen = (cond == null ? "true"
-                    : "!(" + cond + ")")
-                    + (neg == null ? "" : " && !(" + neg + ")");
-            field.setPrintWhenExpression(
-                    expression(withExisting.apply(baseWhen)));
-            if (cond != null) {
-                JRDesignTextField styled =
-                        (JRDesignTextField) field.clone();
-                applyConditionalStyle(styled,
-                        map(conditional.get("style")));
-                styled.setPrintWhenExpression(expression(
-                        withExisting.apply("(" + cond + ")"
-                                + (neg == null ? ""
-                                        : " && !(" + neg + ")"))));
-                cell.addElement(styled);
-            }
-            if (neg != null) {
-                JRDesignTextField red =
-                        (JRDesignTextField) field.clone();
-                red.setForecolor(color("#FF0000", "#FF0000"));
-                red.setPrintWhenExpression(expression(
-                        withExisting.apply("(" + neg + ")"
-                                + (cond == null ? ""
-                                        : " && !(" + cond + ")"))));
-                cell.addElement(red);
-                if (cond != null) {
-                    JRDesignTextField both =
-                            (JRDesignTextField) field.clone();
-                    applyConditionalStyle(both,
-                            map(conditional.get("style")));
-                    both.setForecolor(
-                            color("#FF0000", "#FF0000"));
-                    both.setPrintWhenExpression(expression(
-                            withExisting.apply("(" + neg
-                                    + ") && (" + cond + ")")));
-                    cell.addElement(both);
+            String sum = summary == null ? null
+                    : "$F{__zebraIndex} != null"
+                            + " && $F{__zebraIndex} == 0";
+            String zeb = zebraDim
+                    ? "$F{__zebraIndex} != null"
+                            + " && $F{__zebraIndex} % 2 == 1"
+                    : null;
+            String[] dims = {sum, cond, neg, zeb};
+            java.util.List<Integer> present =
+                    new java.util.ArrayList<>();
+            for (int d = 0; d < dims.length; d++) {
+                if (dims[d] != null) {
+                    present.add(d);
                 }
             }
-        } else if (style.zebra()) {
-            // C7-F2: zebra as printWhen clone like conditional
-            // above; a conditional style on a native table cell
-            // evaluates in the main (empty) dataset and never
-            // fires, so even rows printed the odd colour.
-            String cond = "$F{__zebraIndex} != null"
-                    + " && $F{__zebraIndex} % 2 == 1";
             String existing = field.getPrintWhenExpression()
                     == null ? null
                     : field.getPrintWhenExpression().getText();
-            JRDesignTextField even =
-                    (JRDesignTextField) field.clone();
-            even.setMode(ModeEnum.OPAQUE);
-            even.setBackcolor(style.evenRow());
-            field.setMode(ModeEnum.OPAQUE);
-            field.setBackcolor(style.oddRow());
-            field.setPrintWhenExpression(expression(existing == null
-                    ? "!(" + cond + ")"
-                    : "(" + existing + ") && !(" + cond + ")"));
-            even.setPrintWhenExpression(expression(
-                    existing == null ? cond
-                            : "(" + existing + ") && (" + cond
-                                    + ")"));
-            cell.addElement(even);
+            int combos = 1 << present.size();
+            for (int mask = 0; mask < combos; mask++) {
+                boolean[] on = new boolean[dims.length];
+                java.util.List<String> literals =
+                        new java.util.ArrayList<>();
+                for (int b = 0; b < present.size(); b++) {
+                    int d = present.get(b);
+                    on[d] = (mask & (1 << b)) != 0;
+                    literals.add(on[d] ? "(" + dims[d] + ")"
+                            : "!(" + dims[d] + ")");
+                }
+                JRDesignTextField target = mask == 0 ? field
+                        : (JRDesignTextField) field.clone();
+                if (zebraDim) {
+                    target.setMode(ModeEnum.OPAQUE);
+                    target.setBackcolor(on[3] ? style.evenRow()
+                            : style.oddRow());
+                }
+                if (on[0]) {
+                    applyConditionalStyle(target, summary);
+                }
+                if (on[1]) {
+                    applyConditionalStyle(target,
+                            map(conditional.get("style")));
+                }
+                if (on[2]) {
+                    target.setForecolor(
+                            color("#FF0000", "#FF0000"));
+                }
+                String when = String.join(" && ", literals);
+                target.setPrintWhenExpression(expression(
+                        existing == null ? when
+                                : "(" + existing + ") && ("
+                                        + when + ")"));
+                if (mask != 0) {
+                    cell.addElement(target);
+                }
+            }
         }
         if (column.get("rowSpan") instanceof Number n
                 && n.intValue() > 1) {
@@ -8648,6 +8939,26 @@ public final class JasperDesignCompiler {
                 Ctx scoped = scopedCtx(ctx, element);
                 var component = nativeTableComponent(scoped,
                         scoped.definition(), element);
+                // Section heading interleaved in the flow
+                // immediately above its table (multi-table
+                // sections); it hides with the table printWhen.
+                Map<String, Object> heading =
+                        sectionHeadingOf(element);
+                if (heading != null) {
+                    JRDesignTextField headingField =
+                            sectionHeadingField(element, cursor);
+                    headingField.setPositionType(
+                            PositionTypeEnum.FLOAT);
+                    if (component.getPrintWhenExpression()
+                            != null) {
+                        headingField.setPrintWhenExpression(
+                                expression(component
+                                        .getPrintWhenExpression()
+                                        .getText()));
+                    }
+                    jr.addElement(headingField);
+                    cursor += sectionHeadingHeightPt(heading);
+                }
                 component.setY(cursor);
                 // S5: a filled table stretches far beyond its
                 // authored height; everything stacked below it

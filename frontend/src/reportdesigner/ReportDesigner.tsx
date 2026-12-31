@@ -151,7 +151,8 @@ import {
   VARIABLE_SCOPES,
   mm, pageSizeMm, printableHeightMm, printableWidthMm,
   reportFontCss, rotationCss, tableBorderCss, tableCellCss,
-  commonHeaderCell, tableStyleOf,
+  commonHeaderCell, sectionHeadingCss, summaryRowCss,
+  tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
   type ReportParameter, type ReportVariable,
@@ -1749,6 +1750,15 @@ export default function ReportDesigner({
                 ? t('reportDesigner.sampleEnteredTag')
                 : t('reportDesigner.samplePlaceholderTag')}
             </span>
+            {element.table?.sectionHeading?.text && (
+              <span className="rd-table-section-heading"
+                data-section-heading=""
+                style={{ display: "block",
+                  ...sectionHeadingCss(
+                    element.table.sectionHeading) }}>
+                {element.table.sectionHeading.text}
+              </span>
+            )}
             {Array.from({ length: groupRows }, (_, depth) => (
               <span key={depth} className="rd-table-row rd-table-head"
                 style={{ minHeight: Math.max(
@@ -1864,10 +1874,16 @@ export default function ReportDesigner({
                   ...(tStyle.zebra ? {
                   background: row % 2 === 0
                     ? tStyle.oddRowColor : tStyle.evenRowColor,
-                } : {}) }}>
+                } : {}),
+                  ...summaryRowCss(element.table?.summaryRow,
+                    row === 0) }}
+                data-summary-row={row === 0
+                  && element.table?.summaryRow ? "" : undefined}>
                 {showStt && (
                   <span style={{ width: `${percents.rowNumberPct}%`,
-                    textAlign: "center" }}>
+                    textAlign: "center",
+                    ...summaryRowCss(element.table?.summaryRow,
+                      row === 0) }}>
                     {row + 1}
                   </span>
                 )}
@@ -1928,6 +1944,8 @@ export default function ReportDesigner({
                           "left" | "center" | "right" | "justify",
                         ...tableCellCss(leaf.column, "cell", tStyle),
                         ...numFontStyle(leaf, text),
+                        ...summaryRowCss(
+                          element.table?.summaryRow, row === 0),
                       }}>
                       {c.contentType === "IMAGE"
                         ? <span aria-label={c.label}
@@ -6907,6 +6925,157 @@ export default function ReportDesigner({
                     if (open) setTableLevel("headerFooter");
                   }}
                   title={t("reportTable.levelHeaderFooter")}>
+                <div className="rd-group-title">
+                  {t("reportTable.sectionHeading")}
+                </div>
+                {propRow(t("reportTable.sectionHeadingText"), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked} maxLength={200}
+                    aria-label={t(
+                      "reportTable.sectionHeadingText")}
+                    value={primary.table.sectionHeading?.text
+                      ?? ""}
+                    onChange={(e) => patchTable({
+                      sectionHeading: e.target.value ? {
+                        bold: true, fontSizePt: 11,
+                        heightMm: 6, spacingBeforeMm: 4,
+                        spacingAfterMm: 2,
+                        ...primary.table!.sectionHeading,
+                        text: e.target.value,
+                      } : undefined })} />
+                ))}
+                {primary.table.sectionHeading?.text && (<>
+                {switchRow(t("reportTable.sectionHeadingBold"),
+                  primary.table.sectionHeading.bold !== false,
+                  (bold) => patchTable({ sectionHeading: {
+                    ...primary.table!.sectionHeading!, bold } }),
+                  { id: "table.section-heading-bold",
+                    changed: switchChanged(
+                      primary.table.sectionHeading.bold !== false,
+                      true) })}
+                {switchRow(t("reportTable.sectionHeadingItalic"),
+                  primary.table.sectionHeading.italic ?? false,
+                  (italic) => patchTable({ sectionHeading: {
+                    ...primary.table!.sectionHeading!,
+                    italic } }),
+                  { id: "table.section-heading-italic",
+                    changed: switchChanged(
+                      primary.table.sectionHeading.italic
+                        ?? false, false) })}
+                {propRow(t("reportTable.sectionHeadingSize"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={6} max={24} step={1} disabled={locked}
+                    aria-label={t(
+                      "reportTable.sectionHeadingSize")}
+                    value={primary.table.sectionHeading
+                      .fontSizePt ?? 11} addonAfter="pt"
+                    onChange={(v) => patchTable({
+                      sectionHeading: {
+                        ...primary.table!.sectionHeading!,
+                        fontSizePt: v ?? 11 } })} />
+                ))}
+                {colorRow(t("reportTable.sectionHeadingColor"),
+                  primary.table.sectionHeading.color ?? "#1f2937",
+                  (hex) => patchTable({ sectionHeading: {
+                    ...primary.table!.sectionHeading!,
+                    color: hex } }), "#1f2937")}
+                {colorRow(
+                  t("reportTable.sectionHeadingBackground"),
+                  primary.table.sectionHeading.backgroundColor
+                    ?? "#ffffff",
+                  (hex) => patchTable({ sectionHeading: {
+                    ...primary.table!.sectionHeading!,
+                    backgroundColor: hex } }), "#ffffff")}
+                {propRow(t("reportTable.sectionHeadingAlign"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t(
+                      "reportTable.sectionHeadingAlign")}
+                    value={primary.table.sectionHeading.align
+                      ?? "LEFT"}
+                    options={[
+                      { value: "LEFT",
+                        label: t("reportTable.alignLeft") },
+                      { value: "CENTER",
+                        label: t("reportTable.alignCenter") },
+                      { value: "RIGHT",
+                        label: t("reportTable.alignRight") },
+                    ]}
+                    onChange={(align) => patchTable({
+                      sectionHeading: {
+                        ...primary.table!.sectionHeading!,
+                        align } })} />
+                ))}
+                {([
+                  ["heightMm", "reportTable.sectionHeadingHeight",
+                    3, 40, 6],
+                  ["spacingBeforeMm",
+                    "reportTable.sectionHeadingSpacingBefore",
+                    0, 40, 4],
+                  ["spacingAfterMm",
+                    "reportTable.sectionHeadingSpacingAfter",
+                    0, 40, 2],
+                ] as const).map(([prop, labelKey, min, max,
+                  fallback]) => propRow(t(labelKey), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={min} max={max} step={0.5}
+                    disabled={locked} aria-label={t(labelKey)}
+                    value={primary.table!.sectionHeading![prop]
+                      ?? fallback} addonAfter="mm"
+                    onChange={(v) => patchTable({
+                      sectionHeading: {
+                        ...primary.table!.sectionHeading!,
+                        [prop]: v ?? fallback } })} />
+                )))}
+                </>)}
+                {switchRow(t("reportTable.summaryRow"),
+                  !!primary.table.summaryRow,
+                  (on) => patchTable({ summaryRow: on ? {
+                    backgroundColor: "#f5f0dc", bold: true,
+                  } : undefined }),
+                  { id: "table.summary-row",
+                    changed: switchChanged(
+                      !!primary.table.summaryRow, false) })}
+                {primary.table.summaryRow && (<>
+                {colorRow(t("reportTable.summaryRowBackground"),
+                  primary.table.summaryRow.backgroundColor
+                    ?? "#f5f0dc",
+                  (hex) => patchTable({ summaryRow: {
+                    ...primary.table!.summaryRow!,
+                    backgroundColor: hex } }), "#f5f0dc")}
+                {colorRow(t("reportTable.summaryRowColor"),
+                  primary.table.summaryRow.color ?? "#1f2937",
+                  (hex) => patchTable({ summaryRow: {
+                    ...primary.table!.summaryRow!,
+                    color: hex } }), "#1f2937")}
+                {switchRow(t("reportTable.summaryRowBold"),
+                  primary.table.summaryRow.bold ?? false,
+                  (bold) => patchTable({ summaryRow: {
+                    ...primary.table!.summaryRow!, bold } }),
+                  { id: "table.summary-row-bold",
+                    changed: switchChanged(
+                      primary.table.summaryRow.bold ?? false,
+                      false) })}
+                {switchRow(t("reportTable.summaryRowItalic"),
+                  primary.table.summaryRow.italic ?? false,
+                  (italic) => patchTable({ summaryRow: {
+                    ...primary.table!.summaryRow!, italic } }),
+                  { id: "table.summary-row-italic",
+                    changed: switchChanged(
+                      primary.table.summaryRow.italic ?? false,
+                      false) })}
+                {propRow(t("reportTable.summaryRowSize"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={6} max={24} step={1} disabled={locked}
+                    aria-label={t("reportTable.summaryRowSize")}
+                    value={primary.table.summaryRow.fontSizePt}
+                    placeholder={t("reportTable.auto")}
+                    addonAfter="pt"
+                    onChange={(v) => patchTable({ summaryRow: {
+                      ...primary.table!.summaryRow!,
+                      fontSizePt: v ?? undefined } })} />
+                ))}
+                </>)}
                 <div className="rd-group-title">
                   {t("reportTable.header")}
                 </div>

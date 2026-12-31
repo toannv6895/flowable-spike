@@ -46,7 +46,7 @@ import type { Expression } from "./reportTypes";
 import {
   lengthMm, rotationCss,
   mm, printableWidthMm, reportFontCss, tableBorderCss, commonHeaderCell, tableCellCss,
-  tableStyleOf,
+  sectionHeadingCss, summaryRowCss, tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
@@ -1856,17 +1856,24 @@ export default function PagelessViewer({ value, parameters = {},
     const detailRow = (rowIndex: number,
       mergePlan?: Record<string, MergeSegmentCell>) => (
       <tr key={`row-${rowIndex}`} aria-rowindex={rowIndex + 1}
+        data-summary-row={rowIndex === 0 && table?.summaryRow
+          ? "" : undefined}
         style={{
           height: table?.rows?.detail?.minHeightMm
             ? `${table.rows.detail.minHeightMm}mm` : undefined,
           ...(style.zebra ? {
             background: rowIndex % 2 === 0
               ? style.oddRowColor : style.evenRowColor,
-          } : {}) }}>
+          } : {}),
+          ...summaryRowCss(table?.summaryRow,
+            rowIndex === 0) }}>
         {showStt && <td className="center"
-          style={interactive.freezeColumns > 0
-            ? { left: 0, position: "sticky", zIndex: 2 }
-            : undefined}>{rowIndex + 1}</td>}
+          style={{ ...(interactive.freezeColumns > 0
+            ? { left: 0, position: "sticky" as const,
+                zIndex: 2 }
+            : {}),
+            ...summaryRowCss(table?.summaryRow,
+              rowIndex === 0) }}>{rowIndex + 1}</td>}
         {leaves.map((leaf, leafIndex) => {
           const cell = mergePlan?.[leaf.key];
           if (cell?.hidden) return null;
@@ -1916,6 +1923,8 @@ export default function PagelessViewer({ value, parameters = {},
                         leaf.widthMm,
                         leaf.column.cell?.fontSizePt ?? 9,
                         false)}pt` } : {}),
+                ...summaryRowCss(table?.summaryRow,
+                  rowIndex === 0),
                 ...(leaf.column.conditionalStyle
                   && evalRowValue(
                     leaf.column.conditionalStyle.expression,
@@ -2466,6 +2475,13 @@ export default function PagelessViewer({ value, parameters = {},
               {d.message}
             </div>
           ))}
+        {table?.sectionHeading?.text && (
+          <div className="rd-pl-section-heading"
+            data-section-heading=""
+            style={sectionHeadingCss(table.sectionHeading)}>
+            {table.sectionHeading.text}
+          </div>
+        )}
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
           data-header-mode={headerMode}
           data-footer-mode={table?.footerMode ?? "SUMMARY"}

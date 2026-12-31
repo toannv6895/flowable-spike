@@ -639,6 +639,83 @@ export type TableFooterLabel = {
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
 };
 
+/** Section heading printed immediately above this table in the
+ *  flow, so multi-table reports can interleave heading/table
+ *  sections (e.g. day-summary sections) instead of parking
+ *  headings in the SUMMARY band after every table. Absent =
+ *  no heading, legacy geometry unchanged. Defaults: bold,
+ *  11pt, LEFT, height 6mm, spacingBefore 4mm, spacingAfter
+ *  2mm. */
+export type TableSectionHeading = {
+  text: string;
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  bold?: boolean;
+  italic?: boolean;
+  fontSizePt?: number;
+  color?: string;
+  backgroundColor?: string;
+  heightMm?: number;
+  spacingBeforeMm?: number;
+  spacingAfterMm?: number;
+};
+
+/** Summary-row style for the FIRST detail row of the table
+ *  (the authored section-total row seeded first, as in
+ *  day-summary reports). This styles that row only; it does
+ *  not compute an aggregate. Absent = first row prints like
+ *  every detail row. */
+export type TableSummaryRow = {
+  backgroundColor?: string;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  fontSizePt?: number;
+};
+
+/** CSS for the section heading (canvas + Pageless share it so
+ *  screen and print cannot drift on size/weight/colour). */
+export function sectionHeadingCss(
+  heading: TableSectionHeading,
+): Record<string, string | number> {
+  const css: Record<string, string | number> = {
+    fontWeight: heading.bold === false ? 400 : 700,
+    fontStyle: heading.italic ? "italic" : "normal",
+    fontSize: `${heading.fontSizePt ?? 11}pt`,
+    textAlign: (heading.align ?? "LEFT").toLowerCase(),
+    minHeight: `${heading.heightMm ?? 6}mm`,
+    marginTop: `${heading.spacingBeforeMm ?? 4}mm`,
+    marginBottom: `${heading.spacingAfterMm ?? 2}mm`,
+  };
+  if (heading.color) css.color = heading.color;
+  if (heading.backgroundColor) {
+    css.background = heading.backgroundColor;
+  }
+  return css;
+}
+
+/** CSS for the summary first row; empty when not applicable. */
+export function summaryRowCss(
+  summary: TableSummaryRow | undefined,
+  isFirstRow: boolean,
+): Record<string, string | number> {
+  if (!summary || !isFirstRow) return {};
+  const css: Record<string, string | number> = {};
+  if (summary.backgroundColor) {
+    css.background = summary.backgroundColor;
+  }
+  if (summary.color) css.color = summary.color;
+  if (summary.bold !== undefined) {
+    css.fontWeight = summary.bold ? 700 : 400;
+  }
+  if (summary.italic !== undefined) {
+    css.fontStyle = summary.italic ? "italic" : "normal";
+  }
+  if (summary.fontSizePt !== undefined) {
+    css.fontSize = `${summary.fontSizePt}pt`;
+  }
+  return css;
+}
+
 /** Authored initial sort for the interactive (Pageless) table;
  * the viewer can re-sort by clicking a header. */
 export type TableSortKey = {
@@ -683,6 +760,11 @@ export type TableProps = {
   footerMode?: "SUMMARY" | "PAGE" | "NONE";
   footerLabel?: TableFooterLabel;
   groupFooterLabel?: TableFooterLabel;
+  /** Heading interleaved above this table (multi-table
+   *  sections); absent = none. */
+  sectionHeading?: TableSectionHeading;
+  /** Style of the first detail (section-total) row. */
+  summaryRow?: TableSummaryRow;
   /** Master-detail empty master row: HIDE (default) or SHOW. */
   emptyDetailRow?: "HIDE" | "SHOW";
   overflowPolicy?: OverflowPolicy;
