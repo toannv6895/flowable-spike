@@ -4690,7 +4690,15 @@ export default function ReportDesigner({
   // (in the gutter menu) covering the whole group.
   const miniSwitch = (label: string, caption: string,
     checked: boolean, onChange: (next: boolean) => void) => (
-    <label className="rd-mini-switch" title={label}>
+    <label className="rd-mini-switch" title={label}
+      onClick={(e) => {
+        // Caption is part of the touch target: a label wrapping
+        // a button does not forward caption clicks to it.
+        if (locked
+          || (e.target as HTMLElement).closest(".ant-switch")) return;
+        e.preventDefault();
+        onChange(!checked);
+      }}>
       <Switch size="small" disabled={locked} aria-label={label}
         checked={checked} onChange={onChange} />
       <span aria-hidden>{caption}</span>
@@ -4759,6 +4767,8 @@ export default function ReportDesigner({
               <span className="rd-composite">
               <Select size="small" className="rd-grow" disabled={locked}
                 aria-label={t('reportDesigner.fontFamily')}
+                title={primaryStyle?.fontFamily
+                  ?? t('reportDesigner.fontFamilyDefault')}
                 value={primaryStyle?.fontFamily ?? ""}
                 options={[
                   { value: "",
@@ -5291,6 +5301,7 @@ export default function ReportDesigner({
                     <span className="rd-composite">
                     <Select size="small" className="rd-grow"
                       disabled={locked}
+                      title={t("reportTable.borderStyle")}
                       aria-label={t("reportTable.borderStyle")}
                       value={tStyle.borderStyle}
                       options={[
