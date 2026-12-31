@@ -236,6 +236,71 @@ export function inspectorTabConfigured(
       return false;
   }
 }
+/**
+ * Diff thành phần cho modal Thay đổi (UI loop R12/R18): theo id,
+ * đệ quy container/tab/bước. So sánh bỏ danh sách con để sửa một
+ * trường con không đếm trùng cả container cha là "~Sửa"; nhãn tab/
+ * bước vẫn tính vì giữ metadata section không kèm components.
+ */
+export interface ComponentDiff {
+  added: FormComponent[];
+  changed: { before: FormComponent; after: FormComponent }[];
+  removed: FormComponent[];
+}
+function flattenForDiff(
+  list: FormComponent[],
+  into: Map<string, FormComponent>,
+): Map<string, FormComponent> {
+  for (const component of list) {
+    into.set(component.id, component);
+    if (component.components) flattenForDiff(component.components, into);
+    if (component.detailComponents) {
+      flattenForDiff(component.detailComponents, into);
+    }
+    for (const section of component.tabs ?? component.steps
+      ?? component.sections ?? []) {
+      flattenForDiff(section.components, into);
+    }
+  }
+  return into;
+}
+function ownPropsKey(component: FormComponent): string {
+  const rest: Record<string, unknown> = { ...component };
+  delete rest.components;
+  delete rest.detailComponents;
+  delete rest.tabs;
+  delete rest.steps;
+  delete rest.sections;
+  const sections = component.tabs ?? component.steps
+    ?? component.sections ?? [];
+  const sectionMeta = sections.map((section) => {
+    const meta: Record<string, unknown> = { ...section };
+    delete meta.components;
+    return meta;
+  });
+  return JSON.stringify({ ...rest, sectionMeta });
+}
+export function diffComponents(
+  beforeList: FormComponent[],
+  afterList: FormComponent[],
+): ComponentDiff {
+  const before = flattenForDiff(beforeList, new Map());
+  const after = flattenForDiff(afterList, new Map());
+  const added: FormComponent[] = [];
+  const changed: ComponentDiff['changed'] = [];
+  const removed: FormComponent[] = [];
+  for (const [id, component] of after) {
+    const old = before.get(id);
+    if (!old) added.push(component);
+    else if (ownPropsKey(old) !== ownPropsKey(component)) {
+      changed.push({ before: old, after: component });
+    }
+  }
+  for (const [id, component] of before) {
+    if (!after.has(id)) removed.push(component);
+  }
+  return { added, changed, removed };
+}
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
   text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Đoạn dài', en: 'Textarea' },

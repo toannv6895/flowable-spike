@@ -75,6 +75,7 @@ import {
   removeOutcome,
   advancedPaletteItems,
   canvasDisplayText,
+  diffComponents,
   inspectorTabConfigured,
   isAdvancedPaletteType,
   PaletteMode,
@@ -745,46 +746,13 @@ export function FormBuilder({
   };
   deployRef.current = requestDeploy;
 
-  // Diff thành phần so với snapshot đã deploy (theo id, đệ quy container).
-  const flattenComponents = (
-    list: FormComponent[],
-    into: Map<string, FormComponent>,
-  ) => {
-    for (const component of list) {
-      into.set(component.id, component);
-      if (component.components) flattenComponents(component.components, into);
-      if (component.detailComponents) {
-        flattenComponents(component.detailComponents, into);
-      }
-      for (const section of sectionListOf(component)) {
-        flattenComponents(section.components, into);
-      }
-    }
-    return into;
-  };
+  // Diff thành phần so với snapshot đã deploy; chỉ tính khi modal
+  // mở để tránh stringify toàn bộ cây mỗi render.
   const componentDiff = useMemo(() => {
-    // Chỉ tính khi modal mở: tránh stringify toàn bộ cây mỗi render.
     if (!diffOpen) return null;
     const snapshot = deployedSnapshotRef.current;
     if (!snapshot) return null;
-    const before = flattenComponents(snapshot.components, new Map());
-    const after = flattenComponents(schema.components, new Map());
-    const added: FormComponent[] = [];
-    const changed: { before: FormComponent; after: FormComponent }[] = [];
-    const removed: FormComponent[] = [];
-    for (const [id, component] of after) {
-      const old = before.get(id);
-      if (!old) added.push(component);
-      else if (JSON.stringify(old) !== JSON.stringify(component)) {
-        changed.push({ before: old, after: component });
-      }
-    }
-    for (const [id, component] of before) {
-      if (!after.has(id)) removed.push(component);
-    }
-    return { added, changed, removed };
-    // flattenComponents ổn định theo closure hiện tại.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return diffComponents(snapshot.components, schema.components);
   }, [diffOpen, schema]);
 
   const switchMode = (next: 'drag' | 'json') => {

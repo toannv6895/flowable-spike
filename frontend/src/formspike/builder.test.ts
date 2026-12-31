@@ -11,6 +11,7 @@ import {
   insertComponent,
   isComplexCondition,
   localizedValue,
+  diffComponents,
   inspectorTabConfigured,
   isAdvancedPaletteType,
   moveComponent,
@@ -705,5 +706,33 @@ describe('builder: chấm tab inspector đã cấu hình (UI loop R17)', () => {
     expect(inspectorTabConfigured(c, 'condition')).toBe(true);
     expect(inspectorTabConfigured(c, 'event')).toBe(false);
     expect(inspectorTabConfigured(c, 'datasource')).toBe(false);
+  });
+});
+
+describe('builder: diff modal Thay đổi (UI loop R18)', () => {
+  it('sửa trường con không đếm trùng container cha', () => {
+    const before: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Nhóm',
+      components: [text('a', 'a')],
+    }];
+    const after: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Nhóm',
+      components: [{ ...text('a', 'a'), label: 'Họ tên' }, text('b', 'b')],
+    }];
+    const diff = diffComponents(before, after);
+    expect(diff.changed.map((c) => c.after.id)).toEqual(['a']);
+    expect(diff.added.map((c) => c.id)).toEqual(['b']);
+    expect(diff.removed).toEqual([]);
+  });
+  it('đổi nhãn panel và xoá trường đều thấy', () => {
+    const before: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Nhóm', components: [text('a', 'a')],
+    }];
+    const after: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Thông tin', components: [],
+    }];
+    const diff = diffComponents(before, after);
+    expect(diff.changed.map((c) => c.after.id)).toEqual(['p']);
+    expect(diff.removed.map((c) => c.id)).toEqual(['a']);
   });
 });
