@@ -267,7 +267,9 @@ export function sanitizeProblemText(
     text = text.replace(new RegExp(`^${problem.problemId}:\\s*`), "");
   }
   text = text.replace(/\s*\(HTTP\s+\d+\)/gi, "")
-    .replace(/\bHTTP\s+\d+\b/gi, "").trim();
+    .replace(/\bHTTP\s+\d+\b/gi, "")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "")
+    .replace(/\s{2,}/g, " ").trim();
   if (!text || (problem.problemId && text === problem.problemId)) {
     return null;
   }
@@ -336,4 +338,201 @@ export function mergeLocalTreeProblems(
     });
   }
   return [...backendProblems, ...local];
+}
+
+// --- Gate B: element chưa cấu hình hiện rõ, draft lưu được ----------
+
+/** Nhãn đọc được của component cho thông báo nghiệp vụ. */
+function componentDisplayName(
+  raw: Record<string, unknown>, locale: Locale,
+): string {
+  const label = raw.label;
+  if (typeof label === "string" && label.trim()) return label.trim();
+  if (label && typeof label === "object") {
+    const localized = (label as Record<string, unknown>)[locale]
+      ?? (label as Record<string, unknown>).vi
+      ?? (label as Record<string, unknown>).en;
+    if (typeof localized === "string" && localized.trim()) {
+      return localized.trim();
+    }
+  }
+  return typeof raw.type === "string" ? raw.type : "element";
+}
+
+const blank = (v: unknown): boolean =>
+  v === undefined || v === null
+  || (typeof v === "string" && v.trim() === "");
+const rec = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v)
+    ? v as Record<string, unknown> : null;
+
+/**
+ * Field bắt buộc còn thiếu theo type — gương publish gate phía server
+ * (invalidIframe/invalidLink/invalidQuery/invalidDatasource/
+ * invalidAction/invalidExpression): palette chèn element chưa cấu
+ * hình thì draft vẫn lưu được, nhưng dock phải chỉ đúng element/field
+ * còn thiếu và publish bị chặn tới khi cấu hình đủ.
+ */
+function missingConfigFields(
+  raw: Record<string, unknown>,
+): string[] {
+  const type = typeof raw.type === "string" ? raw.type : "";
+  const fields: string[] = [];
+  const datasource = rec(raw.datasource);
+  if (datasource?.type === "serviceRegistry"
+    && (blank(datasource.serviceKey) || blank(datasource.operationKey))) {
+    fields.push("datasource");
+  }
+  if (datasource?.type === "dataObject" && blank(datasource.definitionKey)) {
+    fields.push("datasource");
+  }
+  const query = rec(raw.query);
+  if (query && blank(query.definitionKey)) fields.push("query");
+  if ((type === "iframe" || type === "pdfViewer" || type === "image"
+    || type === "mediaViewer")
+    && (blank(raw.src)
+      // Ảnh placeholder của palette chưa phải cấu hình thật (gate B).
+      || (type === "image" && typeof raw.src === "string"
+        && raw.src.startsWith("data:image/svg+xml")))) {
+    fields.push("src");
+  }
+  if (type === "link" && blank(raw.href)) fields.push("href");
+  if ((type === "createInstanceButton" || type === "dataObjectTable")
+    && blank(raw.definitionKey) && !fields.includes("query")) {
+    fields.push("definitionKey");
+  }
+  if (type === "userEventListenerButton"
+    && blank(raw.planItemDefinitionId)) {
+    fields.push("planItemDefinitionId");
+  }
+  if (type === "work-action" && blank(raw.actionKey)) {
+    fields.push("actionKey");
+  }
+  if (type === "record" && blank(rec(raw.recordBinding)?.typeKey)) {
+    fields.push("recordBinding");
+  }
+  if (type === "kanban" && blank(rec(raw.kanban)?.typeKey)) {
+    fields.push("kanban");
+  }
+  if (type === "calendar" && blank(rec(raw.calendar)?.typeKey)) {
+    fields.push("calendar");
+  }
+  if (type === "expressionButton" && blank(raw.expression)) {
+    fields.push("expression");
+  }
+  if ((type === "select" || type === "radio" || type === "checkboxGroup"
+    || type === "multiSelect")
+    && (!Array.isArray(raw.options) || raw.options.length === 0)
+    && !datasource) {
+    fields.push("options");
+  }
+  return fields;
+}
+
+/** Mọi element chưa cấu hình trong cây, kèm path/elementId/field. */
+export function unconfiguredProblems(
+  components: readonly unknown[], locale: Locale,
+): FormProblem[] {
+  const problems: FormProblem[] = [];
+  const walk = (list: readonly unknown[], prefix: string): void => {
+    list.forEach((item, index) => {
+      const raw = rec(item);
+      if (!raw) return;
+      const path = `${prefix}[${index}]`;
+      const name = componentDisplayName(raw, locale);
+      for (const field of missingConfigFields(raw)) {
+        const message = locale === "vi"
+          ? `${name} chưa cấu hình đủ để xuất bản.`
+          : `${name} is not fully configured for publishing.`;
+        problems.push({
+          problemId: "unconfigured", code: "unconfigured", path,
+          elementId: typeof raw.id === "string" ? raw.id : undefined,
+          field, message, description: message,
+          suggestion: locale === "vi"
+            ? "Chọn thành phần này và bổ sung cấu hình còn thiếu, hoặc xoá nó trước khi xuất bản. Bản nháp vẫn lưu được."
+            : "Select this component and complete the missing configuration, or remove it before publishing. The draft can still be saved.",
+        });
+      }
+      if (Array.isArray(raw.components)) {
+        walk(raw.components, `${path}.components`);
+      }
+      if (Array.isArray(raw.detailComponents)) {
+        walk(raw.detailComponents, `${path}.detailComponents`);
+      }
+      for (const key of ["tabs", "steps", "sections"] as const) {
+        const groups = raw[key];
+        if (!Array.isArray(groups)) continue;
+        groups.forEach((group, groupIndex) => {
+          const children = rec(group)?.components;
+          if (Array.isArray(children)) {
+            walk(children, `${path}.${key}[${groupIndex}].components`);
+          }
+        });
+      }
+    });
+  };
+  walk(components, "components");
+  return problems;
+}
+
+/**
+ * Dock live gate B: lỗi cây local + chưa cấu hình hiện ngay khi chèn/
+ * sửa (không chờ bấm Kiểm tra), gộp với problem server khi publish bị
+ * chặn; trùng path+field (hoặc code+path) chỉ hiện một lần, bản
+ * server thắng vì là phán quyết publish thật.
+ */
+export function liveDefinitionProblems(
+  serverProblems: readonly FormProblem[],
+  components: readonly unknown[],
+  modelType: "form" | "page",
+  locale: Locale,
+): FormProblem[] {
+  const seen = new Set<string>();
+  const keyOf = (p: FormProblem): string =>
+    `${p.path ?? ""}|${p.field ?? p.code ?? p.problemId ?? ""}`;
+  const merged: FormProblem[] = [];
+  for (const problem of serverProblems) {
+    seen.add(keyOf(problem));
+    merged.push(problem);
+  }
+  const local = [
+    ...unconfiguredProblems(components, locale),
+    ...mergeLocalTreeProblems([], components, modelType, locale),
+  ];
+  for (const problem of local) {
+    if (seen.has(keyOf(problem))) continue;
+    // Server đã báo cùng path (field khác tên) thì không nhân đôi.
+    if (problem.path && serverProblems.some(
+      (p) => p.path === problem.path)) continue;
+    seen.add(keyOf(problem));
+    merged.push(problem);
+  }
+  return merged;
+}
+
+/** Path dạng components[0].tabs[1].components[2] -> id element đích. */
+export function resolveProblemElementId(
+  problem: FormProblem, components: readonly unknown[],
+): string | null {
+  if (problem.elementId) return problem.elementId;
+  if (!problem.path) return null;
+  const tokens = problem.path.match(/[a-zA-Z]+|\d+/g) ?? [];
+  let current: unknown = components;
+  let node: Record<string, unknown> | null = null;
+  for (const token of tokens) {
+    if (/^\d+$/.test(token)) {
+      if (!Array.isArray(current)) return null;
+      current = current[Number(token)];
+      node = rec(current);
+    } else {
+      node = rec(current);
+      if (!node) return null;
+      // Token cuối là field (components[2].src): element là node này.
+      if (!["components", "detailComponents", "tabs", "steps",
+        "sections"].includes(token)) break;
+      current = node[token];
+    }
+  }
+  const id = rec(current)?.id ?? node?.id;
+  return typeof id === "string" && id ? id : null;
 }

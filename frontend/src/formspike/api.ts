@@ -322,6 +322,30 @@ export const workApi = {
     }),
   }),
 
+  // Gate B: lưu nháp server (element chưa cấu hình vẫn lưu được) và
+  // xuất bản qua publish gate (chặn structured error element/field).
+  savePageDraft: (
+    identity: Identity, page: PageSchema | UnifiedPageSchema,
+  ) => requestJson<unknown>(
+    identity, `${pageDefinitionUrl(page.key)}?draft=true`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...unifiedPagePayload(page),
+        expectedVersion: page.version ?? 0,
+      }),
+    }),
+
+  publishPageDefinition: (
+    identity: Identity, page: PageSchema | UnifiedPageSchema,
+  ) => requestJson<unknown>(
+    identity, `${pageDefinitionUrl(page.key)}/publish`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ...unifiedPagePayload(page),
+        expectedVersion: page.version ?? 0,
+      }),
+    }),
+
   // Builder: danh sách definition, validate, deploy version mới (PUT).
   listFormDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>
     normalizeFormDefinitionList(await requestJson<unknown>(identity, FORM_DEFINITIONS_URL)),
@@ -339,6 +363,25 @@ export const workApi = {
         ...schema, expectedVersion: schema.version ?? 0,
       }),
     }),
+
+  // Gate B: lưu nháp server + xuất bản qua publish gate (như Page).
+  saveFormDraft: (identity: Identity, schema: FormSchema) =>
+    requestJson<unknown>(
+      identity, `${formDefinitionUrl(schema.key)}?draft=true`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...schema, expectedVersion: schema.version ?? 0,
+        }),
+      }),
+
+  publishFormDefinition: (identity: Identity, schema: FormSchema) =>
+    requestJson<unknown>(
+      identity, `${formDefinitionUrl(schema.key)}/publish`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...schema, expectedVersion: schema.version ?? 0,
+        }),
+      }),
 
   // Work form scope theo process/case instance.
   listProcessInstances: async (

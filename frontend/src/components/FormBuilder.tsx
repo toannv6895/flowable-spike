@@ -18,8 +18,10 @@ import {
   recordBuilderHistory, redoBuilderHistory, undoBuilderHistory,
 } from './builderHistory';
 import {
-  draftStatus, formatDraftTime, mergeLocalTreeProblems,
+  draftStatus, formatDraftTime, liveDefinitionProblems,
+  mergeLocalTreeProblems, resolveProblemElementId,
   reviewDeployChanges, shouldWarnBeforeUnload,
+  unconfiguredProblems,
 } from './builderLifecycle';
 import {
   ColumnExtraFieldsEditor, DatatableExtrasEditor, QueryDatasourceEditor,
@@ -973,6 +975,40 @@ export function FormBuilder({
       + tr('formBuilder.ifTheKeyAlreadyExistsDeployCreates'));
   };
 
+  // Gate B: Lưu nháp = nháp cục bộ + nháp server (?draft=true);
+  // element chưa cấu hình vẫn lưu được, chỉ publish mới bị chặn.
+  // Server lỗi thì vẫn giữ nháp cục bộ và nói rõ chưa lên server.
+  const unconfiguredCount = unconfiguredProblems(
+    schema.components ?? [], locale).length;
+  const saveDraftServer = async () => {
+    const localSaved = saveDraftNow();
+    if (jsonError) {
+      setMessage(tr('formBuilder.jsonInvalidReason'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const draftBody = isPage
+        ? await workApi.savePageDraft(identity, schema as never)
+        : await workApi.saveFormDraft(identity, schema);
+      const draftProblems = extractProblems(draftBody);
+      if (draftProblems.length > 0) setProblems(draftProblems);
+      setMessage(unconfiguredCount > 0
+        ? tr('formBuilder.draftSavedUnconfigured', [unconfiguredCount])
+        : tr('formBuilder.draftSaved'));
+    } catch (error) {
+      if (error instanceof FormApiError && error.problems.length > 0) {
+        setProblems(error.problems);
+        setProblemsOpen(true);
+      }
+      setMessage(localSaved
+        ? tr('formBuilder.draftSavedLocalOnly')
+        : tr('formBuilder.draftSaveFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const validate = async () => {
     if (jsonError) {
       // JSON hỏng: không kiểm tra bản hợp lệ cũ rồi báo đạt giả.
@@ -1045,9 +1081,11 @@ export function FormBuilder({
     setBusy(true);
     setMessage(null);
     try {
+      // Gate B: xuất bản qua publish gate; element chưa cấu hình bị
+      // chặn structured error, bản nháp đã lưu không bị mất.
       const body = isPage
-        ? await workApi.deployPageDefinition(identity, deploySchema as never)
-        : await workApi.deployFormDefinition(identity, deploySchema);
+        ? await workApi.publishPageDefinition(identity, deploySchema as never)
+        : await workApi.publishFormDefinition(identity, deploySchema);
       const deployed = (isPage
         ? normalizeUnifiedPageDefinition(body, schema.key)
         : normalizeFormDefinition(body, schema.key)) ?? deploySchema;
@@ -1066,8 +1104,10 @@ export function FormBuilder({
       onDeployed?.(deployed, version);
       void refreshDefinitions();
     } catch (error) {
-      if (error instanceof FormApiError && error.problems.length > 0) {
-        setProblems(error.problems);
+      const blockedProblems = error instanceof FormApiError
+        ? error.problems : [];
+      if (blockedProblems.length > 0) {
+        setProblems(blockedProblems);
         setProblemsOpen(true);
       }
       if (error instanceof FormApiError
@@ -1077,6 +1117,11 @@ export function FormBuilder({
         draftConflictRef.current = true;
         saveDraftNow();
         setMessage(tr('formBuilder.deployConflict'));
+      } else if (blockedProblems.length > 0) {
+        // Publish bị chặn structured: thông báo nghiệp vụ + dock chỉ
+        // đúng element, không mã thô/UUID/HTTP.
+        setMessage(tr('formBuilder.publishBlockedUnconfigured',
+          [blockedProblems.length]));
       } else {
         setMessage(tr('formBuilder.deployFailed', [describeError(error)]));
       }
@@ -1229,7 +1274,14 @@ export function FormBuilder({
         : status.kind === 'json-invalid'
           ? tr('formBuilder.jsonInvalidStatus')
           : tr('formBuilder.statusNotDeployed');
-  const dockProblems = problems ?? [];
+  // Gate B: dock live — element chưa cấu hình/lỗi cây hiện ngay khi
+  // chèn hoặc sửa, không chờ Kiểm tra; problem server (publish bị
+  // chặn) gộp vào, không nhân đôi cùng element.
+  const dockProblems = useMemo(
+    () => liveDefinitionProblems(
+      problems ?? [], schema.components ?? [],
+      isPage ? 'page' : 'form', locale),
+    [problems, schema.components, isPage, locale]);
   const dockCount = dockProblems.length + (jsonError ? 1 : 0);
   // Cấu hình nâng cao đã có: Đơn giản hiện badge + xem chỉ-đọc ở dock
   // thay vì giấu lặng; sửa thường không chạm các trường này.
@@ -1309,7 +1361,7 @@ export function FormBuilder({
           <DsIconBtn label={tr('formBuilder.formSettings')} active={settingsOpen}
             onClick={() => setSettingsOpen(true)} icon={<SettingOutlined />} dataIcon="gear" />
           <span className="builder-topbar-sep" aria-hidden />
-          <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy || !dirty} aria-label={tr('formBuilder.saveDraft')} title={draftSavedAt ? tr('formBuilder.draftSavedAt', [new Date(draftSavedAt).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US')]) : tr('formBuilder.saveDraft')} onClick={() => setMessage(saveDraftNow() ? tr('formBuilder.draftSaved') : tr('formBuilder.draftSaveFailed'))}>
+          <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy || !dirty} aria-label={tr('formBuilder.saveDraft')} title={draftSavedAt ? tr('formBuilder.draftSavedAt', [new Date(draftSavedAt).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US')]) : tr('formBuilder.saveDraft')} onClick={() => void saveDraftServer()}>
             {tr('formBuilder.saveDraft')}</Btn>
           <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy} aria-label={tr('common.validate')} onClick={() => void validate()}>
             {tr('common.validate')}</Btn>
@@ -1353,7 +1405,15 @@ export function FormBuilder({
                 {jsonError && (
                   <div role="alert">{jsonError} {tr('formBuilder.jsonInvalidReason')}</div>
                 )}
-                <FormProblems problems={dockProblems} />
+                <FormProblems problems={dockProblems}
+                  onSelectProblem={(problem) => {
+                    const id = resolveProblemElementId(
+                      problem, schema.components ?? []);
+                    if (id) {
+                      setSelectedId(id);
+                      setProblemsOpen(false);
+                    }
+                  }} />
               </>
             )}
           </div>
