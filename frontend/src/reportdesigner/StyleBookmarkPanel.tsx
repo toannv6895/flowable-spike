@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import type { Identity } from "../api/types";
 import { setSharedStyleCatalog } from "./designerModel";
+import { PropRowGate } from "./PropSection";
+import { styleKeyChanged } from "./propChanged";
 import {
   fetchSharedStyles, fetchTenantFonts, publishSharedStyle,
   uploadTenantFont, type SharedStyleInfo, type TenantFontInfo,
@@ -79,6 +81,11 @@ type Props = {
   patchPrimary?: (patch: Partial<ReportElement>) => void;
   locked?: boolean;
   identity?: Identity;
+  /** S6: PropSection's changed scan reads element props and
+   *  cannot see inside this component, so the designer passes
+   *  styleKeyChanged(primary) here for the section to surface
+   *  in Basic; the row gate below uses the same predicate. */
+  surfaceChanged?: boolean;
 };
 
 export function StyleBookmarkPanel({
@@ -268,10 +275,21 @@ export function StyleBookmarkPanel({
 
   const bookmark = primary.bookmark;
   const anchors = bookmarkAnchors(value);
+  const styleChanged = styleKeyChanged(primary);
   return (
     <div data-parity28-e="element">
-      <div className="rd-row">
-        <span>{t("reportPanels.gapStyleName")}</span>
+      <PropRowGate label={t("reportPanels.gapStyleName")}
+        surfaceChanged={styleChanged}>
+      <div className="rd-row" data-ui-gate-prop="element.style-key"
+        data-ui-gate-prop-changed={styleChanged ? "" : undefined}
+        data-ui-gate-prop-surface={styleChanged ? "" : undefined}>
+        <span>
+          {styleChanged && (
+            <i className="rd-prop-marker" aria-hidden
+              data-ui-gate-prop-marker="" />
+          )}
+          {t("reportPanels.gapStyleName")}
+        </span>
         <Select size="small" className="rd-grow" disabled={locked}
           aria-label={t("reportPanels.gapStyleName")}
           value={primary.styleKey ?? ""}
@@ -283,7 +301,9 @@ export function StyleBookmarkPanel({
             styleKey: key || undefined,
           })} />
       </div>
+      </PropRowGate>
       {ROTATABLE_TYPES.has(primary.type) && (
+        <PropRowGate label={t("reportPanels.elementRotation")}>
         <div className="rd-row">
           <span>{t("reportPanels.elementRotation")}</span>
           <Select size="small" className="rd-grow" disabled={locked}
@@ -296,8 +316,10 @@ export function StyleBookmarkPanel({
               rotationDeg: deg === 0 ? undefined : deg,
             })} />
         </div>
+        </PropRowGate>
       )}
       {bookmarkApplies(primary.type) && (
+      <PropRowGate label={t("reportPanels.gapBookmark")}>
       <div className="rd-row">
         <span>{t("reportPanels.gapBookmark")}</span>
         <Switch size="small" disabled={locked} style={{ flex: "none", width: 44 }}
@@ -316,9 +338,10 @@ export function StyleBookmarkPanel({
             } : undefined,
           })} />
       </div>
+      </PropRowGate>
       )}
       {bookmark && (
-        <>
+        <PropRowGate label={t("reportPanels.gapBookmarkLabel")}>
           <div className="rd-row">
             <Input size="small" className="rd-grow" disabled={locked}
               maxLength={REPORT_LIMITS.bookmarkLabelMaxLength}
@@ -339,10 +362,10 @@ export function StyleBookmarkPanel({
                 bookmark: { ...bookmark, level: level as 1 | 2 | 3 },
               })} />
           </div>
-
-        </>
+        </PropRowGate>
       )}
       {primary.type === "HYPERLINK" && anchors.length > 0 && (
+        <PropRowGate label={t("reportPanels.gapInternalAnchor")}>
         <div className="rd-row">
           <span>{t("reportPanels.gapInternalAnchor")}</span>
           <Select size="small" className="rd-grow" disabled={locked}
@@ -357,6 +380,7 @@ export function StyleBookmarkPanel({
                 : { url: primary.hyperlink?.url ?? "https://example.com" },
             })} />
         </div>
+        </PropRowGate>
       )}
     </div>
   );

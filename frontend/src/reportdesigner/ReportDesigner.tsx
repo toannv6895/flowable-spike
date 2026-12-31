@@ -4641,7 +4641,16 @@ export default function ReportDesigner({
       { id: "data.sort", changed: (value.dataset.sort ?? []).some(
           (s) => !(value.groups ?? []).some((g) => g.field === s.field)) })}
       {(value.groups ?? []).map((group, groupIndex) => (
-        <div key={group.key} className="rd-checks">
+        <div key={group.key} className="rd-checks"
+          data-ui-gate-prop={`data.group-display-${groupIndex + 1}`}
+          data-ui-gate-prop-changed={groupDisplayChanged(group,
+            value.dataset.detail
+              ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS")
+            ? "" : undefined}
+          data-ui-gate-prop-surface={groupDisplayChanged(group,
+            value.dataset.detail
+              ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS")
+            ? "" : undefined}>
           <Select size="small" disabled={locked}
             aria-label={t('reportDesigner.groupDisplayMode',
               [groupIndex + 1])}
@@ -8946,6 +8955,7 @@ export default function ReportDesigner({
             extra={infoTip(t('reportPanels.styleLibraryHint'))}>
             <StyleBookmarkPanel value={value} emit={emit}
               primary={primary} patchPrimary={patchPrimary}
+              surfaceChanged={styleKeyChanged(primary)}
               identity={identity}
               locked={locked} />
           </PropSection>
