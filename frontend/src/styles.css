@@ -124,35 +124,28 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
    200/240/216/252px chồng nhau trước đây đã gỡ, computed diff ở
    evidence pageform-p1-canvas, rollback = revert cụm này. */
 .builder-layout {
-  display: grid;
-  gap: 16px; align-items: start;
+  display: grid; align-items: start;
 }
-.builder-palette-item {
-  display: block; width: 100%; text-align: left; margin-bottom: 8px;
+.builder-palette-item { width: 100%; text-align: left;
   background: var(--surface-2); color: var(--text);
-  border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 9px;
   cursor: grab;
 }
 .builder-palette-item:active { cursor: grabbing; }
 .builder-canvas {
   border: 1px dashed var(--border); border-radius: var(--radius);
-  padding: 10px; min-height: 120px; background: var(--bg);
+  padding: 10px; background: var(--bg);
 }
 .builder-item {
-  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: grab;
+  display: flex;
+  border-radius: 10px; cursor: grab;
 }
-.builder-item.selected { border-color: var(--accent); outline: 1px solid var(--accent); }
-.builder-item.drop-before { box-shadow: 0 -3px 0 var(--accent); }
-.builder-item.drop-after { box-shadow: 0 3px 0 var(--accent); }
 .builder-grip { color: var(--muted); cursor: grab; }
-.builder-item-label { font-weight: 600; }
 .builder-item-actions { margin-left: auto; display: flex; gap: 6px; }
-.btn.builder-mini { padding: 4px 10px; font-size: 12px; }
+.btn.builder-mini { font-size: 12px; }
 .builder-properties {
   background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 14px;
+  border-radius: var(--radius);
 }
 .builder-check {
   display: inline-flex; gap: 6px; align-items: center;
@@ -180,7 +173,6 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 /* --- Form editor UX redesign (friendly) --- */
 .builder-palette { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; padding-right: 4px; }
 .builder-palette-search { margin-bottom: 8px; }
-.builder-palette-group { margin-bottom: 12px; }
 .builder-palette-group-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 0 6px; }
 .builder-palette-item { display: flex; align-items: center; gap: 8px; }
 .builder-palette-item code { margin-left: auto; font-size: 11px; }
@@ -189,13 +181,12 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-canvas, .builder-nested { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
 .builder-canvas { min-height: 180px; }
 .builder-item { position: relative; margin-bottom: 0; transition: border-color .12s, box-shadow .12s; }
-.builder-item:hover { border-color: var(--accent); }
-.builder-item.selected { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: 0 4px 18px rgba(79,140,255,.25); }
+.builder-item.selected { outline-offset: 1px; }
 .builder-item.drop-before { box-shadow: 0 -4px 0 var(--success); }
 .builder-item.drop-after { box-shadow: 0 4px 0 var(--success); }
 .builder-drag-ghost { position: fixed; top: -100px; left: -100px; background: var(--accent); color: var(--ds-surface); padding: 8px 14px; border-radius: 9px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.4); pointer-events: none; z-index: 9999; }
-.builder-floating-toolbar { position: absolute; top: -16px; right: 8px; z-index: 5; display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--accent); border-radius: 999px; padding: 3px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
-.builder-floating-toolbar button { background: transparent; border: none; color: var(--text); border-radius: 999px; padding: 3px 9px; font-size: 12px; }
+.builder-floating-toolbar { position: absolute; z-index: 5; display: flex; border: 1px solid var(--accent); }
+.builder-floating-toolbar button { background: transparent; border: none; color: var(--text); }
 .builder-floating-toolbar button:hover:not(:disabled) { background: var(--surface-2); }
 .builder-floating-toolbar button.active { background: var(--accent); color: var(--ds-surface); }
 .builder-floating-toolbar button:disabled { opacity: .35; cursor: not-allowed; }
@@ -221,7 +212,6 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-preview-frame.device-mobile { max-width: 390px; box-shadow: 0 10px 36px rgba(0,0,0,.35); }
 .builder-mock { display: inline-flex; align-items: center; color: var(--muted); font-size: 13px; }
 .mock-input, .mock-textarea { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; min-width: 130px; justify-content: space-between; }
-.builder-mock.mock-select { gap: 8px; }
 .mock-textarea { min-height: 38px; align-items: flex-start; }
 .mock-heading { font-size: 16px; font-weight: 700; color: var(--text); display: block; width: 100%; }
 .mock-divider { flex: 1 1 80px; border-top: 1px solid var(--border); }
@@ -248,28 +238,20 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
    nên sáng/tối đều rõ mà không chói; overlay không nhận pointer event. */
 .builder-canvas, .builder-nested { position: relative; }
 .builder-grid-overlay {
-  position: absolute; inset: 0; display: flex; pointer-events: none;
+  position: absolute; inset: 0; pointer-events: none;
   z-index: 0; border-radius: inherit; overflow: hidden;
-  /* Đường ngang theo hàng: nét đứt mờ mỗi 56px (chiều cao hàng component). */
-  background-image: repeating-linear-gradient(to bottom,
-    transparent 0, transparent 55px,
-    color-mix(in srgb, var(--border) 55%, transparent) 55px,
-    color-mix(in srgb, var(--border) 55%, transparent) 56px);
 }
 .builder-grid-column {
   flex: 1 1 0; position: relative;
-  border-left: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
 }
 .builder-grid-column:last-child {
   border-right: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
 }
 .builder-grid-column.highlighted {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
   border-left-color: var(--accent);
 }
 .builder-grid-label {
-  position: absolute; top: 2px; left: 50%; transform: translateX(-50%);
-  font-size: 10px; font-weight: 600; color: var(--muted); opacity: .75;
+  position: absolute; left: 50%; transform: translateX(-50%); font-weight: 600; color: var(--muted);
 }
 .builder-grid-highlight-label {
   position: absolute; bottom: 4px; text-align: center;
@@ -294,13 +276,13 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 }
 
 /* 4 điểm UX từ ảnh mẫu: top bar, tree panel, Field/Form settings, giấy. */
-.builder-topbar { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+.builder-topbar { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .builder-topbar-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 16px; }
 .builder-dirty { font-size: 12px; color: var(--muted); }
 .builder-dirty.is-dirty { color: var(--warning); font-weight: 700; }
 .builder-topbar-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .builder-topbar-sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
-.btn.builder-deploy { padding: 8px 18px; font-size: 14px; box-shadow: 0 4px 16px rgba(79,140,255,.45); }
+.btn.builder-deploy { padding: 8px 18px; font-size: 14px; }
 .builder-left-tabs, .builder-settings-tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
 .builder-left-tab, .builder-settings-tab { flex: 1; background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 999px; padding: 6px 10px; font-size: 13px; font-weight: 600; }
 .builder-left-tab:hover, .builder-settings-tab:hover { color: var(--text); }
@@ -315,12 +297,10 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-tree-root { width: 100%; font-weight: 700; margin-bottom: 6px; }
 .builder-tree-root.selected { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .builder-tree-section { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 6px 0 2px; }
-.builder-canvas-stage { background: color-mix(in srgb, var(--bg) 72%, black); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 18px; }
-.builder-paper { margin: 0 auto; background: color-mix(in srgb, var(--surface) 86%, white); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 18px 48px rgba(0,0,0,.5); padding: 18px; transition: max-width .2s; }
-.builder-paper.device-desktop { max-width: 100%; }
+.builder-paper { margin: 0 auto; transition: max-width .2s; }
 .builder-paper.device-tablet { max-width: 768px; }
 .builder-paper.device-mobile { max-width: 390px; }
-.builder-paper .builder-canvas { border: none; background: transparent; padding: 6px; }
+.builder-paper .builder-canvas { border: none; background: transparent; }
 
 /* Giảm chữ, icon toolbar gọn (ui-ux-notes.md). */
 .app { max-width: 1440px; padding: 14px 16px 40px; }
@@ -357,8 +337,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-layout { gap: 12px; }
 .builder-center { min-width: 0; }
 .builder-panel-rail { position: sticky; top: 12px; display: flex; justify-content: center; padding-top: 4px; }
-.builder-canvas-stage { padding: 12px; overflow: auto; }
-.builder-paper { padding: 14px; }
+.builder-canvas-stage { overflow: auto; }
 .builder-paper.device-desktop { width: 100%; max-width: 1400px; }
 .builder-paper.device-tablet { width: min(768px, 100%); }
 .builder-paper.device-mobile { width: min(390px, 100%); }
@@ -375,9 +354,8 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
   }
   .builder-layout.left-collapsed { grid-template-columns: 44px minmax(0, 1fr); }
 }
-.builder-mode-toggle { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; }
-.builder-mode-toggle button { background: transparent; border: none; color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
-.builder-mode-toggle button.active { background: var(--accent); color: var(--ds-surface); }
+.builder-mode-toggle { display: inline-flex; border: 1px solid var(--border); padding: 3px; gap: 2px; }
+.builder-mode-toggle button { background: transparent; border: none; color: var(--muted); font-size: 13px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
 .layout.design-layout { grid-template-columns: 320px minmax(0, 1fr); gap: 12px; }
 .layout.design-layout.models-collapsed { grid-template-columns: 44px minmax(0, 1fr); }
 .design-editor { min-width: 0; }
@@ -388,14 +366,12 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-palette-group { margin-bottom: 10px; }
 button.builder-palette-group-title {
   display: flex; align-items: center; gap: 5px; width: 100%;
-  background: transparent; border: none; padding: 4px 2px; margin: 6px 0 6px;
-  font-size: 12px; font-weight: 700; text-transform: uppercase;
-  letter-spacing: .05em; color: var(--muted); text-align: left;
+  background: transparent; border: none; padding: 4px 2px; margin: 6px 0 6px; text-align: left;
 }
 button.builder-palette-group-title:hover { color: var(--text); }
 button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px; }
 .builder-palette-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  display: grid;
 }
 .builder-block-palette-grid {
   display: flex; flex-wrap: wrap; gap: 6px;
@@ -403,33 +379,26 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 .builder-block-palette-grid .builder-palette-tile { width: 84px; }
 .builder-palette-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 5px; min-height: 64px; padding: 9px 4px 7px;
-  background: var(--surface-2); color: var(--text);
-  border: 1px solid var(--border); border-radius: 10px; cursor: grab;
+  gap: 5px; color: var(--text);
+  border: 1px solid var(--border); cursor: grab;
   transition: border-color .12s, transform .12s, background .12s;
-}
-.builder-palette-tile:hover {
-  border-color: var(--accent); transform: translateY(-1px);
 }
 .builder-palette-tile:active { cursor: grabbing; transform: scale(.97); }
 .builder-palette-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.builder-palette-tile-icon { font-size: 20px; line-height: 1; color: var(--accent); }
+.builder-palette-tile-icon { line-height: 1; }
 .builder-palette-tile-label {
-  font-size: 11px; line-height: 1.25; text-align: center; color: var(--text);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden; overflow-wrap: break-word; word-break: normal;
+  font-size: 11px; text-align: center; color: var(--text); word-break: normal;
 }
 
 /* Canvas tối giản như ảnh mẫu: chỉ label + control mock như form thật,
    chi tiết type/variable/điều kiện nằm ở Field Settings khi click. */
 .builder-item {
   flex-direction: column; align-items: stretch; gap: 5px;
-  padding: 10px 12px; background: transparent; border-color: transparent;
+  padding: 10px 12px; border-color: transparent;
 }
 .builder-canvas.grid-on > .builder-item,
 .builder-nested.grid-on > .builder-item { background: transparent; }
 .builder-item:hover { border-color: var(--border); }
-.builder-item.selected { border-color: var(--accent); }
 .builder-item-label { font-size: 13px; font-weight: 600; }
 .builder-item .builder-mock { width: 100%; }
 .builder-item .mock-input, .builder-item .mock-textarea,
@@ -472,7 +441,7 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 .status-dot.clean { background: var(--success); color: var(--success); }
 .status-dot.dirty { background: var(--warning); color: var(--warning); }
 .status-dot.new { background: var(--danger); color: var(--danger); }
-.builder-topbar { min-height: 52px; padding: 8px 14px; }
+.builder-topbar { min-height: 52px; }
 .builder-topbar-title, .builder-topbar-tools { align-items: center; }
 .builder-topbar .btn.builder-mini, .builder-topbar .btn.builder-deploy { height: 32px; }
 .ant-drawer-content, .ant-drawer-header { background: var(--surface) !important; color: var(--text); }
@@ -2421,7 +2390,7 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 
 /* CMMN wave1: toolbar controls share one 32px row height/baseline. */
 .modeling-toolbar .builder-mode-toggle { height: 32px; box-sizing: border-box; align-items: center; }
-.modeling-toolbar .btn.builder-mini { height: 32px; box-sizing: border-box; }
+.modeling-toolbar .btn.builder-mini { box-sizing: border-box; }
 .modeling-toolbar .bpmn-search { height: 32px; box-sizing: border-box; align-items: center; }
 .lifecycle-alt-empty { margin-top: 14px; }
 .lifecycle-chevrons, .lifecycle-cols { justify-content: start; }
@@ -2770,7 +2739,6 @@ input[type="checkbox"]{width:16px;height:16px;flex:0 0 16px;margin:0;accent-colo
 .create-type-group{margin-bottom:10px}
 .create-type-group-label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
 @media (max-width:640px){
-  .modeling-toolbar .builder-mode-toggle{flex:none}
   .modeling-toolbar .builder-mode-toggle button{white-space:nowrap;padding:5px 9px}
   .modeling-toolbar .cmmn-primary-action{position:static;white-space:nowrap;box-shadow:none}
   .modeling-toolbar .icon-btn{flex:none}
@@ -3023,7 +2991,7 @@ button.hub-chip.selected{background:var(--ds-primary);border-color:var(--ds-prim
   .modeling-toolbar::-webkit-scrollbar { height:10px; }
   .modeling-toolbar::-webkit-scrollbar-thumb { background:var(--ds-frame); border-radius:4px; }
   .modeling-toolbar .icon-btn { width:40px; height:40px; flex:none; }
-  .modeling-toolbar .btn.builder-mini { height:40px; flex:none; }
+  .modeling-toolbar .btn.builder-mini { flex:none; }
   .modeling-toolbar .builder-mode-toggle { height:40px; flex:none; }
   .modeling-toolbar .builder-mode-toggle button { min-height:40px; }
   /* Palette strip: visible horizontal scrollbar = scroll cue,
@@ -3108,7 +3076,6 @@ button.hub-chip.selected{background:var(--ds-primary);border-color:var(--ds-prim
 .work-stage-stepper{justify-content:flex-start}
 .work-stage{flex:1 1 0;max-width:240px}
 
-
 /* CMMN dev round1 (vote 2026-12-19 ui-1..7): loading never claims 0,
    problems panel in flow (never covers the properties panel), long
    names wrap/ellipsis instead of horizontal scroll, mobile diagram
@@ -3156,7 +3123,6 @@ button.hub-chip.selected{background:var(--ds-primary);border-color:var(--ds-prim
 @media (max-width:640px){
   .modeling-toolbar{gap:4px}
   .modeling-toolbar .icon-btn{width:36px;height:36px}
-  .modeling-toolbar .btn.builder-mini{height:36px;padding:0 10px}
   .lifecycle-step{max-width:100%}
 }
 .lifecycle-step{max-width:560px}
@@ -3691,7 +3657,6 @@ body .ant-picker-focused{border-color:var(--ds-primary);
 .btn[aria-busy="true"],.ui-btn[aria-busy="true"]{cursor:wait}
 .btn.small,.btn.builder-mini,.ui-btn.small{min-height:var(--ds-control-h-sm);
   padding:3px 10px;font-size:var(--ds-font-sm)}
-.modeling-toolbar .btn.builder-mini{height:var(--ds-control-h);min-height:var(--ds-control-h)}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;
   width:var(--ds-control-h);height:var(--ds-control-h);flex:0 0 auto;
   border-radius:var(--ds-radius);border:1px solid transparent;background:transparent;
@@ -4317,9 +4282,7 @@ button.bpmn-palette-title{min-height:28px;height:28px;font-size:11px;
 .bpmn-palette-title .anticon{font-size:12px}
 .lifecycle-add-stage{height:32px;min-height:32px;padding:0 12px;
   display:inline-flex;align-items:center;justify-content:center}
-.builder-palette-tile{min-height:64px;height:64px;box-sizing:border-box}
-.builder-palette-tile-label{white-space:nowrap;overflow:hidden;
-  text-overflow:ellipsis;max-width:100%;line-height:16px}
+.builder-palette-tile{box-sizing:border-box}
 @media (max-width:760px){
   .design-home-tile{min-height:88px;height:88px}
   .design-recent-models{grid-template-columns:1fr}
@@ -4521,8 +4484,7 @@ body .ant-input-number-handler-wrap{width:24px}
     grid-template-columns:repeat(auto-fit,minmax(200px,1fr))!important}
   /* Form/Page mobile: palette khong chan canvas (thu gon chieu cao,
      cuon trong co cue), canvas len truoc panel thuoc tinh. */
-  .builder-palette{max-height:40dvh;overflow-y:auto;scrollbar-width:thin}
-  .builder-layout>.builder-center{order:-1}
+  .builder-palette{overflow-y:auto;scrollbar-width:thin}
   .lifecycle-add-stage{height:40px;min-height:40px}
   .lifecycle-chevron{height:40px;min-height:40px}
 }
@@ -4655,7 +4617,7 @@ button.work-case-summary-item:hover{border-color:var(--accent,var(--ds-primary))
 /* FP-01: palette Form 2 cot (tile ~110px thay 72px), nhan day du
    toi 2 dong, khong nowrap ellipsis; tile cao theo nhan. */
 .builder-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.builder-palette-tile{height:auto;min-height:64px;padding:8px 6px}
+.builder-palette-tile{padding:8px 6px}
 .builder-palette-tile-label{white-space:normal;overflow:hidden;
   text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;
   -webkit-box-orient:vertical;overflow-wrap:break-word;
@@ -5468,7 +5430,6 @@ body .ant-input-number .ant-input-number-input{
   .hub-env-subdomain .ant-input-group-wrapper{flex:1 1 100%}
 }
 
-
 /* Ma trận phân quyền khu vực × hành động: cuộn ngang trên
    mobile, cột khu vực dính trái (sticky) kèm bóng phân tách. */
 .hub-rbac-matrix-panel{min-width:0}
@@ -5602,7 +5563,6 @@ body .ant-input-search>.ant-btn{
    mot chieu cao, toolbar editor/builder mot thang control 32. */
 .design-home-tile{height:auto;min-height:88px;justify-content:flex-start}
 .design-home-tile>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.builder-palette-tile{height:76px;min-height:76px}
 .modeling-toolbar .ant-btn-sm,.builder-topbar .ant-btn-sm{height:var(--ds-control-h);min-height:var(--ds-control-h)}
 .modeling-toolbar .ant-segmented,.builder-topbar .ant-segmented{min-height:var(--ds-control-h);align-items:center}
 .modeling-toolbar .ant-segmented-item-label,.builder-topbar .ant-segmented-item-label{min-height:calc(var(--ds-control-h) - 4px);line-height:calc(var(--ds-control-h) - 4px);display:flex;align-items:center}
@@ -5918,21 +5878,20 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
    Cho-bien thu gon, mo san Cong viec, moi tieu de nhom vua palette.
    Toolbar editor/builder mot thang 32px. Chi desktop; mobile giu
    rule cu phia tren. */
-.builder-palette-tile{height:56px;min-height:56px}
 @media (min-width:761px){
   .builder-layout{grid-template-columns:252px minmax(0,1fr) 292px;gap:12px}
   .builder-layout.right-collapsed{grid-template-columns:252px minmax(0,1fr) 44px}
   .builder-palette,.builder-properties{border-radius:8px;padding:10px}
   .builder-left-tabs{margin-bottom:8px}
-  .ds-btn.builder-left-tab{min-height:32px;height:32px;padding:4px 10px}
+  .ds-btn.builder-left-tab{padding:4px 10px}
   .builder-search-row{margin-bottom:2px}
   .builder-palette-group{margin-bottom:2px}
-  .ds-btn.builder-palette-group-title{min-height:30px;height:30px;
+  .ds-btn.builder-palette-group-title{
     padding:2px;font-size:11px;font-weight:700;letter-spacing:.06em;
     text-transform:uppercase;color:var(--ds-text-muted)}
   .builder-palette-grid{grid-template-columns:repeat(3,minmax(0,1fr));
     gap:6px;padding:2px 0 8px}
-  .ds-btn.builder-palette-tile{height:56px;min-height:56px;padding:6px 2px;
+  .ds-btn.builder-palette-tile{
     gap:3px;border-radius:8px}
   .builder-palette-tile-icon{font-size:18px;line-height:1}
   .builder-palette-tile-label{font-size:11px;line-height:14px;max-width:100%;
@@ -6415,17 +6374,12 @@ body .ant-segmented .ant-segmented-item-label{
 .builder-mock .mock-input-text{
   flex:1 1 auto;min-width:0;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
-.builder-mock .mock-input-suffix{
-  margin-inline-start:auto;flex:0 0 auto}
 body .ant-select .ant-select-arrow,
 body .ant-picker .ant-picker-suffix{
   margin-inline-start:auto;flex:0 0 auto}
 body .ant-select .ant-select-clear,
 body .ant-picker .ant-picker-clear{
   inset-inline-end:30px}
-
-
-
 
 /* ===== Inspect UI Gate >9 desktop 2026-12-24 =====
    Critic 4,0/6,0: list overlap (row la button cao co dinh, noi dung
@@ -6674,7 +6628,6 @@ body .ant-btn-dangerous.ant-btn-disabled{
 .p0e-wizard-progress { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; color: var(--ds-text-muted); font-size: 12px; }
 .p0e-prop-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-bottom: 8px; }
 
-
 /* Query builder: rule controls nằm ngang, không xếp dọc full-width. */
 .p0e-query .ruleGroup-header,
 .p0e-query .rule {
@@ -6704,7 +6657,6 @@ html[data-a11y-focus="strong"] :focus-visible {
   outline: 3px solid var(--ds-primary) !important;
   outline-offset: 2px !important;
 }
-
 
 /* Workspace App layout presets: top / left / left-top / none. */
 .workspace-app-layout{--wa-sidebar-width:232px}

@@ -563,6 +563,25 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
     expect(searchPalette('')).toHaveLength(96);
     expect(searchPalette('', 'page')).toHaveLength(98);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });
+  it('P2-T2 synonym doan dai/cccd + không dấu + thuật ngữ một nhãn chính', () => {
+    // Nhãn ngắn Đoạn dài tìm được dù nhãn đầy đủ là Văn bản dài.
+    expect(searchPalette('doan dai').map((i) => i.type)).toContain('textarea');
+    expect(searchPalette('Đoạn dài').map((i) => i.type)).toContain('textarea');
+    expect(searchPalette('van ban dai').map((i) => i.type)).toContain('textarea');
+    // CCCD: nhập theo mẫu + văn bản, cả dạng không dấu/có dấu/viết tắt.
+    for (const q of ['cccd', 'can cuoc', 'Căn cước', 'cmnd']) {
+      const types = searchPalette(q).map((i) => i.type);
+      expect(types).toContain('masked');
+      expect(types).toContain('text');
+    }
+    expect(searchPalette('ghi chu').map((i) => i.type)).toContain('textarea');
+    expect(searchPalette('tai len').map((i) => i.type)).toContain('file');
+    // Một thuật ngữ chính: nhãn đầy đủ VI và EN không trùng giữa palette.
+    for (const locale of ['vi', 'en'] as const) {
+      const labels = PALETTE.map((i) => i.label[locale]);
+      expect(new Set(labels).size).toBe(labels.length);
+    }
+  });
   it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {
     const a = createComponent('text', []);
     const b = createComponent('number', [a]);

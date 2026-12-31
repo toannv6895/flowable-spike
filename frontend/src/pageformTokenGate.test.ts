@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DS_ANTD_THEME, DS_TOKENS, dsCssVars } from './designSystem';
 import { auditContrast } from './uiGateA11y';
@@ -37,6 +38,15 @@ describe('T1 token vào DS_TOKENS + antd theme một nguồn', () => {
     for (const css of [styles, uiCss, reportCss]) {
       expect(css).not.toContain('--pf-');
     }
+    // P2-T1: quét toàn frontend/src (trừ test), 0 namespace song song.
+    const srcDir = new URL('.', import.meta.url).pathname;
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => e.isDirectory() ? walk(join(dir, e.name))
+        : /\.(ts|tsx|css)$/.test(e.name) && !/\.test\./.test(e.name)
+          ? [join(dir, e.name)] : []);
+    const offenders = walk(srcDir)
+      .filter((f) => readFileSync(f, 'utf8').includes('--pf-'));
+    expect(offenders).toEqual([]);
     expect(styles).not.toContain('#d97706');
     expect(uiCss).not.toContain('#d97706');
     expect(reportCss).not.toContain('#d97706');
@@ -89,5 +99,58 @@ describe('T3 contrast + changedDot kèm tooltip chữ', () => {
     const messages = read('./reportdesigner/messages/designerMessages.ts');
     expect(messages).toContain("'reportDesigner.propChanged': \"Đã sửa so với mặc định\"");
     expect(messages).toContain("'reportDesigner.propChanged': \"Changed from default\"");
+  });
+});
+
+describe('P2-T1 cascade builder: 0 declaration chết bị shadow', () => {
+  it('cùng selector/context, declaration sớm bị rule sau ghi đè = 0', () => {
+    // Computed diff ngoài duyệt = 0 theo cấu trúc: chỉ xoá declaration
+    // mà rule sau cùng selector + cùng @media ghi đè đúng property đó
+    // (không !important sớm, không rule selector dùng chung dấu phẩy).
+    const masked = styles.replace(/\/\*[\s\S]*?\*\//g,
+      (m) => m.replace(/[^\n]/g, ' '));
+    type Rule = { ctx: string; sel: string; body: string };
+    const rules: Rule[] = [];
+    const parse = (text: string, ctx: string) => {
+      let i = 0;
+      while (i < text.length) {
+        const j = text.indexOf('{', i);
+        if (j < 0) break;
+        const sel = text.slice(i, j).trim();
+        let depth = 1; let k = j + 1;
+        while (k < text.length && depth) {
+          if (text[k] === '{') depth += 1;
+          else if (text[k] === '}') depth -= 1;
+          k += 1;
+        }
+        const body = text.slice(j + 1, k - 1);
+        if (sel.startsWith('@media') || sel.startsWith('@supports')) {
+          parse(body, `${ctx}|${sel}`);
+        } else if (!sel.startsWith('@')) {
+          rules.push({ ctx, sel, body });
+        }
+        i = k;
+      }
+    };
+    parse(masked, '');
+    const byKey = new Map<string, string[][]>();
+    for (const rule of rules) {
+      if (!rule.sel.includes('builder-') || rule.sel.includes(',')) continue;
+      const props = rule.body.split(';').map((d) => d.split(':')[0]?.trim())
+        .filter(Boolean) as string[];
+      const key = `${rule.ctx} ${rule.sel}`;
+      byKey.set(key, [...(byKey.get(key) ?? []), props]);
+    }
+    const shadowed: string[] = [];
+    for (const [key, lists] of byKey) {
+      lists.forEach((props, idx) => {
+        for (const prop of props) {
+          if (lists.slice(idx + 1).some((later) => later.includes(prop))) {
+            shadowed.push(`${key} ${prop}`);
+          }
+        }
+      });
+    }
+    expect(shadowed).toEqual([]);
   });
 });

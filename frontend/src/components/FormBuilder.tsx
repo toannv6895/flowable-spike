@@ -233,9 +233,9 @@ const LOCAL_CSS = `
 .form-builder-root .builder-shell-segment button.active{background:var(--ds-primary-tint-solid);color:var(--ds-primary);font-weight:600}
 .form-builder-root .builder-shell-segment button:focus-visible{outline:2px solid var(--ds-primary);outline-offset:-2px}
 @media (min-width:1280px){
-.form-builder-root .builder-layout{grid-template-columns:var(--pf-left,252px) 6px minmax(0,1fr) 6px var(--pf-right,320px);gap:8px}
-.form-builder-root .builder-layout.left-collapsed{grid-template-columns:44px 0 minmax(0,1fr) 6px var(--pf-right,320px)}
-.form-builder-root .builder-layout.right-collapsed{grid-template-columns:var(--pf-left,252px) 6px minmax(0,1fr) 0 44px}
+.form-builder-root .builder-layout{grid-template-columns:var(--ds-builder-palette-w) 6px minmax(0,1fr) 6px var(--ds-builder-inspector-w);gap:8px}
+.form-builder-root .builder-layout.left-collapsed{grid-template-columns:44px 0 minmax(0,1fr) 6px var(--ds-builder-inspector-w)}
+.form-builder-root .builder-layout.right-collapsed{grid-template-columns:var(--ds-builder-palette-w) 6px minmax(0,1fr) 0 44px}
 .form-builder-root .builder-layout.left-collapsed.right-collapsed{grid-template-columns:44px 0 minmax(0,1fr) 0 44px}
 }
 .form-builder-root .builder-panel-resize{width:6px;min-height:120px;cursor:col-resize;border-radius:3px;align-self:stretch;touch-action:none}
@@ -1403,8 +1403,8 @@ export function FormBuilder({
         <div className={`builder-layout${leftCollapsed ? ' left-collapsed' : ''}`
           + `${rightCollapsed ? ' right-collapsed' : ''}`}
           style={{
-            '--pf-left': `${panelWidths.left}px`,
-            '--pf-right': `${panelWidths.right}px`,
+            '--ds-builder-palette-w': `${panelWidths.left}px`,
+            '--ds-builder-inspector-w': `${panelWidths.right}px`,
           } as React.CSSProperties}>
           {leftCollapsed ? (
             <BuilderPanelRail label={tr('formBuilder.openPaletteTree')}
@@ -4046,7 +4046,9 @@ function PropertyPanel({ query, identity, locale, component, components, variabl
             })}  />
         </InspectorRow>
       )}
-      {!display && component.type !== 'hidden' && (
+      {!display && component.type !== 'hidden'
+        && !(isContainerComponent(component.type)
+          && component.type !== 'subform') && (
         <CheckboxField className="builder-check builder-check-mb12" label={tr('common.required')} checked={Boolean(component.required)} onChange={(event) => onPatch({ required: event.target.checked || undefined })} />
       )}
       {component.type === 'userPicker' && (
@@ -4258,6 +4260,9 @@ function PropertyPanel({ query, identity, locale, component, components, variabl
       </InspectorSection>
       )}
       {!simpleMode && (<InspectorSection {...sectionProps('condition')}>
+      <p className="muted" style={{ fontSize: 12 }}>
+        {tr('formBuilder.precedenceHint')}
+      </p>
       <ConditionEditor title={tr('formBuilder.showWhen')} hint={tr('formBuilder.hintVisibleWhen')} condition={component.visibleWhen}
         variables={variables}
         onChange={(condition) => onPatch({ visibleWhen: condition })} />
