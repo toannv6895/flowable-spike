@@ -3172,13 +3172,13 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         {props.dryRun ? (
           <div data-preview-dry-run="true" style={{ marginBottom: 12 }}>
             <Alert type="info" showIcon
-              message={tr('form.previewDryRunBanner')} />
+              title={tr('form.previewDryRunBanner')} />
           </div>
         ) : null}
         {props.dryRun && previewBlocked ? (
           <div data-preview-blocked="true" style={{ marginBottom: 12 }}>
             <Alert type="warning" showIcon closable
-              message={tr('form.previewDryRunBlocked')}
+              title={tr('form.previewDryRunBlocked')}
               onClose={() => setPreviewBlocked(false)} />
           </div>
         ) : null}
