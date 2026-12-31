@@ -190,6 +190,8 @@ export function exportDtcgTokens(
       { ...tokens.focus }, 'Focus ring (DS_TOKENS.focus).'),
     target: dimensionGroup(
       { ...tokens.target }, 'Sàn vùng chạm (DS_TOKENS.target).'),
+    layout: dimensionGroup(
+      { ...tokens.layout }, 'Bề rộng panel builder (DS_TOKENS.layout).'),
     semantic,
   };
 }

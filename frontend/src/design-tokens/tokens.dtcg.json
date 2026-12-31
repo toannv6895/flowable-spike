@@ -647,6 +647,28 @@
       }
     }
   },
+  "layout": {
+    "$type": "dimension",
+    "$description": "Bề rộng panel builder (DS_TOKENS.layout).",
+    "builderPalette": {
+      "$value": {
+        "value": 252,
+        "unit": "px"
+      }
+    },
+    "builderInspector": {
+      "$value": {
+        "value": 320,
+        "unit": "px"
+      }
+    },
+    "builderRail": {
+      "$value": {
+        "value": 56,
+        "unit": "px"
+      }
+    }
+  },
   "semantic": {
     "$type": "color",
     "$description": "Semantic role trỏ về token thật đang render; sinh từ SEMANTIC_TOKEN_ROLES, không sửa tay.",

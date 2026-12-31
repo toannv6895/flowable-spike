@@ -88,6 +88,9 @@ export const DS_TOKENS = {
   // T2: focus ring + sàn vùng chạm (icon >=24, control >=32).
   focus: { width: 2, offset: 1 },
   target: { iconMin: 24, controlMin: 32 },
+  // P1-C: bề rộng panel builder một nguồn token; >=1280 cố định
+  // 252/320 không nhảy theo viewport, <1280 rail 56 + overlay palette.
+  layout: { builderPalette: 252, builderInspector: 320, builderRail: 56 },
   control: { sm: 28, md: 32, lg: 36, mobile: 40 },
   // Tên khớp biến cũ: --ds-font=13 (base), --ds-font-md=14,
   // --ds-font-lg=16. Không đổi tên để giữ nguyên giá trị hiệu lực.
@@ -137,6 +140,9 @@ export function dsCssVars(): Record<string, string> {
     '--ds-focus-offset': px(DS_TOKENS.focus.offset),
     '--ds-target-icon-min': px(DS_TOKENS.target.iconMin),
     '--ds-target-control-min': px(DS_TOKENS.target.controlMin),
+    '--ds-builder-palette-w': px(DS_TOKENS.layout.builderPalette),
+    '--ds-builder-inspector-w': px(DS_TOKENS.layout.builderInspector),
+    '--ds-builder-rail-w': px(DS_TOKENS.layout.builderRail),
     '--ds-frame': c.frame,
     '--ds-border-subtle': c.borderSubtle,
     '--ds-border-mid': c.borderMid,

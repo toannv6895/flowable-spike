@@ -20,7 +20,10 @@ describe('robert form/page fixes', () => {
   });
 
   it('L05 canvas item focus/chọn/resize được bằng phím', () => {
-    expect(builder).toContain('tabIndex={0}');
+    // P1-C: roving tabIndex (item chọn/đầu tiên 0, còn lại -1) thay
+    // tabIndex={0} mọi item; mũi tên di chuyển focus+selection.
+    expect(builder).toContain('data-canvas-item={component.id}');
+    expect(builder).toContain('tabIndex={isSelected || (selectedId === null');
     expect(builder).toContain('role="button"');
     expect(builder).toContain("event.key === 'Enter'");
     expect(builder).toContain("event.key === '['");
