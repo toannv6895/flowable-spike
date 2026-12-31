@@ -100,11 +100,13 @@ public class FormRuntimeController {
                                       @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                       @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                      @RequestHeader(value = "Idempotency-Key", required = false)
+                                      String idempotencyKey,
                                       @RequestBody(required = false) JsonNode body) {
         var identity = requireAccess(user, tenant, groups);
         var submission = submissionService.submit(identity.effectiveTenant(), key,
                 outcome(body), variables(body), identity.userId(),
-                identity.groups());
+                identity.groups(), idempotencyKey);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());

@@ -172,6 +172,40 @@ class ReportDefinitionControllerTest {
         assertEquals(403, denied.getStatusCode().value());
     }
 
+    @Test
+    void staleDraftPreconditionIs409NotSilentOverwrite() {
+        // L59 seeded regression (Robert 31/12/2026): designer A lưu,
+        // designer B lưu chen, A lưu tiếp với hash cũ phải 409 và
+        // bản của B còn nguyên; A lưu với hash hiện tại thì qua.
+        var controller = controller();
+        var first = controller.saveDraft("user-a", "tenant-a", null,
+                "invoice", body(Map.of("definition", invoice())))
+                .getBody();
+        String hashA = String.valueOf(first.get("contentHash"));
+        Map<String, Object> other = invoice();
+        other.put("name", "Bản của người khác");
+        var second = controller.saveDraft("user-b", "tenant-a", null,
+                "invoice", body(Map.of("definition", other)))
+                .getBody();
+        String hashB = String.valueOf(second.get("contentHash"));
+        assertNotEquals(hashA, hashB);
+
+        Map<String, Object> stale = invoice();
+        stale.put("expectedContentHash", hashA);
+        var conflict = assertThrows(ResponseStatusException.class,
+                () -> controller.saveDraft("user-a", "tenant-a",
+                        null, "invoice",
+                        body(Map.of("definition", stale))));
+        assertEquals(409, conflict.getStatusCode().value());
+
+        Map<String, Object> fresh = invoice();
+        fresh.put("expectedContentHash", hashB);
+        var saved = controller.saveDraft("user-a", "tenant-a", null,
+                "invoice", body(Map.of("definition", fresh)))
+                .getBody();
+        assertEquals("draft", saved.get("status"));
+    }
+
     private static Map<String, Object> mm(double value) {
         return Map.of("value", value, "unit", "mm");
     }

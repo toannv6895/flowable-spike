@@ -43,14 +43,26 @@ public class ReportDefinitionService implements ReportDefinitionPort {
     public static final class DefinitionRefused
             extends RuntimeException {
         private final boolean denied;
+        private final boolean conflict;
 
         public DefinitionRefused(String message, boolean denied) {
+            this(message, denied, false);
+        }
+
+        public DefinitionRefused(String message, boolean denied,
+                boolean conflict) {
             super(message);
             this.denied = denied;
+            this.conflict = conflict;
         }
 
         public boolean denied() {
             return denied;
+        }
+
+        /** L59 stale-draft precondition failure (HTTP 409). */
+        public boolean conflict() {
+            return conflict;
         }
     }
 
@@ -82,9 +94,26 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         // "published") before validation, then stamp fresh ones.
         Map<String, Object> content = new LinkedHashMap<>(
                 definition);
+        // L59: explicit draft precondition. When the caller sends
+        // expectedContentHash (the hash of the draft it based its
+        // edit on) and the stored draft has moved on, refuse with
+        // a conflict instead of silently overwriting the other
+        // designer's work. Absent = legacy last-write-wins.
+        Object expectedHash = content.remove("expectedContentHash");
         content.remove("version");
         content.remove("status");
         content.remove("contentHash");
+        if (expectedHash instanceof String expected
+                && !expected.isBlank()) {
+            var current = store.findDraft(tenant, key);
+            if (current.isPresent()
+                    && !expected.equals(current.get().contentHash())) {
+                throw new DefinitionRefused(
+                        "Bản nháp đã được người khác lưu trước; "
+                        + "tải lại để xem bản mới nhất rồi lưu lại",
+                        false, true);
+            }
+        }
         // Stored definitions are flow-layout definitions: migrate
         // legacy absolute-band authoring on save so canvas,
         // Pageless and PDF share one geometry.

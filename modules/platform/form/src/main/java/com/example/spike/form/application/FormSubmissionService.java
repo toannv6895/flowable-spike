@@ -77,9 +77,80 @@ public class FormSubmissionService {
     public Submission submit(String tenantId, String formKey, String outcome,
                              JsonNode variables, String actor,
                              java.util.Set<String> groups) {
+        return submit(tenantId, formKey, outcome, variables, actor,
+                groups, null);
+    }
+
+    /**
+     * L58: standalone submit with an Idempotency-Key. Same key +
+     * same payload replays the original submission (double-click /
+     * network retry creates exactly one); same key + different
+     * payload is a 409 conflict, never a silent second submission.
+     */
+    @Transactional
+    public Submission submit(String tenantId, String formKey, String outcome,
+                             JsonNode variables, String actor,
+                             java.util.Set<String> groups,
+                             String idempotencyKey) {
         JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
-        return submitAgainst(tenantId, definition, outcome, variables, actor, null,
-                null, null, groups);
+        String key = normalizeIdempotencyKey(idempotencyKey);
+        if (key == null) {
+            return submitAgainst(tenantId, definition, outcome, variables,
+                    actor, null, null, null, groups);
+        }
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? FormDefaults.DEFAULT_TENANT : tenantId;
+        String effectiveActor = actor == null || actor.isBlank()
+                ? FormDefaults.SYSTEM_ACTOR : actor;
+        String hash = payloadHash(outcome, variables);
+        var existing = submissionRepository
+                .findFirstByTenantIdAndFormKeyAndActorAndIdempotencyKeyOrderByIdDesc(
+                        tenant, formKey, effectiveActor, key);
+        if (existing.isPresent()) {
+            FormSubmissionEntity prior = existing.get();
+            if (!hash.equals(prior.getPayloadHash())) {
+                throw new FormException(ErrorCodes.IDEMPOTENCY_CONFLICT,
+                        409, "Idempotency-Key was already used with a "
+                        + "different payload");
+            }
+            JsonNode stored = fromJson(prior.getVariablesJson());
+            return new Submission(prior.getId(), prior.getFormKey(),
+                    prior.getDefinitionVersion(), prior.getOutcome(),
+                    stored.isObject() ? (ObjectNode) stored
+                            : objectMapper.createObjectNode(),
+                    prior.getActor(), prior.getTaskId(),
+                    prior.getScopeType(), prior.getScopeId(),
+                    prior.getCreatedAt());
+        }
+        return submitAgainst(tenantId, definition, outcome, variables,
+                actor, null, null, null, groups, key, hash);
+    }
+
+    static String normalizeIdempotencyKey(String key) {
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        String trimmed = key.trim();
+        if (trimmed.length() > 128) {
+            throw new FormException(ErrorCodes.IDEMPOTENCY_CONFLICT,
+                    400, "Idempotency-Key is too long");
+        }
+        return trimmed;
+    }
+
+    static String payloadHash(String outcome, JsonNode variables) {
+        try {
+            String canonical = (outcome == null ? "" : outcome) + "\n"
+                    + (variables == null ? "null"
+                            : variables.toString());
+            byte[] digest = java.security.MessageDigest
+                    .getInstance("SHA-256")
+                    .digest(canonical.getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -112,6 +183,17 @@ public class FormSubmissionService {
                                     JsonNode variables, String actor, String taskId,
                                     String scopeType, String scopeId,
                                     java.util.Set<String> groups) {
+        return submitAgainst(tenantId, definition, outcome, variables,
+                actor, taskId, scopeType, scopeId, groups, null, null);
+    }
+
+    @Transactional
+    public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
+                                    JsonNode variables, String actor, String taskId,
+                                    String scopeType, String scopeId,
+                                    java.util.Set<String> groups,
+                                    String idempotencyKey,
+                                    String payloadHash) {
         String formKey = definition.path(FormFields.KEY).asString();
         int version = definition.path(FormFields.VERSION).asInt(0);
         String tenant = tenantId == null || tenantId.isBlank()
@@ -160,9 +242,13 @@ public class FormSubmissionService {
         FormP0GridValidator.maskSensitiveProperties(
                 definition.get(FormFields.COMPONENTS), stored,
                 PASSWORD_MASK);
-        FormSubmissionEntity entity = submissionRepository.save(new FormSubmissionEntity(
+        FormSubmissionEntity toSave = new FormSubmissionEntity(
                 tenant, formKey, version, outcome, toJson(stored), effectiveActor, taskId,
-                scopeType, scopeId, createdAt));
+                scopeType, scopeId, createdAt);
+        if (idempotencyKey != null) {
+            toSave.setIdempotency(idempotencyKey, payloadHash);
+        }
+        FormSubmissionEntity entity = submissionRepository.save(toSave);
         return new Submission(entity.getId(), formKey, version, outcome, cleaned,
                 effectiveActor, taskId, scopeType, scopeId, createdAt);
     }

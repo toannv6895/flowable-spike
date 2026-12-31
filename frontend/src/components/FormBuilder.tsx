@@ -300,7 +300,10 @@ export function FormBuilder({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [treeDropId, setTreeDropId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
+  // Phiên bản đang chạy lấy từ definition đã tải (schema.version),
+  // không mặc định "chưa triển khai" khi mở definition có sẵn.
+  const [deployedVersion, setDeployedVersion] = useState<unknown>(
+    typeof schema.version === 'number' ? schema.version : null);
   // Nháp cục bộ (Robert 30/12/2026): autosave khi dirty, khôi phục khi
   // mở lại, Ctrl+S/lưu nháp tay, beforeunload chặn mất việc. Deploy vẫn
   // là hành động phát hành riêng, không tự deploy khi lưu nháp.
@@ -314,6 +317,15 @@ export function FormBuilder({
   schemaRef.current = schema;
   const deployedVersionRef = useRef<unknown>(null);
   deployedVersionRef.current = deployedVersion;
+  // Definition tải async thay schema sau mount: đồng bộ phiên bản
+  // đang chạy khi chưa sửa, để status/confirm/draft-base không nói
+  // "chưa triển khai" cho definition đã có version.
+  useEffect(() => {
+    if (!dirty && typeof schema.version === 'number') {
+      setDeployedVersion((current: unknown) => current === schema.version
+        ? current : schema.version);
+    }
+  }, [dirty, schema.version]);
   const draftConflictRef = useRef(false);
   const saveDraftNow = useCallback((): boolean => {
     const ok = writeBuilderDraft(
@@ -739,6 +751,12 @@ export function FormBuilder({
   };
 
   const deploy = async () => {
+    // L03: deploy thay bản đang chạy nên phải xác nhận, nêu key +
+    // phiên bản hiện tại; huỷ thì không gọi API, nháp giữ nguyên.
+    const running = deployedVersion != null
+      ? `v${String(deployedVersion)}` : tr('common.neverDeployed');
+    if (!window.confirm(tr('formBuilder.deployConfirm',
+      [schema.key, running]))) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -6157,6 +6175,24 @@ function BuilderItem(props: BuilderListProps & {
           ? componentCssStyle(component.style) : {}),
       }}
       title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
+      tabIndex={0}
+      role="button"
+      aria-label={`${resolveLabel(component.label, locale)} · ${component.type}`}
+      aria-pressed={isSelected}
+      onKeyDown={(event) => {
+        // L05: canvas dùng được bằng phím — Enter/Space chọn,
+        // Alt+Arrow di chuyển (handler toàn cục), [ ] đổi bề rộng.
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault(); event.stopPropagation();
+          props.onSelect(component.id);
+        } else if (event.key === '[' || event.key === ']') {
+          event.preventDefault(); event.stopPropagation();
+          props.onSelect(component.id);
+          props.onResize(component.id, Math.max(1,
+            Math.min(12 - offset, span + (event.key === ']' ? 1 : -1))));
+        }
+      }}
       draggable={resizingSpan === null}
       onDragStart={(event) => {
         event.stopPropagation();
