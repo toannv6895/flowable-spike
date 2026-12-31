@@ -85,6 +85,7 @@ export function groupDisplayChanged(
   defaultPolicy: GroupPageBreakPolicy,
 ): boolean {
   return group.displayMode === "MERGE_ROWS"
+    || group.displayMode === "NESTED_SUMMARY"
     || (group.mergeColumnKeys ?? []).length > 0
     || group.repeatHeader === false
     || (group.pageBreakPolicy !== undefined

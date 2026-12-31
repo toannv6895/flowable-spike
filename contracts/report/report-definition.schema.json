@@ -963,15 +963,25 @@
       ],
       "type": "object"
     },
+    "nestedGroupColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string" },
+        "widthMm": { "maximum": 400, "minimum": 5, "type": "number" }
+      },
+      "required": ["key", "widthMm"],
+      "type": "object"
+    },
     "group": {
       "additionalProperties": false,
       "properties": {
         "displayMode": {
           "default": "MASTER_DETAIL",
-          "description": "MASTER_DETAIL: authored group header/footer master block. MERGE_ROWS: one vertically merged cell per group in mergeColumnKeys, no group header band.",
+          "description": "MASTER_DETAIL: authored group header/footer master block. MERGE_ROWS: one vertically merged cell per group in mergeColumnKeys, no group header band. NESTED_SUMMARY: summary table (group value + aggregates) with indented detail sub-table per group, config in nested, single level, FLATTEN only.",
           "enum": [
             "MASTER_DETAIL",
-            "MERGE_ROWS"
+            "MERGE_ROWS",
+            "NESTED_SUMMARY"
           ]
         },
         "field": {
@@ -994,6 +1004,23 @@
           "minItems": 1,
           "type": "array",
           "uniqueItems": true
+        },
+        "nested": {
+          "additionalProperties": false,
+          "description": "NESTED_SUMMARY only: summary/detail sub-table config.",
+          "properties": {
+            "detailColumns": { "items": { "$ref": "#/$defs/nestedGroupColumn" }, "maxItems": 30, "minItems": 1, "type": "array" },
+            "detailHeaderBackgroundColor": { "pattern": "^#[0-9a-fA-F]{6}$", "type": "string" },
+            "detailHeaderColor": { "pattern": "^#[0-9a-fA-F]{6}$", "type": "string" },
+            "detailIndentMm": { "maximum": 40, "minimum": 0, "type": "number" },
+            "grandTotalPosition": { "default": "BOTTOM", "enum": ["TOP", "BOTTOM"] },
+            "groupValueColor": { "pattern": "^#[0-9a-fA-F]{6}$", "type": "string" },
+            "summaryColumns": { "items": { "$ref": "#/$defs/nestedGroupColumn" }, "maxItems": 30, "minItems": 1, "type": "array" },
+            "summaryLabel": { "maxLength": 200, "type": "string" },
+            "summaryLabelWidthMm": { "maximum": 400, "minimum": 10, "type": "number" }
+          },
+          "required": ["summaryLabelWidthMm", "summaryColumns", "detailColumns", "detailIndentMm"],
+          "type": "object"
         },
         "pageBreakPolicy": {
           "default": "CONTINUOUS",

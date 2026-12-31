@@ -23,6 +23,7 @@ import org.w3c.dom.NodeList;
 
 import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.DynamicJasperReportCompiler;
+import com.example.spike.report.domain.ReportGroupMerge;
 import com.example.spike.report.domain.ReportCountIf;
 import com.example.spike.report.domain.ReportTableSemantics;
 import com.example.spike.report.domain.JasperDesignCompiler;
@@ -667,6 +668,13 @@ public final class ReportJrxmlService {
                     + "JRXML ngoài hệ thống sẽ thiếu các tham số đó");
         }
         // PARITY28-B explicit stamps, never silent.
+        if (ReportGroupMerge.hasNestedGroup(definition)) {
+            losses.add("Bảng tổng + chi tiết lồng nhau"
+                    + " (NESTED_SUMMARY) dựng bằng Dự phòng"
+                    + " (FLATTEN) có đóng dấu tường minh: dòng tổng"
+                    + " nhóm, đầu chi tiết thụt lề và tổng cộng là"
+                    + " dải Jasper thật trong tệp, không phải bảng gốc");
+        }
         if (ReportTableSemantics.hasAnyMergeGroup(definition)) {
             losses.add("Gộp dòng (MERGE_ROWS) dựng bằng Dự phòng "
                     + "(FLATTEN) có đóng dấu tường minh, không phải "

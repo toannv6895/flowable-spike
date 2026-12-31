@@ -51,7 +51,9 @@ import {
   contentProfileFromRows, measureTextMm, solveTableLayout,
   DEFAULT_CELL_PADDING_MM,
 } from "./columnLayout";
-import { validateGroupDisplay } from "./groupDisplay";
+import {
+  defaultNestedConfig, validateGroupDisplay,
+} from "./groupDisplay";
 import {
   applyTableStylePreset, repairTableReferences,
   type TableStylePresetKey,
@@ -2911,6 +2913,9 @@ function ensureGroupBands(
     // MERGE_ROWS has no master header band: the server validator
     // rejects GROUP_HEADER on a merge group, so switching mode in
     // the designer must remove it, not leave a broken definition.
+    // NESTED_SUMMARY synthesizes summary/detail rows, so both
+    // authored group bands go.
+    if (group.displayMode === "NESTED_SUMMARY") return false;
     return !(b.type === "GROUP_HEADER"
       && group.displayMode === "MERGE_ROWS");
   });
@@ -2923,6 +2928,7 @@ function ensureGroupBands(
   for (const group of groups) {
     const field = def.dataset.fields.find((f) => f.key === group.field);
     if (group.displayMode !== "MERGE_ROWS"
+        && group.displayMode !== "NESTED_SUMMARY"
         && !bands.some((b) => b.type === "GROUP_HEADER" && b.groupKey === group.key)) {
       // F-minor C2: size the label to its measured text and put
       // the field right after it. A fixed 42mm label box left
@@ -2956,7 +2962,8 @@ function ensureGroupBands(
         ],
       }];
     }
-    if (!bands.some((b) => b.type === "GROUP_FOOTER" && b.groupKey === group.key)) {
+    if (group.displayMode !== "NESTED_SUMMARY"
+        && !bands.some((b) => b.type === "GROUP_FOOTER" && b.groupKey === group.key)) {
       bands = [...bands, {
         key: mint("groupfooter"), type: "GROUP_FOOTER", groupKey: group.key,
         height: mm(8), elements: [],
@@ -3013,7 +3020,8 @@ export function setGroups(
         ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS",
       ...(previous?.displayMode
         ? { displayMode: previous.displayMode,
-            mergeColumnKeys: previous.mergeColumnKeys }
+            mergeColumnKeys: previous.mergeColumnKeys,
+            nested: previous.nested }
         : {}),
     };
   });
@@ -3156,7 +3164,7 @@ export function setStaticImage(
  *  recreates the master header band. */
 export function setGroupDisplayMode(
   def: ReportDefinition, groupKey: string,
-  displayMode: "MASTER_DETAIL" | "MERGE_ROWS",
+  displayMode: "MASTER_DETAIL" | "MERGE_ROWS" | "NESTED_SUMMARY",
 ): ReportDefinition {
   const group = (def.groups ?? []).find((g) => g.key === groupKey);
   if (!group) return def;
@@ -3175,14 +3183,36 @@ export function setGroupDisplayMode(
       ?.sensitive);
   const kept = (group.mergeColumnKeys ?? []).filter((key) =>
     mergeable.some((c) => c.key === key));
+  const tableEl = detail?.elements.find((e) => e.type === "TABLE");
+  const tableWidthMm = tableEl?.width?.unit === "pt"
+    ? tableEl.width.value * 25.4 / 72
+    : tableEl?.width?.value ?? 186;
   const groups = (def.groups ?? []).map((g) => g.key === groupKey
     ? { ...g, displayMode,
         mergeColumnKeys: displayMode === "MERGE_ROWS"
           ? (kept.length ? kept
               : mergeable[0] ? [mergeable[0].key] : [])
+          : undefined,
+        nested: displayMode === "NESTED_SUMMARY"
+          ? (g.nested ?? defaultNestedConfig(
+              g, columns, tableWidthMm))
           : undefined }
     : g);
-  return ensureGroupBands({ ...def, groups }, groups);
+  const next = ensureGroupBands({ ...def, groups }, groups);
+  if (displayMode !== "NESTED_SUMMARY") return next;
+  return {
+    ...next,
+    bands: next.bands.map((band) => ({
+      ...band,
+      elements: band.elements.map((element) =>
+        element.type === "TABLE" && element.table
+          && element.table.groups == null
+          ? { ...element,
+              table: { ...element.table,
+                engine: "FLATTEN" as const } }
+          : element),
+    })),
+  };
 }
 
 /** Add Total by scope: GRAND writes the table footer expression;
@@ -3809,6 +3839,8 @@ const NATIVE_UNSUPPORTED_MESSAGE_KEYS:
   Record<string, ModelMessageKey> = {
   MERGE_ROWS_GROUP:
     "reportDesigner.nativeUnsupportedMergeRowsGroup",
+  NESTED_SUMMARY_GROUP:
+    "reportDesigner.nativeUnsupportedNestedSummaryGroup",
   DETAIL_COL_SPAN:
     "reportDesigner.nativeUnsupportedDetailColSpan",
   DETAIL_ROW_SPAN:
@@ -3915,6 +3947,13 @@ export function nativeUnsupportedReasons(
       reasons.push("MERGE_ROWS_GROUP");
     }
   }
+  // Nested summary/detail has no native table-cell mapping
+  // (two column grids); it lowers FLATTEN like merge rows.
+  if (effectiveGroups.some(
+        (g) => g.displayMode === "NESTED_SUMMARY")
+      && !reasons.includes("NESTED_SUMMARY_GROUP")) {
+    reasons.push("NESTED_SUMMARY_GROUP");
+  }
   return reasons;
 }
 
@@ -3949,7 +3988,8 @@ export function resolveReportEngine(
   const tables = def.bands.flatMap((b) => b.elements)
     .filter((e) => e.type === "TABLE");
   if ((def.groups ?? []).some(
-        (g) => g.displayMode === "MERGE_ROWS")
+        (g) => g.displayMode === "MERGE_ROWS"
+          || g.displayMode === "NESTED_SUMMARY")
       && tables.some((e) => e.table?.groups == null)) {
     return "FLATTEN";
   }
@@ -4382,8 +4422,11 @@ export function validateLocal(
             ? modelT("reportDesigner.validateGroupMergeEmpty")
             : issue.code === "GROUP_MERGE_STALE"
               ? modelT("reportDesigner.validateGroupMergeStale")
-              : modelT("reportDesigner.validateGroupMergeColumn",
-                  [issue.columnKey ?? ""]);
+              : issue.code === "GROUP_NESTED"
+                ? modelT("reportDesigner.validateGroupNested",
+                    [issue.columnKey ?? ""])
+                : modelT("reportDesigner.validateGroupMergeColumn",
+                    [issue.columnKey ?? ""]);
     issues.push({ code: issue.code, severity: "error",
       property: "groups", message });
   }
@@ -4438,6 +4481,14 @@ export function validateLocal(
           severity: "warning", ...at, property: "table",
           message: modelT(
             "reportDesigner.validateTableEngineMerge") });
+      }
+      if (engine !== undefined && engine !== "FLATTEN"
+          && (element.table.groups ?? groups)
+            .some((g) => g.displayMode === "NESTED_SUMMARY")) {
+        issues.push({ code: "REPORT_ENGINE_NESTED_FLATTEN",
+          severity: "warning", ...at, property: "table",
+          message: modelT(
+            "reportDesigner.validateTableEngineNested") });
       }
       if (engine === "NATIVE" && !nativeGateReported) {
         const reasons = nativeUnsupportedReasons(def, element);
