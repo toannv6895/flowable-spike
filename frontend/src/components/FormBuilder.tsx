@@ -897,26 +897,22 @@ export function FormBuilder({
         <div className="builder-topbar-title" data-row>
           {/* Nhãn trung thực: không có lưu nháp, chỉ có triển khai.
               Sạch + chưa từng deploy không được nói "Đã lưu". */}
-          <span className={`status-dot ${dirty ? 'dirty' : 'clean'}`} role="img"
-            aria-label={dirty
+          {/* Version đã triển khai: ưu tiên lần deploy trong phiên,
+              không có thì version của schema đang mở (deep-link vào
+              bản đã deploy không được nói "Chưa triển khai"). */}
+          {(() => {
+            const shownVersion = deployedVersion ?? schema.version ?? null;
+            const label = dirty
               ? tr('formBuilder.undeployedChanges')
-              : deployedVersion != null
-                ? tr('formBuilder.deployedV', [deployedVersion])
-                : tr('formBuilder.notDeployedYet')}
-            title={dirty
-              ? tr('common.unsavedChanges', [deployedVersion != null
-                ? tr('common.deployedV', [deployedVersion])
-                : tr('common.notDeployed')])
-              : deployedVersion != null
-                ? tr('formBuilder.deployedV', [deployedVersion])
-                : tr('common.neverDeployed')} />
-          <span className="muted" style={{ fontSize: 12 }}>
-            {dirty
-              ? tr('formBuilder.undeployedChanges')
-              : deployedVersion != null
-                ? tr('formBuilder.deployedV', [deployedVersion])
-                : tr('formBuilder.notDeployedYet')}
-          </span>
+              : shownVersion != null
+                ? tr('formBuilder.deployedV', [shownVersion])
+                : tr('formBuilder.notDeployedYet');
+            return (<>
+              <span className={`status-dot ${dirty ? 'dirty' : 'clean'}`}
+                role="img" aria-label={label} title={label} />
+              <span className="muted" style={{ fontSize: 12 }}>{label}</span>
+            </>);
+          })()}
         </div>
         <div className="builder-topbar-tools" data-row>
           <BuilderModeToggle mode={mode} onMode={switchMode} />
