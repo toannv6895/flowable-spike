@@ -5584,14 +5584,24 @@ public final class JasperDesignCompiler {
     /** Background watermark band (page.watermark / forced sample mark). */
     private void applyWatermark(JasperDesign design,
                                 Map<String, Object> definition) {
-        String watermark = str(map(definition.get("page"))
-                .get("watermark"));
-        if (watermark == null || watermark.isBlank()) {
+        Map<String, Object> page = map(definition.get("page"));
+        String watermark = str(page.get("watermark"));
+        boolean guilloche = ReportPageBackground.isGuilloche(page);
+        if (!guilloche && (watermark == null || watermark.isBlank())) {
             return;
         }
         JRDesignBand background = new JRDesignBand();
         background.setHeight(design.getPageHeight()
                 - design.getTopMargin() - design.getBottomMargin());
+        if (guilloche) {
+            ReportPageBackground.addGuilloche(background,
+                    design.getColumnWidth(), background.getHeight(),
+                    ReportPageBackground.color(page));
+        }
+        if (watermark == null || watermark.isBlank()) {
+            design.setBackground(background);
+            return;
+        }
         // Canvas/Pageless watermark is diagonal (-24deg) and
         // faint; the PDF printed it horizontal and darker, so
         // preview and print disagreed (case04). Rasterise the

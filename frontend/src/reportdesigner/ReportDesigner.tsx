@@ -164,6 +164,9 @@ import {
 } from "./columnLayout";
 import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
+import {
+  guillocheSheetStyle, isGuillochePage, pageBackgroundColor,
+} from "./reportPageBackground";
 import { ScrollCue } from "../components/ui";
 import {
   LEFT_PANEL_DEFAULT_WIDTH, LEFT_PANEL_MIN_WIDTH,
@@ -3828,6 +3831,7 @@ export default function ReportDesigner({
             <div className="rd-sheet" style={{
               width: sheetW,
               minHeight: Math.max(560, sheetHmm * pxPerMm * 0.72),
+              ...guillocheSheetStyle(value.page),
             }}>
               {value.page.watermark && (
                 <span className="rd-watermark" aria-hidden>
@@ -8976,6 +8980,31 @@ export default function ReportDesigner({
               page: { ...value.page, watermark: undefined } }), t('reportDesigner.delete'))
           : undefined,
         { id: "layout.watermark", changed: !!value.page.watermark })}
+        {propRow(t('reportDesigner.pageBackground'), (
+          <Select size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.pageBackground')}
+            value={isGuillochePage(value.page) ? "GUILLOCHE" : "NONE"}
+            onChange={(v: string) => emit({
+              ...value,
+              page: { ...value.page,
+                backgroundPattern: v === "GUILLOCHE"
+                  ? "GUILLOCHE" as const : undefined },
+            })}
+            options={[
+              { value: "NONE",
+                label: t('reportDesigner.pageBackgroundNone') },
+              { value: "GUILLOCHE",
+                label: t('reportDesigner.pageBackgroundGuilloche') },
+            ]} />
+        ), undefined,
+        { id: "layout.page-background",
+          changed: isGuillochePage(value.page) })}
+        {isGuillochePage(value.page) && colorRow(
+          t('reportDesigner.pageBackgroundColor'),
+          pageBackgroundColor(value.page),
+          (hex) => emit({ ...value, page: { ...value.page,
+            backgroundPatternColor: hex } }),
+          "#7fb3d9")}
         {propRow(t("reportPanels.pageColumns"), (
           <InputNumber size="small" min={1} max={8} disabled={locked}
             aria-label={t("reportPanels.pageColumns")}

@@ -1040,6 +1040,10 @@ export type ReportDefinition = {
     orientation: "PORTRAIT" | "LANDSCAPE";
     margins: { top: Length; right: Length; bottom: Length; left: Length };
     watermark?: string;
+    /** Printed-form security pattern behind the content
+     * (guilloche frame + weave, G2-D case15). Absent = NONE. */
+    backgroundPattern?: "NONE" | "GUILLOCHE";
+    backgroundPatternColor?: string;
     /** Multi-column detail layout (native JasperReports
      *  columnCount/printOrder/titleNewPage, lane D).
      *  summaryNewPage: SUMMARY closing on its own last page

@@ -1429,6 +1429,7 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, page, Set.of("size", "orientation",
                 "widthMm", "heightMm",
                 "margins", "watermark", "columnCount",
+                "backgroundPattern", "backgroundPatternColor",
                 "columnSpacingMm", "printOrder", "titleNewPage",
                 "summaryNewPage"),
                 "$.page", "REPORT_PAGE_PROPS");
@@ -1487,6 +1488,20 @@ public final class ReportDefinitionValidator {
                 && !"LANDSCAPE".equals(orientation)) {
             ctx.error("REPORT_PAGE_ORIENTATION", "$.page.orientation",
                     "Hướng trang chỉ nhận PORTRAIT hoặc LANDSCAPE");
+        }
+        Object backgroundPattern = page.get("backgroundPattern");
+        if (backgroundPattern != null
+                && !ReportPageBackground.PATTERNS
+                        .contains(str(backgroundPattern))) {
+            ctx.error("REPORT_PAGE_BACKGROUND",
+                    "$.page.backgroundPattern",
+                    "Nền trang chỉ nhận NONE hoặc GUILLOCHE");
+        }
+        if (!ReportPageBackground.validColor(
+                page.get("backgroundPatternColor"))) {
+            ctx.error("REPORT_PAGE_BACKGROUND_COLOR",
+                    "$.page.backgroundPatternColor",
+                    "Màu nền trang phải dạng #rrggbb");
         }
         Object watermark = page.get("watermark");
         if (watermark != null && (!(watermark instanceof String text)

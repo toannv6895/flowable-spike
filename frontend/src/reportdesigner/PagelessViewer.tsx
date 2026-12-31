@@ -49,6 +49,7 @@ import {
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
+import { guillocheSheetStyle } from "./reportPageBackground";
 import { intlLocale, t, useLocale } from "../i18n";
 
 /** Pageless viewer: the same banded definition rendered as one
@@ -2548,7 +2549,7 @@ export default function PagelessViewer({ value, parameters = {},
       <div className="rd-pl-scroll" ref={scrollRef} onScroll={onScroll}
         tabIndex={0} role="region"
         aria-label={t('reportPanels.pagelessRegionLabel')}>
-        <div className="rd-pl-sheet">
+        <div className="rd-pl-sheet" style={guillocheSheetStyle(value.page)}>
           {value.page.watermark && (
             <span className="rd-pl-watermark" aria-hidden>
               {value.page.watermark}

@@ -1249,6 +1249,19 @@
           "default": false,
           "description": "SUMMARY band on its own last page (JasperReports summaryNewPage).",
           "type": "boolean"
+        },
+        "backgroundPattern": {
+          "default": "NONE",
+          "description": "Printed-form security pattern behind the content (guilloche frame + weave).",
+          "enum": [
+            "NONE",
+            "GUILLOCHE"
+          ]
+        },
+        "backgroundPatternColor": {
+          "description": "Pattern colour as #rrggbb.",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "type": "string"
         }
       },
       "required": [
