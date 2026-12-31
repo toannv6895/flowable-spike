@@ -140,17 +140,19 @@ describe("chrome text/icon", () => {
     expect(tsx).toContain('onClick={() => setLeftTab("data")}');
   });
 
-  it("long prose strings stay under the 100-char budget (VI)", () => {
-    const long = Object.entries(designerMessages.vi)
-      .filter(([, v]) => v.length > 100)
-      .map(([k]) => k);
-    const longPanels = Object.entries(panelsMessages.vi)
-      .filter(([, v]) => v.length > 100)
-      .map(([k]) => k);
-    const longModel = Object.entries(modelMessages.vi)
-      .filter(([, v]) => v.length > 100)
-      .map(([k]) => k);
-    expect([...long, ...longPanels, ...longModel].length)
-      .toBeLessThanOrEqual(1);
+  it("long prose strings stay under the 100-char budget (VI+EN)", () => {
+    for (const lang of ["vi", "en"] as const) {
+      const long = [designerMessages, panelsMessages, modelMessages]
+        .flatMap((dict) => Object.entries(dict[lang])
+          .filter(([, v]) => v.length > 100)
+          .map(([k]) => k));
+      expect(long, lang).toEqual([]);
+    }
+    // Min-max row label fits the 108px label column on one line;
+    // flex stays discoverable via captions + searchText.
+    expect(designerMessages.vi["reportDesigner.columnMinMaxFlex"]
+      .length).toBeLessThanOrEqual(14);
+    expect(designerMessages.en["reportDesigner.columnMinMaxFlex"]
+      .length).toBeLessThanOrEqual(14);
   });
 });
