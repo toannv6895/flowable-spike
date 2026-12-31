@@ -7050,3 +7050,43 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-preview-button-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
 .wa-preview-button{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:92px;padding:12px;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;background:var(--ds-surface);font-size:13px;font-weight:600;box-sizing:border-box}
 .wa-preview-button .wa-nav-icon{font-size:20px}
+
+/* ===== P1-B Page/Form inspector một cột (section thay 7 tab) =====
+   Geometry chốt: panel 320 = pad12 + nhãn96 + gap12 + control160
+   + gutter28 + pad12; paired 74 + gap12 + 74 = control160.
+   Chỉ inspector Page/Form, token sẵn có, không namespace mới. */
+@media (min-width:1101px){
+  .form-builder-root .builder-layout{grid-template-columns:252px minmax(0,1fr) 320px}
+  .form-builder-root .builder-layout.right-collapsed{grid-template-columns:252px minmax(0,1fr) 44px}
+}
+.form-builder-root .builder-properties{padding:12px 0 12px 12px;overflow-x:hidden}
+.insp-section{border-top:1px solid var(--border);padding:6px 0 2px}
+.insp-section[hidden]{display:none!important}
+.insp-section-summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;min-height:32px;font-weight:600;font-size:13px}
+.insp-section-summary::-webkit-details-marker{display:none}
+.insp-section-summary::before{content:"›";flex:0 0 14px;text-align:center;color:var(--muted);transition:transform .15s}
+.insp-section[open]>.insp-section-summary::before{transform:rotate(90deg)}
+.insp-section-title{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.insp-gutter{flex:0 0 28px;width:28px;display:flex;align-items:center;justify-content:center;gap:2px}
+.insp-section-body{padding:4px 0 8px;min-width:0}
+.insp-search-hidden{display:none!important}
+.insp-row{display:grid;grid-template-columns:96px 12px 160px 28px;align-items:center;margin-bottom:9px;min-width:0}
+.insp-row-label{grid-column:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.insp-row-control{grid-column:3;min-width:0;display:block}
+.insp-row-control input,.insp-row-control select,.insp-row-control textarea{width:100%;max-width:100%;box-sizing:border-box}
+.insp-row>.insp-gutter{grid-column:4}
+.insp-dot{display:inline-block;flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--ds-changed-dot)}
+.insp-dot-inherited{background:transparent;border:1.5px solid var(--muted);opacity:.55;width:5px;height:5px}
+.insp-reset{flex:0 0 auto;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.insp-reset:hover{background:var(--surface-2);color:var(--text)}
+.insp-paired{display:flex;gap:12px;min-width:0}
+.insp-paired>*{flex:1 1 0;min-width:0}
+.insp-paired-select{width:100%;min-width:0}
+.insp-changed-surface{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
+.insp-changed-surface-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.insp-changed-chip{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:999px;padding:2px 9px;font-size:12px;cursor:pointer}
+.insp-empty{font-size:12px;padding:8px 0}
+.insp-section .grid-2{min-width:0}
+.insp-section .field{min-width:0}
+@media (max-width:1100px){.insp-row{grid-template-columns:96px 12px minmax(0,1fr) 28px}}
+.form-builder-root .builder-properties .badge{max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
