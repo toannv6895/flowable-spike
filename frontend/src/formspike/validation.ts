@@ -12,7 +12,7 @@ import {
   isMaskComplete, maskedDisplayValue, normalizeTags,
   validateCurrencyValue, validateDateRangeValue,
 } from './p0Elements';
-import { validatePropertyGrid } from './p0Grid';
+import { hasElementPermission, validatePropertyGrid } from './p0Grid';
 import {
   isP1WorkflowEmpty, P1_WORKFLOW_TYPES, validateP1WorkflowValue,
 } from './p1Workflow';
@@ -24,11 +24,97 @@ import { richTextTooLong, validateQuery } from './p0eElements';
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
 // Thuần hàm, không React/antd.
 
+export type ValidationErrorCode =
+  | 'required' | 'pattern' | 'min' | 'max' | 'minLength' | 'maxLength'
+  | 'email' | 'url' | 'custom' | 'invalidValue'
+  | 'gridMinRows' | 'gridMaxRows';
+
+export interface ValidationRuleMeta {
+  code: ValidationErrorCode;
+  severity: 'error';
+  scope: 'both';
+  /** Gợi ý sửa cho người dùng, {label} = nhãn trường. Không chứa mã thô. */
+  suggestion: { vi: string; en: string };
+}
+
+/**
+ * Catalog rule validation dùng chung Page/Form — một nguồn sự thật.
+ * Semantic registry (semanticRegistry.ts) sinh từ catalog này; sửa
+ * catalog mà không regen manifest thì drift test đỏ.
+ */
+export const VALIDATION_RULE_CATALOG: readonly ValidationRuleMeta[] =
+  Object.freeze([
+    { code: 'required', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Nhập giá trị cho {label} rồi thử lại.',
+      en: 'Enter a value for {label} and try again.' } },
+    { code: 'pattern', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Kiểm tra định dạng của {label} theo mẫu được yêu cầu.',
+      en: 'Check the format of {label} against the required format.' } },
+    { code: 'min', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Tăng giá trị {label} lên mức tối thiểu được yêu cầu.',
+      en: 'Increase {label} to at least the required minimum.' } },
+    { code: 'max', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Giảm giá trị {label} xuống mức tối đa cho phép.',
+      en: 'Reduce {label} to at most the allowed maximum.' } },
+    { code: 'minLength', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Nhập thêm ký tự cho {label}.',
+      en: 'Enter more characters for {label}.' } },
+    { code: 'maxLength', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Rút ngắn nội dung {label}.',
+      en: 'Shorten the content of {label}.' } },
+    { code: 'email', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Kiểm tra địa chỉ thư của {label}, gồm phần trước và sau dấu @.',
+      en: 'Check the address in {label}, including the part after @.' } },
+    { code: 'url', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Nhập địa chỉ web đầy đủ cho {label}, bắt đầu bằng https://.',
+      en: 'Enter a full web address for {label}, starting with https://.' } },
+    { code: 'custom', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Điều chỉnh {label} để thỏa điều kiện của biểu mẫu.',
+      en: 'Adjust {label} so it satisfies the form condition.' } },
+    { code: 'invalidValue', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Kiểm tra lại giá trị {label} và chọn hoặc nhập lại.',
+      en: 'Review the value of {label} and enter or choose it again.' } },
+    { code: 'gridMinRows', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Thêm dòng vào {label} cho đủ số dòng tối thiểu.',
+      en: 'Add rows to {label} to reach the minimum row count.' } },
+    { code: 'gridMaxRows', severity: 'error', scope: 'both', suggestion: {
+      vi: 'Xóa bớt dòng trong {label} cho vừa số dòng tối đa.',
+      en: 'Remove rows from {label} to fit the maximum row count.' } },
+  ]);
+
+export function validationSuggestion(
+  code: ValidationErrorCode, label: string, locale: Locale,
+): string {
+  const meta = VALIDATION_RULE_CATALOG.find((rule) => rule.code === code);
+  const template = meta?.suggestion[locale]
+    ?? (locale === 'vi'
+      ? 'Kiểm tra lại {label}.' : 'Review {label}.');
+  return template.replace('{label}', label);
+}
+
+export interface StructuredValidationError {
+  code: ValidationErrorCode;
+  message: string;
+  suggestion: string;
+}
+
 export interface FieldValidationError {
   variable?: string;
   componentId?: string;
   label: string;
   message: string;
+  /** Mã máy cho API/log/test; UI không hiện mã thô này. */
+  code?: ValidationErrorCode;
+  /** Đường dẫn element trong definition, vd components[0].components[1]. */
+  path?: string;
+  /** Gợi ý sửa người dùng đọc được. */
+  suggestion?: string;
+}
+
+export interface StructuredFieldValidationError extends FieldValidationError {
+  code: ValidationErrorCode;
+  path: string;
+  suggestion: string;
 }
 
 const MESSAGES = {
@@ -167,13 +253,13 @@ export interface ValidateValueOptions {
  * Giá trị rỗng + không bắt buộc thì bỏ qua mọi rule (như antd).
  * Checkbox/switch bắt buộc = phải true; richText rỗng HTML = rỗng.
  */
-export function validateValue(
+export function validateValueStructured(
   component: FormComponent,
   value: unknown,
   values: Record<string, unknown> = {},
   locale: Locale = 'vi',
   options: ValidateValueOptions = {},
-): string[] {
+): StructuredValidationError[] {
   const label = options.label
     || resolveLabel(component.label, locale)
     || component.variable || component.id;
@@ -205,33 +291,57 @@ export function validateValue(
   if (component.type === 'file') {
     const attachmentErrors = validateAttachmentValue(
       component, value, locale, required);
-    if (attachmentErrors.length > 0) return attachmentErrors;
+    if (attachmentErrors.length > 0) {
+      return attachmentErrors.map((message) => ({
+        code: 'invalidValue' as const, message,
+        suggestion: validationSuggestion('invalidValue', label, locale),
+      }));
+    }
     if (empty) return [];
   } else if (component.type === 'propertyGrid') {
     const propertyErrors = validatePropertyGrid(
       component, value, locale);
-    if (propertyErrors.length > 0) return propertyErrors;
+    if (propertyErrors.length > 0) {
+      return propertyErrors.map((message) => ({
+        code: 'invalidValue' as const, message,
+        suggestion: validationSuggestion('invalidValue', label, locale),
+      }));
+    }
     if (empty) {
-      return required ? [MESSAGES[locale].required(label)] : [];
+      return required ? [{
+        code: 'required' as const,
+        message: MESSAGES[locale].required(label),
+        suggestion: validationSuggestion('required', label, locale),
+      }] : [];
     }
   } else if (empty) {
-    return required ? [MESSAGES[locale].required(label)] : [];
+    return required ? [{
+        code: 'required' as const,
+        message: MESSAGES[locale].required(label),
+        suggestion: validationSuggestion('required', label, locale),
+      }] : [];
   }
-  const errors: string[] = [];
+  const errors: StructuredValidationError[] = [];
+  const push = (code: ValidationErrorCode, message: string): void => {
+    errors.push({
+      code, message,
+      suggestion: validationSuggestion(code, label, locale),
+    });
+  };
   // Element P0 lát A: định dạng riêng kiểm trước rule cấu hình.
   if (component.type === 'masked' && component.masked?.mask
     && typeof value === 'string' && value
     && !isMaskComplete(maskedDisplayValue(value, component.masked),
       component.masked.mask)) {
-    errors.push(MESSAGES[locale].pattern(label));
+    push('pattern', MESSAGES[locale].pattern(label));
   }
   if (component.type === 'currency'
     && validateCurrencyValue(value, component.currency) !== null) {
-    errors.push(MESSAGES[locale].pattern(label));
+    push('invalidValue', MESSAGES[locale].pattern(label));
   }
   if (component.type === 'dateRange'
     && validateDateRangeValue(value, component.dateRange) !== null) {
-    errors.push(MESSAGES[locale].pattern(label));
+    push('invalidValue', MESSAGES[locale].pattern(label));
   }
   if (((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
       && validateP1WorkflowValue(component, value) !== null)
@@ -239,32 +349,44 @@ export function validateValue(
       && !validateP1bValue(component, value))
     || (component.type === 'chatThread'
       && validateChatValue(value, component.chatThread) !== null)) {
-    errors.push(MESSAGES[locale].pattern(label));
+    push('invalidValue', MESSAGES[locale].pattern(label));
   }
   if (component.type === 'tagbox'
     && component.tagbox?.maxTags
     && Array.isArray(value) && value.length > component.tagbox.maxTags) {
-    errors.push(MESSAGES[locale].maxLength(label, component.tagbox.maxTags));
+    push('maxLength', MESSAGES[locale].maxLength(label, component.tagbox.maxTags));
   }
   if (component.type === 'queryBuilder'
     && validateQuery(component, value).length > 0) {
-    errors.push(locale === 'vi'
+    push('invalidValue', locale === 'vi'
       ? tr('element.queryInvalid', [label])
       : `${label} has an invalid condition.`);
   }
   if (component.type === 'richText' && typeof value === 'string'
     && richTextTooLong(component, value)) {
     const max = component.richText?.maxLength ?? 0;
-    errors.push(locale === 'vi'
+    push('maxLength', locale === 'vi'
       ? tr('element.richTooLong', [label, max])
       : `${label} exceeds ${max} characters.`);
   }
   for (const rule of component.validations ?? []) {
     if (!checkValidationRule(rule, value, values, options.expressionOptions)) {
-      errors.push(ruleMessage(rule, label, locale));
+      push(rule.type, ruleMessage(rule, label, locale));
     }
   }
   return errors;
+}
+
+/** Message-only view của validateValueStructured (API cũ, một nguồn). */
+export function validateValue(
+  component: FormComponent,
+  value: unknown,
+  values: Record<string, unknown> = {},
+  locale: Locale = 'vi',
+  options: ValidateValueOptions = {},
+): string[] {
+  return validateValueStructured(component, value, values, locale, options)
+    .map((error) => error.message);
 }
 
 export function hasValidations(component: FormComponent): boolean {
@@ -299,45 +421,70 @@ export function numericBounds(
  * visibleWhen/enabledWhen/disabled/ignored. Dùng trước action trên page
  * và cho validationPanel.
  */
+export interface ValidateComponentsContext {
+  /**
+   * Nhóm của người dùng hiện tại. Khi caller biết nhóm, element ẩn vì
+   * permissionGroups không bắt required/rule (khớp backend
+   * suppressRequired khi nộp). Vắng = hành vi cũ (vẫn validate) để
+   * caller chưa biết nhóm không làm mất lỗi.
+   * Precedence: ignored > permission-hidden/visibleWhen >
+   * disabled/enabledWhen > required/rule.
+   */
+  userGroups?: readonly string[];
+}
+
 export function validateComponents(
   components: FormComponent[],
   values: Record<string, unknown>,
   locale: Locale = 'vi',
   options?: ExpressionOptions,
-): FieldValidationError[] {
-  const errors: FieldValidationError[] = [];
+  context: ValidateComponentsContext = {},
+): StructuredFieldValidationError[] {
+  const errors: StructuredFieldValidationError[] = [];
   const walk = (
     list: FormComponent[], scope: Record<string, unknown>, prefix: string,
+    pathPrefix: string,
   ): void => {
-    for (const component of list) {
-      if (component.ignored) continue;
-      if (!evaluateCondition(component.visibleWhen, scope, true, options)) continue;
+    list.forEach((component, index) => {
+      const path = `${pathPrefix}[${index}]`;
+      if (component.ignored) return;
+      if (context.userGroups !== undefined
+        && !hasElementPermission(
+          component.permissionGroups, [...context.userGroups])) return;
+      if (!evaluateCondition(component.visibleWhen, scope, true, options)) return;
       // Container/field disabled: không bắt required con (khớp backend
       // suppressRequired; UI truyền disabled xuống con).
       if (component.disabled
-        || !evaluateCondition(component.enabledWhen, scope, true, options)) continue;
+        || !evaluateCondition(component.enabledWhen, scope, true, options)) return;
       const sections = component.type === 'tabs' ? component.tabs
         : component.type === 'wizard' ? component.steps
           : (component.type === 'accordion'
             || component.type === 'splitter')
             ? component.sections : undefined;
       if (sections) {
-        for (const section of sections) {
-          if (!evaluateCondition(section.visibleWhen, scope, true, options)) continue;
+        const sectionKey = component.type === 'tabs' ? 'tabs'
+          : component.type === 'wizard' ? 'steps' : 'sections';
+        sections.forEach((section, sectionIndex) => {
+          if (context.userGroups !== undefined
+            && !hasElementPermission(
+              (section as { permissionGroups?: string[] }).permissionGroups,
+              [...context.userGroups])) return;
+          if (!evaluateCondition(section.visibleWhen, scope, true, options)) return;
           if (section.disabled
-            || !evaluateCondition(section.enabledWhen, scope, true, options)) continue;
-          walk(section.components, scope, prefix);
-        }
-        continue;
+            || !evaluateCondition(section.enabledWhen, scope, true, options)) return;
+          walk(section.components, scope, prefix,
+            `${path}.${sectionKey}[${sectionIndex}].components`);
+        });
+        return;
       }
       if ((component.type === 'panel' || component.type === 'modal'
         || component.type === 'sidePanel')
         && component.components) {
-        walk(component.components, scope, prefix);
-        continue;
+        walk(component.components, scope, prefix, `${path}.components`);
+        return;
       }
       if (isDisplayComponent(component.type) || !component.variable
-        || component.ignored) continue;
+        || component.ignored) return;
       const label = prefix + (resolveLabel(component.label, locale)
         || component.variable);
       const value = scope[component.variable];
@@ -357,8 +504,10 @@ export function validateComponents(
             variable: component.variable,
             componentId: component.id,
             label,
+            code: 'gridMinRows', path,
             message: tr('form.gridMinRows',
               [String(component.grid.minRows)]),
+            suggestion: validationSuggestion('gridMinRows', label, locale),
           });
         }
         if (component.repeat && component.grid?.maxRows !== undefined
@@ -367,8 +516,10 @@ export function validateComponents(
             variable: component.variable,
             componentId: component.id,
             label,
+            code: 'gridMaxRows', path,
             message: tr('form.gridMaxRows',
               [String(component.grid.maxRows)]),
+            suggestion: validationSuggestion('gridMaxRows', label, locale),
           });
         }
         if (subRequired && subEmpty) {
@@ -376,38 +527,42 @@ export function validateComponents(
             variable: component.variable,
             componentId: component.id,
             label,
+            code: 'required', path,
             message: MESSAGES[locale].required(label),
+            suggestion: validationSuggestion('required', label, locale),
           });
-          continue;
+          return;
         }
         rows.forEach((row, index) => {
           if (row && typeof row === 'object' && !Array.isArray(row)) {
             walk(component.components ?? [],
               { ...scope, ...(row as Record<string, unknown>) },
-              `${label} · ${tr('common.row')} ${index + 1}: `);
+              `${label} · ${tr('common.row')} ${index + 1}: `,
+              `${path}.components`);
           }
         });
-        continue;
+        return;
       }
       const required = Boolean(component.required)
         || evaluateCondition(component.requiredWhen, scope, false, options);
       if (!required && !hasValidations(component)
         && component.type !== 'file'
         && component.type !== 'propertyGrid'
-        && component.type !== 'chatThread') continue;
-      for (const message of validateValue(
+        && component.type !== 'chatThread') return;
+      for (const structured of validateValueStructured(
         component, value, scope, locale,
         { required, expressionOptions: options })) {
         errors.push({
           variable: component.variable,
           componentId: component.id,
           label,
-          message,
+          path,
+          ...structured,
         });
       }
-    }
+    });
   };
-  walk(components, values ?? {}, '');
+  walk(components, values ?? {}, '', 'components');
   return errors;
 }
 

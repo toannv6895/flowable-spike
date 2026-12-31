@@ -10,8 +10,13 @@ import type { ElementMeta } from './types';
 
 export * from './types';
 export * from './enums';
-export { validateElementDefinition, validateItemParent, validateRegistry } from './validate';
-export type { RegistryIssue, RegistryIssueSeverity } from './validate';
+export {
+  validateDefinitionTree, validateElementDefinition, validateItemParent,
+  validateRegistry,
+} from './validate';
+export type {
+  RegistryIssue, RegistryIssueCode, RegistryIssueSeverity,
+} from './validate';
 export { MIGRATIONS, planMigration } from './deprecation';
 export type { MigrationMeta } from './deprecation';
 

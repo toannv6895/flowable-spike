@@ -1,0 +1,1308 @@
+{
+  "version": 1,
+  "generatedFrom": "frontend/src/formspike/validation.ts VALIDATION_RULE_CATALOG + frontend/src/element-registry",
+  "rules": [
+    {
+      "code": "required",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Nhập giá trị cho {label} rồi thử lại.",
+        "en": "Enter a value for {label} and try again."
+      }
+    },
+    {
+      "code": "pattern",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Kiểm tra định dạng của {label} theo mẫu được yêu cầu.",
+        "en": "Check the format of {label} against the required format."
+      }
+    },
+    {
+      "code": "min",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Tăng giá trị {label} lên mức tối thiểu được yêu cầu.",
+        "en": "Increase {label} to at least the required minimum."
+      }
+    },
+    {
+      "code": "max",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Giảm giá trị {label} xuống mức tối đa cho phép.",
+        "en": "Reduce {label} to at most the allowed maximum."
+      }
+    },
+    {
+      "code": "minLength",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Nhập thêm ký tự cho {label}.",
+        "en": "Enter more characters for {label}."
+      }
+    },
+    {
+      "code": "maxLength",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Rút ngắn nội dung {label}.",
+        "en": "Shorten the content of {label}."
+      }
+    },
+    {
+      "code": "email",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Kiểm tra địa chỉ thư của {label}, gồm phần trước và sau dấu @.",
+        "en": "Check the address in {label}, including the part after @."
+      }
+    },
+    {
+      "code": "url",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Nhập địa chỉ web đầy đủ cho {label}, bắt đầu bằng https://.",
+        "en": "Enter a full web address for {label}, starting with https://."
+      }
+    },
+    {
+      "code": "custom",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Điều chỉnh {label} để thỏa điều kiện của biểu mẫu.",
+        "en": "Adjust {label} so it satisfies the form condition."
+      }
+    },
+    {
+      "code": "invalidValue",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Kiểm tra lại giá trị {label} và chọn hoặc nhập lại.",
+        "en": "Review the value of {label} and enter or choose it again."
+      }
+    },
+    {
+      "code": "gridMinRows",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Thêm dòng vào {label} cho đủ số dòng tối thiểu.",
+        "en": "Add rows to {label} to reach the minimum row count."
+      }
+    },
+    {
+      "code": "gridMaxRows",
+      "severity": "error",
+      "scope": "both",
+      "suggestion": {
+        "vi": "Xóa bớt dòng trong {label} cho vừa số dòng tối đa.",
+        "en": "Remove rows from {label} to fit the maximum row count."
+      }
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "textarea",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "number",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "number",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "min",
+        "max",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "date",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "date",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "select",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "radio",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "checkbox",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "boolean",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "switch",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "boolean",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "file",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "file",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "userPicker",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "subform",
+      "scope": "both",
+      "kind": "container",
+      "binding": "variable",
+      "valueType": "object[]",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "gridMinRows",
+        "gridMaxRows",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "richText",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "queryBuilder",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "signature",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "slider",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "number",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "min",
+        "max",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "password",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "checkboxGroup",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string[]",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "minLength",
+        "maxLength",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "multiSelect",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string[]",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "minLength",
+        "maxLength",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "groupOfPeople",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string[]",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "minLength",
+        "maxLength",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "panel",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "tabs",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "wizard",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "accordion",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "modal",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "alert",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "actionButton",
+      "scope": "both",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "chart",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "validationPanel",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "taskList",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "processList",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "caseList",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "queryTable",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "masterDetail",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "gridData",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "propertyGrid",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "splitter",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "documentGallery",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "pdfViewer",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "textDisplay",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "textList",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "blankSpace",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "iframe",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "image",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "badge",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "progress",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "number",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "heading",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "label",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "divider",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "person",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "dataObjectSelect",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "serviceModelSelect",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "button",
+      "scope": "both",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "link",
+      "scope": "both",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "list",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "createInstanceButton",
+      "scope": "both",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "userEventListenerButton",
+      "scope": "form",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "expressionButton",
+      "scope": "both",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "serviceButton",
+      "scope": "both",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "dataObjectTable",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "serviceModelTable",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "attachmentList",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "imageGallery",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "datatable",
+      "scope": "page",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": true,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "kpi",
+      "scope": "page",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "number",
+      "pageOnly": true,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "scopeDetail",
+      "scope": "page",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": true,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "work-action",
+      "scope": "both",
+      "kind": "action",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "record",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "lookup",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "tagbox",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string[]",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "minLength",
+        "maxLength",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "treeSelect",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "masked",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "currency",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "dateRange",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "date-range",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "kanban",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "calendar",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "savedView",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "activityTimeline",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "approvalChecklist",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "importWizard",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "auditDiff",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "notificationCenter",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "cardList",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "smartInput",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "barcode",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "mapPicker",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "unitDuration",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "codeEditor",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "miniChart",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "orgChart",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "chatThread",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object[]",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "gridMinRows",
+        "gridMaxRows",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "a11yToolbar",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "navigationBar",
+      "scope": "both",
+      "kind": "layout",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "recordSummary",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "mediaViewer",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "operationsPanel",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "object",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "custom",
+        "invalidValue"
+      ]
+    },
+    {
+      "type": "ledgerHistory",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "commandBar",
+      "scope": "both",
+      "kind": "layout",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "sidePanel",
+      "scope": "both",
+      "kind": "container",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "allocationPanel",
+      "scope": "both",
+      "kind": "display",
+      "binding": "display-only",
+      "valueType": "none",
+      "pageOnly": false,
+      "applicableRuleCodes": []
+    },
+    {
+      "type": "hidden",
+      "scope": "both",
+      "kind": "field",
+      "binding": "variable",
+      "valueType": "string",
+      "pageOnly": false,
+      "applicableRuleCodes": [
+        "required",
+        "pattern",
+        "minLength",
+        "maxLength",
+        "email",
+        "url",
+        "custom",
+        "invalidValue"
+      ]
+    }
+  ]
+}

@@ -122,7 +122,12 @@ describe('validateWizardStep with validations', () => {
       validations: [{ type: 'pattern', pattern: 'A[0-9]' }],
     })];
     expect(validateWizardStep(step, { code: 'B1' }, 'vi'))
-      .toEqual([{ variable: 'code', label: 'Mã', message: 'Mã không đúng định dạng.' }]);
+      .toEqual([{
+        variable: 'code', componentId: 'c1', label: 'Mã',
+        code: 'pattern', path: 'components[0]',
+        message: 'Mã không đúng định dạng.',
+        suggestion: 'Kiểm tra định dạng của Mã theo mẫu được yêu cầu.',
+      }]);
     expect(validateWizardStep(step, { code: 'A1' }, 'vi')).toEqual([]);
   });
 });

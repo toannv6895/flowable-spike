@@ -908,7 +908,8 @@ function WizardView(props: {
   const next = async () => {
     if (cfg.validateOnNext && !stepDisabled) {
       const errors = validateWizardStep(
-        steps[current].components, scope, ctx.locale, ctx.exprOptions);
+        steps[current].components, scope, ctx.locale, ctx.exprOptions,
+        { userGroups: ctx.userGroups });
       if (errors.length > 0) {
         setStepErrors(errors.map((e) => e.message));
         return;
@@ -1102,7 +1103,8 @@ function ModalView(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errorsKey]);
   const save = async () => {
-    const errors = validateComponents(c.components ?? [], scope, ctx.locale, ctx.exprOptions);
+    const errors = validateComponents(c.components ?? [], scope, ctx.locale, ctx.exprOptions,
+      { userGroups: ctx.userGroups });
     let formInvalid = false;
     try {
       await ctx.form.validateFields(innerNames.map(
@@ -1765,7 +1767,8 @@ function renderComponent(
     case 'validationPanel': {
       // Đúng trạng thái thật, kể cả lỗi required đang trống; form sạch
       // thì không banner thường trực.
-      const live = validateComponents(ctx.schema.components, scope, ctx.locale, ctx.exprOptions);
+      const live = validateComponents(ctx.schema.components, scope, ctx.locale, ctx.exprOptions,
+      { userGroups: ctx.userGroups });
       const summary = collectValidationSummary([
         ...ctx.errors.flatMap((e) => e.errors.map((message) => ({
           variable: e.name, label: e.name, message,
@@ -2984,7 +2987,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     async (): Promise<FieldValidationError[]> => {
       const vals = currentValues();
       const fieldErrors = validateComponents(
-        props.schema.components, vals, props.locale, exprOptions);
+        props.schema.components, vals, props.locale, exprOptions,
+        { userGroups });
       // Hiện lỗi dưới field qua rules antd + validationPanel.
       await form.validateFields().catch(() => undefined);
       if (fieldErrors.length > 0) {
@@ -3007,7 +3011,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         setErrors([]);
       }
       return fieldErrors;
-    }, [currentValues, exprOptions, form, props.locale, props.schema]);
+    }, [currentValues, exprOptions, form, props.locale, props.schema, userGroups]);
 
   const pendingUploadersRef = useRef(new Map<string, PendingUploader>());
   const registerPendingUploader = useCallback((
@@ -3066,7 +3070,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       // Gate toàn form (subform required, section/container, validation
       // chéo) trước rules antd của field đang render.
       const fieldErrors = validateComponents(
-        props.schema.components, currentValues(), props.locale, exprOptions);
+        props.schema.components, currentValues(), props.locale, exprOptions,
+        { userGroups });
       if (fieldErrors.length > 0) {
         const grouped = new Map<string, string[]>();
         for (const error of fieldErrors) {

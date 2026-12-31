@@ -2,8 +2,10 @@
 // thái nháp, review-changes khi Xuất bản, confirm đích khi đổi key
 // và lọc mã thô khỏi dock Vấn đề. Component chỉ render + gọi API;
 // mọi quyết định đếm/chặn nằm ở đây để seeded test khoá cơ chế.
-import type { FormComponent, FormSchema } from "../formspike/schema";
+import type { FormComponent, FormSchema, Locale } from "../formspike/schema";
 import type { FormProblem } from "../formspike/normalize";
+import { ELEMENT_REGISTRY, validateDefinitionTree } from "../element-registry";
+import { formatRegistryMessage } from "../element-registry/i18n";
 
 // --- C1: nhãn trạng thái nháp đúng sự thật ---------------------------
 
@@ -256,7 +258,7 @@ export function reviewDeployChanges(
 export function sanitizeProblemText(
   problem: FormProblem,
 ): string | null {
-  let text = (problem.description ?? "").trim();
+  let text = (problem.message ?? problem.description ?? "").trim();
   if (!text) return null;
   if (problem.problemId && text === problem.problemId) return null;
   text = text.replace(/^\[[^\]]+\]\s*/, "");
@@ -270,4 +272,68 @@ export function sanitizeProblemText(
     return null;
   }
   return text;
+}
+
+/**
+ * Chữ hiện cho người dùng từ structured error: message + suggestion,
+ * không bao giờ lộ code/path/problemId thô. Lỗi cũ chỉ có description
+ * vẫn qua sanitizeProblemText như trước.
+ */
+export function problemDisplayText(problem: FormProblem): string | null {
+  const message = sanitizeProblemText(problem);
+  if (!message) return null;
+  const suggestion = (problem.suggestion ?? "").trim();
+  if (!suggestion || message.includes(suggestion)) return message;
+  const clean = suggestion
+    .replace(/^\[[^\]]+\]\s*/, "")
+    .replace(/\bHTTP\s+\d+\b/gi, "").trim();
+  if (!clean || clean === problem.code || clean === problem.path) {
+    return message;
+  }
+  return `${message} ${clean}`;
+}
+
+// --- P2 V1/V2: validator cây local dùng chung Page/Form ----------------
+
+/** Mã local (kebab) -> mã backend tương đương để dedupe cùng một lỗi. */
+const LOCAL_TO_BACKEND_CODE: Readonly<Record<string, string>> = {
+  "duplicate-id": "duplicateComponentId",
+  "unknown-type": "invalidComponentType",
+  "missing-id": "missingComponentId",
+  "invalid-component": "invalidComponent",
+};
+
+/**
+ * Gộp lỗi cây local (error severity; warning prop cũ không làm ngập
+ * dock) với problem backend khi bấm Kiểm tra. Lỗi local trùng code+path
+ * với backend bị bỏ để không hiện hai lần; lỗi chỉ local thấy (scope,
+ * enum, style tùy ý) vẫn hiện với message+suggestion theo locale.
+ */
+export function mergeLocalTreeProblems(
+  backendProblems: readonly FormProblem[],
+  components: readonly unknown[],
+  modelType: "form" | "page",
+  locale: Locale,
+): FormProblem[] {
+  const backendKeys = new Set(backendProblems.map((problem) =>
+    `${problem.code ?? problem.problemId ?? ""}|${problem.path ?? ""}`));
+  const local: FormProblem[] = [];
+  for (const issue of validateDefinitionTree(
+    components, ELEMENT_REGISTRY, modelType)) {
+    if (issue.severity !== "error") continue;
+    const backendCode = LOCAL_TO_BACKEND_CODE[issue.code] ?? issue.code;
+    if (backendKeys.has(`${backendCode}|${issue.path ?? ""}`)) continue;
+    const message = formatRegistryMessage(locale, issue.messageKey,
+      { ...issue.params });
+    local.push({
+      problemId: backendCode,
+      code: backendCode,
+      path: issue.path,
+      message,
+      description: message,
+      suggestion: formatRegistryMessage(locale, issue.suggestionKey,
+        { ...issue.params }),
+    });
+  }
+  return [...backendProblems, ...local];
 }

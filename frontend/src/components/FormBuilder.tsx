@@ -18,8 +18,8 @@ import {
   recordBuilderHistory, redoBuilderHistory, undoBuilderHistory,
 } from './builderHistory';
 import {
-  draftStatus, formatDraftTime, reviewDeployChanges,
-  shouldWarnBeforeUnload,
+  draftStatus, formatDraftTime, mergeLocalTreeProblems,
+  reviewDeployChanges, shouldWarnBeforeUnload,
 } from './builderLifecycle';
 import {
   ColumnExtraFieldsEditor, DatatableExtrasEditor, QueryDatasourceEditor,
@@ -980,7 +980,9 @@ export function FormBuilder({
       const body = isPage
         ? await workApi.validatePageDefinition(identity, schema as never)
         : await workApi.validateFormDefinition(identity, schema);
-      const found = extractProblems(body);
+      const found = mergeLocalTreeProblems(
+        extractProblems(body), schema.components ?? [],
+        isPage ? 'page' : 'form', locale);
       setProblems(found);
       setMessage(found.length === 0 ? tr('formBuilder.definitionIsValid') : null);
     } catch (error) {
