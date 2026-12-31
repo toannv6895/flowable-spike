@@ -7089,8 +7089,9 @@ html[data-a11y-focus="strong"] :focus-visible {
 .builder-item.drop-after{box-shadow:0 4px 0 var(--success)}
 
 /* UI loop R3 B3: viewport hẹp panel thu gọn, inspector xuống dưới,
-   canvas không bị bóp còn 130px chữ vỡ dọc ở 768px. */
-@media (max-width:900px){
+   canvas không bị bóp còn 130px chữ vỡ dọc ở 768px. Chỉ 761–900px;
+   ≤760px giữ layout một cột mobile có sẵn phía trên. */
+@media (min-width:761px) and (max-width:900px){
   .builder-layout,
   .builder-layout.right-collapsed{
     grid-template-columns:180px minmax(0,1fr);
@@ -7103,12 +7104,4 @@ html[data-a11y-focus="strong"] :focus-visible {
     grid-column:1/-1;position:static;max-height:none;
   }
   .builder-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@media (max-width:640px){
-  .builder-layout,
-  .builder-layout.left-collapsed,
-  .builder-layout.right-collapsed,
-  .builder-layout.left-collapsed.right-collapsed{
-    grid-template-columns:148px minmax(0,1fr);
-  }
 }
