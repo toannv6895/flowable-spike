@@ -1390,10 +1390,12 @@ public final class ReportDefinitionValidator {
         // size/orientation/margins/watermark.
         checkUnknownKeys(ctx, page, Set.of("size", "orientation",
                 "margins", "watermark", "columnCount",
-                "columnSpacingMm", "printOrder", "titleNewPage"),
+                "columnSpacingMm", "printOrder", "titleNewPage",
+                "summaryNewPage"),
                 "$.page", "REPORT_PAGE_PROPS");
         // Multi-column layout (lane D): native JasperReports
-        // columnCount/printOrder/titleNewPage, bounds shared
+        // columnCount/printOrder/titleNewPage/summaryNewPage,
+        // bounds shared
         // with the compiler via ReportPageLayout.
         Object columnCount = page.get("columnCount");
         if (columnCount != null
@@ -1433,6 +1435,13 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_PAGE_TITLE_NEW_PAGE",
                     "$.page.titleNewPage",
                     "Tiêu đề trang riêng phải là đúng/sai");
+        }
+        Object summaryNewPage = page.get("summaryNewPage");
+        if (summaryNewPage != null
+                && !(summaryNewPage instanceof Boolean)) {
+            ctx.error("REPORT_PAGE_SUMMARY_NEW_PAGE",
+                    "$.page.summaryNewPage",
+                    "Tổng kết trang riêng phải là đúng/sai");
         }
         String orientation = str(page.get("orientation"));
         if (orientation != null && !"PORTRAIT".equals(orientation)

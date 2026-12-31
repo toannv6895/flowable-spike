@@ -2075,6 +2075,11 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   display: flex; gap: 10px; justify-content: center;
   font-size: 10px; color: var(--ds-text-muted);
 }
+.rd-mock-chart-legend.pos-top { order: -1; }
+.rd-mock-chart-legend.pos-left {
+  align-self: flex-start; flex-direction: column; }
+.rd-mock-chart-legend.pos-right {
+  align-self: flex-end; flex-direction: column; }
 .rd-mock-chart-legend i {
   display: inline-block; width: 8px; height: 8px;
   border-radius: 2px; margin-right: 4px;

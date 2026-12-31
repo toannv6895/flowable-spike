@@ -41,6 +41,7 @@ import {
   type ColumnGroup,
   type TableColumn,
   type TableFooterLabel,
+  type TableProps,
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
 import {
@@ -2364,6 +2365,39 @@ export type TotalSpec = {
   groupKey?: string;
 };
 
+/** F31 devA (verdict f31-c12 C2): the header font-size panel
+ * is a table-level control. It used to patch only the selected
+ * column, so setting 11pt while Lương was selected left
+ * Phòng/Nhân headers at 9pt. Apply to every column's
+ * headerCell; cell/footer sizes are untouched. Clearing
+ * removes the override everywhere. */
+export function withHeaderFontSize(
+  table: TableProps, fontSizePt: number | undefined,
+): TableProps {
+  return {
+    ...table,
+    columns: table.columns.map((column) => ({
+      ...column,
+      headerCell: { ...column.headerCell, fontSizePt },
+    })),
+  };
+}
+
+/** F31 devA: cell padding is authored in mm in the panel (the
+ * geometry unit of the whole designer) and stored in pt
+ * (cellPaddingPt). Typing the spec value 1 used to store 1pt
+ * instead of 1mm. */
+export function paddingMmToPt(mmValue: number): number {
+  return Math.round(mmValue * 72 / 25.4 * 100) / 100;
+}
+
+export function paddingPtToMm(
+  ptValue: number | undefined,
+): number | undefined {
+  return ptValue == null ? undefined
+    : Math.round(ptValue * 25.4 / 72 * 100) / 100;
+}
+
 export type TableWizardConfig = {
   /** PARITY28-B: "add" appends an independent table (own
    * dataset/groups/totals); absent/"replace" keeps the
@@ -2654,7 +2688,11 @@ export function buildBlankTableElement(
       label: modelT("reportDesigner.blankColumnLabel", [i + 1]),
       width: mm(i === count - 1
         ? round1(printable - each * (count - 1)) : each),
-      align: "LEFT" as const,
+      // F31 C3: no placeholder align stamp. An explicit LEFT
+      // here survived FX binding and beat effectiveAlign /
+      // BE derivedAlign, so quantity/price/amount columns
+      // printed left. Absent align derives from the bound
+      // field; the panel cell-align control authors it explicitly.
       expression: { kind: "LITERAL" as const, value: "" },
       shrinkPriority: 2 as const,
       flexWeight: 1,
@@ -3860,6 +3898,14 @@ export function migrateFlowLayout(
   }
   for (const band of next.bands) {
     for (const element of band.elements) {
+      // F31 devA (verdict f31-c12 C1): the text editor leaves a
+      // trailing newline in authored literal text; it prints
+      // nothing but measured as a second empty line and pushed
+      // the detail band +5.4mm below the authored geometry.
+      // Interior line breaks are authored and stay.
+      if (typeof element.text === "string") {
+        element.text = element.text.replace(/[\r\n]+$/, "");
+      }
       // Explicit width contract (mirror of server migrateTable):
       // absent already means CONTENT in the solver; stamping it
       // makes the stored definition say what prints. AUTHORED

@@ -2561,12 +2561,19 @@ export default function PagelessViewer({ value, parameters = {},
                   : undefined;
                 const boundary = band.type === "GROUP_HEADER"
                   && groupPolicy && groupPolicy !== "CONTINUOUS";
+                // Paired C6: summaryNewPage closing starts a
+                // new print page; Pageless shows the same
+                // boundary instead of flowing it under the table.
+                const summaryBoundary = band.type === "SUMMARY"
+                  && !!value.page.summaryNewPage;
                 return (
                   <div key={band.key}
-                    className={boundary
+                    className={boundary || summaryBoundary
                       ? "rd-pl-band rd-pl-group-boundary"
                       : "rd-pl-band"}
-                    data-page-break-policy={groupPolicy}>
+                    data-page-break-policy={groupPolicy}
+                    data-summary-new-page={summaryBoundary
+                      ? "" : undefined}>
                     {band.elements.map((e) => e.type === "TABLE"
                       ? (printWhenVisible(e.printWhen)
                         ? <div key={e.key}

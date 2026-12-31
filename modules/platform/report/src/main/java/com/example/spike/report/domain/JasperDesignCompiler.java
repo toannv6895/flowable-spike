@@ -474,7 +474,8 @@ public final class JasperDesignCompiler {
         design.setTopMargin(pt(lengthMm(map(margins.get("top")))));
         design.setBottomMargin(pt(lengthMm(map(margins.get("bottom")))));
         // Multi-column layout (lane D): native JasperReports
-        // columnCount/columnSpacing/printOrder/titleNewPage.
+        // columnCount/columnSpacing/printOrder/titleNewPage/
+        // summaryNewPage.
         // Detail/group bands repeat per column; title, page
         // header/footer and summary span the printable width.
         ReportPageLayout.Layout layout = ReportPageLayout.of(page);
@@ -491,6 +492,12 @@ public final class JasperDesignCompiler {
                 ? PrintOrderEnum.HORIZONTAL
                 : PrintOrderEnum.VERTICAL);
         design.setTitleNewPage(layout.titleNewPage());
+        // Paired C6: authored SUMMARY closing on its own page.
+        // Both lowerings set the summary band on this design
+        // (NATIVE nativeBand, FLATTEN mergeSummary), so the
+        // native JasperReports flag covers both; the TOC
+        // two-pass refill then reads the real summary page.
+        design.setSummaryNewPage(layout.summaryNewPage());
     }
 
     private void addStyles(JasperDesign design,
@@ -1668,7 +1675,20 @@ public final class JasperDesignCompiler {
                 // Jasper 7: bookmark/anchor live on text fields.
                 if (emitted instanceof JRDesignTextField text
                         && !bookmarkPlaced[0]) {
-                    text.setBookmarkLevel(level);
+                    // FLATTEN table cells repeat per row/page:
+                    // a bookmark level there duplicates the PDF
+                    // outline once per detail row (paired C6
+                    // flatten TOC). Repeating cells carry the
+                    // anchor name only; the renderer resolves
+                    // the TOC page from its first occurrence.
+                    String emittedKey = text.getKey();
+                    boolean repeatingCell = emittedKey != null
+                            && (emittedKey.startsWith("detail:")
+                                    || emittedKey.startsWith("thead:")
+                                    || emittedKey.startsWith("tfoot:"));
+                    if (!repeatingCell) {
+                        text.setBookmarkLevel(level);
+                    }
                     text.setAnchorNameExpression(expression(
                             literal(str(bookmarkFinal.get("anchor")))));
                     bookmarkPlaced[0] = true;
@@ -2055,7 +2075,12 @@ public final class JasperDesignCompiler {
                                 Math.max(1, width - (level - 1) * 18),
                                 lineHeight, style, null, null,
                                 element);
-                        line.setBold(level == 1);
+                        // Only force bold on (F31 devA): an
+                        // element-level false would override an
+                        // authored bold style.
+                        if (level == 1) {
+                            line.setBold(true);
+                        }
                         // Clickable TOC: local anchor named by
                         // the entry label, set as bookmark on
                         // the anchored element (see wrapper).
@@ -2764,9 +2789,27 @@ public final class JasperDesignCompiler {
                                           String style, String align,
                                           Map<String, Object> source,
                                           boolean bold) {
-        JRDesignTextField field = textField(literal(text == null ? "" : text),
+        // F31 devA+devC dedupe (verdicts f31-c12 C1, f31-c57 C5):
+        // a trailing newline in authored literal text (the designer
+        // text editor / caption textarea leaves one on Enter) is
+        // measured by Jasper as a second empty line; the element
+        // stretches, grows its band (+5.4mm detail offset, C1) and
+        // FLOAT pushes elements below it in the same x-range down
+        // (fit-proportional image frame +7pt, C5). Interior
+        // newlines are authored line breaks and stay; trailing
+        // ones print nothing.
+        String literalText = text == null ? ""
+                : text.replaceFirst("[\\r\\n]+$", "");
+        JRDesignTextField field = textField(literal(literalText),
                 x, y, width, height, style, null, align, source);
-        field.setBold(bold);
+        // F31 devA: element-level bold=false overrides the named
+        // style in JasperReports, so authored TEXT with
+        // style bold=true printed Arimo-Regular (no Arimo-Bold
+        // in the PDF). Only force bold on; never force it off
+        // over an authored style.
+        if (bold) {
+            field.setBold(true);
+        }
         return field;
     }
 

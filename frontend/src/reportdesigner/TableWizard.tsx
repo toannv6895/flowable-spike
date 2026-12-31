@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button, Checkbox, Modal, Segmented, Select, Steps, Switch, Tooltip,
 } from "antd";
@@ -70,8 +70,21 @@ export function TableWizard({ open, def, onCancel, onOk,
   const labelOf = (key: string) =>
     businessFieldLabel(fields.find((f) => f.key === key)?.label ?? key);
 
+  // F31 devA (verdict f31-c12 C2): seed wizard state once per
+  // open, never on every def identity change. The parent
+  // replaces the definition object on autosave/selection while
+  // the wizard is open; re-seeding then silently reset the
+  // repeat-header toggle (and columns/groups/totals) back to
+  // the existing table, so the toggle never reached the
+  // created table.
+  const seededForOpen = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      seededForOpen.current = false;
+      return;
+    }
+    if (seededForOpen.current) return;
+    seededForOpen.current = true;
     setStep(0);
     const existing = def.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");

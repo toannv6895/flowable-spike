@@ -50,6 +50,7 @@ import {
   SYSTEM_FIELD_KEYS,
   nextZoomStep,
   subtotalLabelText, footerLabelSpan, hasTableFooter,
+  paddingMmToPt, paddingPtToMm, withHeaderFontSize,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
@@ -5377,23 +5378,26 @@ export default function ReportDesigner({
                   {miniCaption(
                     t('reportDesigner.paddingHorizontalShort'), (
                     <InputNumber size="small" className="rd-mini-num"
-                      min={0} max={12} step={0.5} disabled={locked}
+                      min={0} max={4.2} step={0.1} disabled={locked}
                       aria-label={t("reportTable.cellPadding")}
                       title={t("reportTable.cellPadding")}
-                      value={tStyle.cellPaddingPt} addonAfter="pt"
+                      value={paddingPtToMm(tStyle.cellPaddingPt)}
+                      addonAfter="mm"
                       onChange={(v) => patchTableStyle({
-                        cellPaddingPt: v ?? 4 })} />
+                        cellPaddingPt: paddingMmToPt(v ?? 1.4) })} />
                   ))}
                   {miniCaption(
                     t('reportDesigner.paddingVerticalShort'), (
                     <InputNumber size="small" className="rd-mini-num"
-                      min={0} max={8} step={0.5} disabled={locked}
+                      min={0} max={2.8} step={0.1} disabled={locked}
                       aria-label={t("reportTable.cellPaddingVertical")}
                       title={t("reportTable.cellPaddingVertical")}
-                      value={tStyle.cellPaddingVerticalPt}
-                      addonAfter="pt"
+                      value={paddingPtToMm(
+                        tStyle.cellPaddingVerticalPt)}
+                      addonAfter="mm"
                       onChange={(v) => patchTableStyle({
-                        cellPaddingVerticalPt: v ?? 2 })} />
+                        cellPaddingVerticalPt:
+                          paddingMmToPt(v ?? 0.7) })} />
                   ))}
                   </span>
                 ), undefined,
@@ -5707,21 +5711,27 @@ export default function ReportDesigner({
                     {fieldLabel(value, selected.expression.ref)
                       || t("reportTable.expression")}
                   </span>
-                  <Segmented size="small" disabled={locked}
+                </div>
+                {propRow(t("reportTable.align"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
                     aria-label={t("reportTable.align")}
                     value={effectiveAlign(selected, selectedField)}
-                    onChange={(align) => patchColumn(selectedIndex, {
-                      align: align as "LEFT" | "CENTER" | "RIGHT",
-                    })}
                     options={[
                       { value: "LEFT",
-                        icon: <AlignLeftOutlined aria-hidden /> },
+                        label: t('reportDesigner.alignLeft') },
                       { value: "CENTER",
-                        icon: <AlignCenterOutlined aria-hidden /> },
+                        label: t('reportDesigner.alignCenter') },
                       { value: "RIGHT",
-                        icon: <AlignRightOutlined aria-hidden /> },
-                    ]} />
-                </div>
+                        label: t('reportDesigner.alignRight') },
+                      { value: "JUSTIFY",
+                        label: t('reportDesigner.alignJustify') },
+                    ]}
+                    onChange={(align) => patchColumn(selectedIndex, {
+                      align: align as
+                        "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY",
+                    })} />
+                ))}
                 {propRow(t("reportTable.format"), (
                   <AutoComplete size="small" className="rd-grow"
                     disabled={locked}
@@ -6091,13 +6101,14 @@ export default function ReportDesigner({
                 ))}
                 {propRow(t('reportDesigner.cellPaddingOverride'), (
                   <InputNumber size="small" className="rd-grow"
-                    min={0} max={12} step={1} disabled={locked}
+                    min={0} max={4.2} step={0.1} disabled={locked}
                     aria-label={t('reportDesigner.cellPaddingOverride')}
-                    value={selected.cell?.paddingPt}
-                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    value={paddingPtToMm(selected.cell?.paddingPt)}
+                    placeholder={t("reportTable.auto")} addonAfter="mm"
                     onChange={(v) => patchColumn(selectedIndex, {
                       cell: { ...selected.cell,
-                        paddingPt: v ?? undefined } })} />
+                        paddingPt: v == null ? undefined
+                          : paddingMmToPt(v) } })} />
                 ), undefined, { id: "column.padding-override",
                   changed: selected.cell?.paddingPt != null,
                   menu: { bound: selected.cell?.paddingPt != null,
@@ -6129,9 +6140,8 @@ export default function ReportDesigner({
                     aria-label={t('reportDesigner.headerCellFontSize')}
                     value={selected.headerCell?.fontSizePt}
                     placeholder={t("reportTable.auto")} addonAfter="pt"
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      headerCell: { ...selected.headerCell,
-                        fontSizePt: v ?? undefined } })} />
+                    onChange={(v) => patchTable(withHeaderFontSize(
+                      primary.table!, v ?? undefined))} />
                 ))}
                 {Math.max(selected.cell?.fontSizePt ?? 0, selected.headerCell?.fontSizePt ?? 0, selected.footerCell?.fontSizePt ?? 0, tStyle.fontSizePt ?? 0) >= 12 && (
                   <p className="rd-prop-warning" role="alert">
@@ -6653,6 +6663,19 @@ export default function ReportDesigner({
                     onChange={(alignV) => patchPrimary({
                       image: { ...primary.image, alignV },
                     })} />
+                ))}
+                {propRow(t('reportDesigner.imageAltText'), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.imageAltText')}
+                    placeholder={t(
+                      'reportDesigner.imageAltTextPlaceholder')}
+                    maxLength={REPORT_LIMITS.imageAltTextMaxLength}
+                    value={primary.image?.altText ?? ""}
+                    onChange={(e) => patchPrimary({
+                      image: mergeBag(primary.image,
+                        { altText: e.target.value || undefined }),
+                    }, `image-alt:${primary.key}`)} />
                 ))}
               </>
             )}
@@ -7755,7 +7778,7 @@ export default function ReportDesigner({
             || primary.chart?.chartType === "DOUGHNUT"
             || !!primary.chart?.seriesExpression))
           && propRow(t('reportDesigner.chartLegendPosition'), (
-          <Segmented size="small" block disabled={locked}
+          <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.chartLegendPosition')}
             value={primary.chart?.legendPosition ?? "BOTTOM"}
             onChange={(legendPosition) => patchPrimary({
@@ -8030,18 +8053,6 @@ export default function ReportDesigner({
       )}
       <PropSection id="advanced" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.advanced')}>
-        {primary.type === "IMAGE" && propRow(
-          t('reportDesigner.imageAltText'), (
-          <Input size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.imageAltText')}
-            placeholder={t('reportDesigner.imageAltTextPlaceholder')}
-            maxLength={REPORT_LIMITS.imageAltTextMaxLength}
-            value={primary.image?.altText ?? ""}
-            onChange={(e) => patchPrimary({
-              image: mergeBag(primary.image,
-                { altText: e.target.value || undefined }),
-            }, `image-alt:${primary.key}`)} />
-        ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
           (expr) => patchPrimary({ printWhen: expr }), false,
           t('reportDesigner.printWhenAlways'))}
@@ -8391,6 +8402,24 @@ export default function ReportDesigner({
           : undefined,
         { id: "layout.title-new-page",
           changed: !!value.page.titleNewPage })}
+        {propRow(t("reportPanels.pageSummaryNewPage"), (
+          <Switch size="small" disabled={locked}
+            aria-label={t("reportPanels.pageSummaryNewPage")}
+            checked={!!value.page.summaryNewPage}
+            onChange={(summaryNewPage) => emit({
+              ...value,
+              page: { ...value.page,
+                summaryNewPage: summaryNewPage || undefined },
+            })} />
+        ), value.page.summaryNewPage
+          ? resetButton(t("reportPanels.pageSummaryNewPage"),
+              () => emit({
+                ...value,
+                page: { ...value.page,
+                  summaryNewPage: undefined } }))
+          : undefined,
+        { id: "layout.summary-new-page",
+          changed: !!value.page.summaryNewPage })}
         </PropSection>
       </PropSection>
       <PropSection id="report-info" searching={searching} query={propQuery} mode={propMode}
@@ -8882,7 +8911,9 @@ export default function ReportDesigner({
       [t('reportDesigner.chartAxis'), ["CHART"]],
       [t('reportDesigner.chartLabelsColors'), ["CHART"]],
       [t('reportDesigner.imageSizing'), ["IMAGE"]],
+      [t('reportDesigner.imageAlignV'), ["IMAGE"]],
       [t('reportDesigner.imageAlt'), ["IMAGE"]],
+      [t("reportPanels.pageSummaryNewPage"), []],
       [t('reportDesigner.amountWordsField'), ["SPI"]],
       [t('reportDesigner.addComputedColumn'), ["TABLE"]],
       [t('reportDesigner.printWhen'), null],
