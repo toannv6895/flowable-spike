@@ -6095,6 +6095,28 @@ function BuilderItem(props: BuilderListProps & {
           ? componentCssStyle(component.style) : {}),
       }}
       title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
+      tabIndex={0}
+      role="button"
+      aria-label={resolveLabel(component.label, locale) || component.type}
+      aria-pressed={isSelected}
+      onKeyDown={(event) => {
+        if (editingLabel !== null) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          event.stopPropagation();
+          props.onSelect(component.id);
+        } else if (event.altKey && event.key === 'ArrowUp') {
+          event.preventDefault();
+          props.onMoveSibling(component.id, -1);
+        } else if (event.altKey && event.key === 'ArrowDown') {
+          event.preventDefault();
+          props.onMoveSibling(component.id, 1);
+        } else if ((event.key === 'Delete' || event.key === 'Backspace')
+          && isSelected) {
+          event.preventDefault();
+          props.onRemove(component.id);
+        }
+      }}
       draggable={resizingSpan === null}
       onDragStart={(event) => {
         event.stopPropagation();

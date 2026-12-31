@@ -7081,3 +7081,6 @@ html[data-a11y-focus="strong"] :focus-visible {
 .builder-layout.show-frames .builder-nested{
   border-color:var(--ds-frame);background:var(--bg);
 }
+.builder-item:focus-visible{
+  outline:2px solid var(--ds-primary);outline-offset:1px;
+}
