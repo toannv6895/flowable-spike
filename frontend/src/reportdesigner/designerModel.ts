@@ -2384,24 +2384,27 @@ export type TableWizardConfig = {
   stylePreset?: TableStylePresetKey;
 };
 
-/** R10: a >12-column wizard table rotates to landscape; a
- * >20-column one also tightens page margins (12mm -> 8mm sides)
- * so each of 26 columns gains width for its header instead of
- * wrapping word-by-word. Margins only ever shrink, and only
- * when authored in mm. */
+/** R10: a >20-column wizard table rotates to landscape and
+ * tightens page margins (12mm -> 8mm sides) so each of 26
+ * columns gains width for its header instead of wrapping
+ * word-by-word. 13-20 columns keep the authored orientation:
+ * statutory forms such as 05-VT (16 columns) are portrait, and
+ * silently rotating a page the user already set up breaks the
+ * authored geometry. Margins only ever shrink, and only when
+ * authored in mm. */
 function wideTablePage(
   def: ReportDefinition, columnCount: number,
 ): ReportDefinition {
-  if (columnCount <= 12) return def;
+  if (columnCount <= 20) return def;
   const shrink = (len: ReturnType<typeof mm>,
     cap: number) => len.unit === "mm" && len.value > cap
     ? mm(cap) : len;
   const m = def.page.margins;
   return { ...def, page: { ...def.page, orientation: "LANDSCAPE",
-    ...(columnCount > 20 ? { margins: {
+    margins: {
       top: shrink(m.top, 10), bottom: shrink(m.bottom, 10),
       left: shrink(m.left, 8), right: shrink(m.right, 8),
-    } } : {}) } };
+    } } };
 }
 
 function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {

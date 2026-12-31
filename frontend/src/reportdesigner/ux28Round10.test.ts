@@ -52,6 +52,19 @@ describe("ux28 round10", () => {
       "if (definition.dataset.sourceKey) throw e;");
   });
 
+  it("16 columns: authored portrait orientation is kept (05-VT)", () => {
+    const fields = Array.from({ length: 16 }, (_, i) =>
+      F(`cot_${String(i + 1).padStart(2, "0")}`,
+        `Cot so ${i + 1}`, i % 3 === 0 ? "STRING" : "NUMBER"));
+    const base = defWith(fields);
+    expect(base.page.orientation).toBe("PORTRAIT");
+    const { def: next } = applyTableWizard(base, {
+      fieldKeys: fields.map((f) => f.key),
+      groupFieldKeys: [], totals: [],
+    });
+    expect(next.page.orientation).toBe("PORTRAIT");
+  });
+
   it("26 columns: landscape, 8mm margins, readable header", () => {
     const fields = Array.from({ length: 26 }, (_, i) =>
       F(`cot_${String(i + 1).padStart(2, "0")}`,
