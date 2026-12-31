@@ -100,4 +100,25 @@ describe("round3 Must1 fitContentToPage", () => {
         .toBeLessThanOrEqual(6.1);
     }
   });
+
+  it("preserves authored wide margins, narrows only default margins", () => {
+    const def = createEmptyReport("r3d", "R3D");
+    def.page.margins = {
+      top: { value: 10, unit: "mm" }, bottom: { value: 10, unit: "mm" },
+      left: { value: 29, unit: "mm" }, right: { value: 29, unit: "mm" },
+    };
+    def.bands[0].height = { value: 42, unit: "mm" };
+    def.bands[1].height = { value: 40, unit: "mm" };
+    def.bands[2].height = { value: 30, unit: "mm" };
+    const fitted = fitContentToPage(def);
+    expect(fitted.page.margins.left.value).toBe(29);
+    expect(fitted.page.margins.right.value).toBe(29);
+    const again = fitContentToPage(fitted);
+    expect(again.page.margins.left.value).toBe(29);
+    // Default 12mm margins still narrow to 10mm (existing contract).
+    const def2 = createEmptyReport("r3e", "R3E");
+    def2.bands[0].height = { value: 42, unit: "mm" };
+    expect(fitContentToPage(def2).page.margins.left.value)
+      .toBeLessThanOrEqual(10);
+  });
 });
