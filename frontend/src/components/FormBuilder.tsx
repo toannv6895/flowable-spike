@@ -978,9 +978,15 @@ export function FormBuilder({
             {leftTab === 'tree' ? (
               <div className="builder-tree">
                 <div className="builder-search-row">
-                  <TextField aria-label={tr('formBuilder.searchInTree')} className="builder-palette-search"
+                  <TextField type="search" aria-label={tr('formBuilder.searchInTree')} className="builder-palette-search"
                     placeholder={tr('formBuilder.searchTreePlaceholder')}
                     value={treeQuery}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && treeQuery) {
+                        event.preventDefault();
+                        setTreeQuery('');
+                      }
+                    }}
                     onChange={(event) => setTreeQuery(event.target.value)}  />
                   <Hint text={tr('formBuilder.dragANodeOntoAnotherNodeTo')} />
                 </div>
@@ -990,16 +996,28 @@ export function FormBuilder({
                 </Btn>
                 {renderTreeList(schema.components, null, undefined, undefined, 0)}
                 {schema.components.filter(treeMatches).length === 0 && (
-                  <p className="muted" style={{ fontSize: 12 }}>
-                    {tr('formBuilder.noMatchFor')}{treeQuery}”.
-                  </p>
+                  <div className="builder-palette-nomatch" role="status">
+                    <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                      {tr('formBuilder.noMatchFor')}{treeQuery}”.
+                    </p>
+                    <Btn variant="ghost" size="sm"
+                      onClick={() => setTreeQuery('')}>
+                      {tr('formBuilder.clearSearch')}
+                    </Btn>
+                  </div>
                 )}
               </div>
             ) : (<>
             <div className="builder-search-row">
-              <TextField aria-label={tr('formBuilder.searchComponents')} className="builder-palette-search"
+              <TextField type="search" aria-label={tr('formBuilder.searchComponents')} className="builder-palette-search"
                 placeholder={tr('formBuilder.searchPalettePlaceholder')}
                 value={paletteQuery}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && paletteQuery) {
+                    event.preventDefault();
+                    setPaletteQuery('');
+                  }
+                }}
                 onChange={(event) => setPaletteQuery(event.target.value)}  />
               <Hint text={tr('formBuilder.dragOrClickToAddCtrlZ')} />
             </div>
