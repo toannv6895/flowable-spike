@@ -7112,3 +7112,6 @@ html[data-a11y-focus="strong"] :focus-visible {
 @media (min-width:761px){
   .builder-paper .builder-canvas{min-height:calc(100dvh - 308px)}
 }
+/* Trang trống: hộp kéo-thả căn giữa giấy thay vì dính đỉnh. */
+.builder-canvas:has(>.builder-empty){align-content:center}
+.builder-canvas>.builder-empty{max-width:520px;margin:0 auto;width:100%}
