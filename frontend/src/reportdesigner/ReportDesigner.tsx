@@ -1033,6 +1033,19 @@ export default function ReportDesigner({
           + " [role='spinbutton'], [role='combobox']");
       const onCanvasElement = !!target.closest?.(".rd-element");
       const mod = e.ctrlKey || e.metaKey;
+      // Ctrl+S/Ctrl+P quảng cáo trong bảng phím tắt phải chạy cả
+      // khi đang gõ ở ô thuộc tính, không mở hộp thoại trình duyệt.
+      if (mod && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (dirty && !saving && !locked && !blockedByErrors()) {
+          onSave?.(value);
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "p") {
+        e.preventDefault(); switchMode("preview");
+        return;
+      }
       if (typing) return;
       if (e.key === "?" && !mod && !interactive) {
         setShortcutsOpen(true);
@@ -1043,13 +1056,6 @@ export default function ReportDesigner({
         if (e.shiftKey) redo(); else undo();
       } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault(); redo();
-      } else if (mod && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        if (dirty && !saving && !locked && !blockedByErrors()) {
-          onSave?.(value);
-        }
-      } else if (mod && e.key.toLowerCase() === "p") {
-        e.preventDefault(); switchMode("preview");
       } else if (mod && e.key === "0") {
         e.preventDefault(); fitZoom();
       } else if (mod && (e.key === "=" || e.key === "+")) {

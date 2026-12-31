@@ -3691,7 +3691,7 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
           </SelectField>
         </div>
         <div className="field">
-          <label htmlFor="prop-tabindex">tabIndex</label>
+          <label htmlFor="prop-tabindex">{tr('formBuilder.tabOrder')}</label>
           <TextField id="prop-tabindex" type="number" value={component.tabIndex ?? ''}
             onChange={(event) => onPatch({
               tabIndex: event.target.value
