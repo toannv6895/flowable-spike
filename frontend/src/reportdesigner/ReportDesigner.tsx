@@ -50,7 +50,8 @@ import {
   SYSTEM_FIELD_KEYS,
   nextZoomStep,
   subtotalLabelText, footerLabelSpan, hasTableFooter,
-  paddingMmToPt, paddingPtToMm, withHeaderFontSize,
+  paddingMmToPt, paddingPtToMm, withHeaderCellStyle,
+  withHeaderFontSize,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
@@ -129,7 +130,7 @@ import {
   VARIABLE_SCOPES,
   mm, pageSizeMm, printableHeightMm, printableWidthMm,
   reportFontCss, rotationCss, tableBorderCss, tableCellCss,
-  tableStyleOf,
+  commonHeaderCell, tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
   type ReportParameter, type ReportVariable,
@@ -1432,7 +1433,13 @@ export default function ReportDesigner({
           background: tStyle.headerBackgroundColor,
           color: tStyle.headerColor,
           fontWeight: tStyle.headerBold ? 700 : 400,
+          fontStyle: tStyle.headerItalic ? "italic" : "normal",
         } as React.CSSProperties;
+        // F-minor C3: STT header inherits the header-cell style
+        // shared by every column (it is not a column itself).
+        const sttHeadCss = tableCellCss(
+          { headerCell: commonHeaderCell(element.table) } as never,
+          "headerCell", tStyle);
         // Grouped sample from the shared multilevel plan:
         // innermost run = 2 rows, each outer level twice that,
         // capped at 4 detail rows so nested segments,
@@ -1633,7 +1640,8 @@ export default function ReportDesigner({
               style={{ minHeight: leafHeaderPx }}>
               {showStt && (
                 <span style={{ width: `${percents.rowNumberPct}%`,
-                  textAlign: "center", ...headStyle }}>
+                  textAlign: "center", ...headStyle,
+                  ...sttHeadCss }}>
                   {element.table?.rowNumber?.label ?? t('reportDesigner.rowNumberDefaultLabel')}
                 </span>
               )}
@@ -4675,13 +4683,14 @@ export default function ReportDesigner({
     </span>
   );
   const colorRow = (label: string, valueHex: string,
-    onChange: (hex: string) => void, defaultHex?: string) => propRow(label,
+    onChange: (hex: string) => void, defaultHex?: string,
+    searchText?: string) => propRow(label,
     colorField(label, valueHex, onChange),
     defaultHex && valueHex.toLowerCase() !== defaultHex.toLowerCase()
       ? resetButton(t('reportDesigner.resetFor', [label.toLowerCase()]),
           () => onChange(defaultHex))
       : undefined,
-    { id: `appearance.${label}`,
+    { id: `appearance.${label}`, searchText,
       changed: !!defaultHex
         && valueHex.toLowerCase() !== defaultHex.toLowerCase() });
 
@@ -4972,11 +4981,16 @@ export default function ReportDesigner({
                 }
               };
               const switchRow = (label: string, checked: boolean,
-                onChange: (next: boolean) => void) =>
+                onChange: (next: boolean) => void,
+                searchText?: string) =>
                 searching && !propSearchMatches(label, propQuery)
+                  && !(searchText
+                    && propSearchMatches(searchText, propQuery))
                   ? null : (
                 <label className="rd-switch-line">
-                  <span>{label}</span>
+                  <span>{label}{searchText && (
+                    <span className="rd-sr-only">{searchText}</span>
+                  )}</span>
                   <span className="rd-inline">
                     <Switch size="small" disabled={locked}
                       aria-label={label} title={label} checked={checked}
@@ -5509,7 +5523,8 @@ export default function ReportDesigner({
                   primary.table.interactive?.freezeHeader !== false,
                   (freezeHeader) => patchTable({ interactive: {
                     ...primary.table!.interactive,
-                    freezeHeader } }))}
+                    freezeHeader } }),
+                  "đóng băng freeze frozen sticky")}
                 {propRow(t("reportTable.interactiveFreezeColumns"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={5} step={1} disabled={locked}
@@ -5731,7 +5746,8 @@ export default function ReportDesigner({
                       align: align as
                         "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY",
                     })} />
-                ))}
+                ), undefined, { id: "column.align",
+                  searchText: "căn cột căn lề column align" })}
                 {propRow(t("reportTable.format"), (
                   <AutoComplete size="small" className="rd-grow"
                     disabled={locked}
@@ -6148,6 +6164,28 @@ export default function ReportDesigner({
                     {t('reportDesigner.cellFontSizePageWarning')}
                   </p>
                 )}
+                {switchRow(t("reportTable.cellBold"),
+                  selected.cell?.bold ?? false,
+                  (bold) => patchColumn(selectedIndex, {
+                    cell: { ...selected.cell, bold } }),
+                  "chữ đậm cột bold column")}
+                {switchRow(t("reportTable.cellItalic"),
+                  selected.cell?.italic ?? false,
+                  (italic) => patchColumn(selectedIndex, {
+                    cell: { ...selected.cell, italic } }),
+                  "chữ nghiêng cột italic column")}
+                {propRow(t("reportTable.cellLineSpacing"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0.8} max={3} step={0.1} disabled={locked}
+                    aria-label={t("reportTable.cellLineSpacing")}
+                    value={selected.cell?.lineSpacing}
+                    placeholder={t("reportTable.auto")}
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      cell: { ...selected.cell,
+                        lineSpacing: v ?? undefined } })} />
+                ), undefined, { id: "column.line-spacing",
+                  searchText: "giãn dòng khoảng cách dòng line spacing",
+                  changed: selected.cell?.lineSpacing != null })}
                 {colorRow(t('reportDesigner.cellTextColor'),
                   selected.cell?.color ?? "#1f2937",
                   (hex) => patchColumn(selectedIndex, {
@@ -6155,16 +6193,14 @@ export default function ReportDesigner({
                   "#1f2937")}
                 {colorRow(t('reportDesigner.headerCellColor'),
                   selected.headerCell?.color ?? tStyle.headerColor,
-                  (hex) => patchColumn(selectedIndex, {
-                    headerCell: { ...selected.headerCell,
-                      color: hex } }),
+                  (hex) => patchTable(withHeaderCellStyle(
+                    primary.table!, { color: hex })),
                   tStyle.headerColor)}
                 {colorRow(t('reportDesigner.headerCellBackground'),
                   selected.headerCell?.backgroundColor
                     ?? tStyle.headerBackgroundColor,
-                  (hex) => patchColumn(selectedIndex, {
-                    headerCell: { ...selected.headerCell,
-                      backgroundColor: hex } }),
+                  (hex) => patchTable(withHeaderCellStyle(
+                    primary.table!, { backgroundColor: hex })),
                   tStyle.headerBackgroundColor)}
                 {colorRow(t('reportDesigner.footerCellColor'),
                   selected.footerCell?.color ?? "#1f2937",
@@ -6284,6 +6320,16 @@ export default function ReportDesigner({
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
                   (headerBold) => patchTableStyle({ headerBold }))}
+                {switchRow(t("reportTable.headerItalic"),
+                  tStyle.headerItalic,
+                  (headerItalic) => patchTableStyle({ headerItalic }),
+                  "tiêu đề nghiêng header italic")}
+                {switchRow(t("reportTable.headerBorder"),
+                  tStyle.borderSides?.top
+                    ?? tStyle.borderPreset !== "NONE",
+                  (on) => patchTableStyle({ borderSides: {
+                    ...tStyle.borderSides, top: on } }),
+                  "viền tiêu đề header border")}
                 <PropSection id="table-footer" sub
                   searching={searching} query={propQuery} mode={propMode}
                   title={t("reportTable.footer")}>
@@ -6295,10 +6341,17 @@ export default function ReportDesigner({
                   tStyle.groupBackgroundColor
                     ?? tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle(
-                    { groupBackgroundColor: hex }), "#ffffff")}
+                    { groupBackgroundColor: hex }), "#ffffff",
+                  "màu nhóm group color")}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
                   (footerBold) => patchTableStyle({ footerBold }))}
+                {switchRow(t("reportTable.footerBorder"),
+                  tStyle.borderSides?.bottom
+                    ?? tStyle.borderPreset !== "NONE",
+                  (on) => patchTableStyle({ borderSides: {
+                    ...tStyle.borderSides, bottom: on } }),
+                  "viền chân bảng footer border")}
                 {propRow(t("reportTable.footerSpacing"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={20} step={1} disabled={locked}

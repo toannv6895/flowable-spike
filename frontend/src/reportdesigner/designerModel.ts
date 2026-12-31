@@ -39,6 +39,7 @@ import {
   type ReportStyle,
   type ReportVariable,
   type ColumnGroup,
+  type TableCellProps,
   type TableColumn,
   type TableFooterLabel,
   type TableProps,
@@ -2371,6 +2372,22 @@ export type TotalSpec = {
  * Phòng/Nhân headers at 9pt. Apply to every column's
  * headerCell; cell/footer sizes are untouched. Clearing
  * removes the override everywhere. */
+/** F-minor C3: header-cell colour/background in the column
+ * panel is a table-header control (like header font size):
+ * patching only the selected column left the other headers
+ * and the STT header unstyled. Apply to every column. */
+export function withHeaderCellStyle(
+  table: TableProps, patch: Partial<TableCellProps>,
+): TableProps {
+  return {
+    ...table,
+    columns: table.columns.map((column) => ({
+      ...column,
+      headerCell: { ...column.headerCell, ...patch },
+    })),
+  };
+}
+
 export function withHeaderFontSize(
   table: TableProps, fontSizePt: number | undefined,
 ): TableProps {
@@ -2858,14 +2875,23 @@ function ensureGroupBands(
     const field = def.dataset.fields.find((f) => f.key === group.field);
     if (group.displayMode !== "MERGE_ROWS"
         && !bands.some((b) => b.type === "GROUP_HEADER" && b.groupKey === group.key)) {
+      // F-minor C2: size the label to its measured text and put
+      // the field right after it. A fixed 42mm label box left
+      // the group value stranded ~31mm from a short label
+      // ("Phòng:" ended at 12mm, value started at 43mm).
+      const groupLabel = `${field
+        ? businessFieldLabel(field.label)
+        : modelT("reportDesigner.seedGroupFallback")}:`;
+      const labelWidthMm = Math.min(60, Math.max(12,
+        Math.ceil(measureTextMm(groupLabel, true, 10) + 1)));
       bands = [...bands, {
         key: mint("groupheader"), type: "GROUP_HEADER", groupKey: group.key,
         height: mm(8),
         elements: [
           { key: mint("text"), type: "TEXT",
-            text: `${field ? businessFieldLabel(field.label) : modelT("reportDesigner.seedGroupFallback")}:`,
+            text: groupLabel,
             x: mm(0), y: mm(1),
-            width: mm(42), height: mm(6) },
+            width: mm(labelWidthMm), height: mm(6) },
           { key: mint("field"), type: "FIELD",
             // Nhóm null/rỗng phải đọc được trên chứng từ thay vì
             // header trống (UI Gate A 2026-12-26); chỉ field chữ
@@ -2876,7 +2902,8 @@ function ensureGroupBands(
                 { kind: "LITERAL",
                   value: modelT("reportDesigner.seedGroupEmpty") }],
             } : { kind: "FIELD", ref: group.field },
-            x: mm(43), y: mm(1), width: mm(70), height: mm(6) },
+            x: mm(labelWidthMm + 1), y: mm(1),
+            width: mm(70), height: mm(6) },
         ],
       }];
     }

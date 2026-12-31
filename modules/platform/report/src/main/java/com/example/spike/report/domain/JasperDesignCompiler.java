@@ -1849,7 +1849,28 @@ public final class JasperDesignCompiler {
                 }
                 String mode = str(map(element.get("pageNumber")).get("mode"));
                 if ("CURRENT_TOTAL".equals(mode)) {
-                    int currentWidth = Math.max(1, width * 3 / 5);
+                    // F-minor C2: a fixed 60/40 split put the
+                    // junction right of centre, so a centred
+                    // footer printed ~1.8mm left of centre.
+                    // Place the junction so the estimated text
+                    // ("Trang N / " + total) is centred/aligned
+                    // in the authored box.
+                    String align = alignOf(ctx, element);
+                    double fontPt = styleOf(ctx, element)
+                            .get("fontSizePt") instanceof Number n
+                            ? n.doubleValue() : 10;
+                    double charPt = fontPt * 0.42;
+                    double prefixPt = 11 * charPt;
+                    double totalPt = 1.5 * charPt;
+                    double junction = switch (align == null
+                            ? "LEFT" : align) {
+                        case "CENTER" -> width / 2.0
+                                + (prefixPt - totalPt) / 2.0;
+                        case "RIGHT" -> width - totalPt;
+                        default -> prefixPt;
+                    };
+                    int currentWidth = Math.max(1, Math.min(
+                            width - 1, (int) Math.round(junction)));
                     group.accept(textField(
                             "\"Trang \" + $V{PAGE_NUMBER} + \" / \"",
                             x, y, currentWidth, height, style,
@@ -2890,7 +2911,8 @@ public final class JasperDesignCompiler {
     private record TableStyle(String borderPreset, LineStyleEnum borderStyle,
                               Color borderColor, float borderWidthPt,
                               Color headerBackground, Color headerColor,
-                              boolean headerBold, boolean zebra,
+                              boolean headerBold, boolean headerItalic,
+                              boolean zebra,
                               Color oddRow, Color evenRow,
                               Color footerBackground, Color groupBackground,
                               boolean footerBold,
@@ -2932,6 +2954,7 @@ public final class JasperDesignCompiler {
                 color(style.get("headerColor"),
                         ReportFlowLayout.DEFAULT_HEADER_COLOR),
                 !Boolean.FALSE.equals(style.get("headerBold")),
+                Boolean.TRUE.equals(style.get("headerItalic")),
                 Boolean.TRUE.equals(style.get("zebra")),
                 color(style.get("oddRowColor"), "#ffffff"),
                 color(style.get("evenRowColor"), "#f6f9fb"),
@@ -3073,9 +3096,15 @@ public final class JasperDesignCompiler {
         }
         String preset = str(cellDef.get("borderPreset")) == null
                 ? style.borderPreset() : str(cellDef.get("borderPreset"));
+        // F-minor C2: HORIZONTAL printed a line only every ~5
+        // detail rows: the bottom pen of a row is painted over
+        // by the next row's opaque (zebra) background wherever
+        // fractional row heights accumulate. The top pen is
+        // drawn after the cell's own background, so every row
+        // owning its top edge keeps the full horizontal grid.
         boolean top = switch (preset) {
-            case "GRID" -> true;
-            case "HORIZONTAL", "OUTER" -> role == CellRole.HEADER
+            case "GRID", "HORIZONTAL" -> true;
+            case "OUTER" -> role == CellRole.HEADER
                     || role == CellRole.FOOTER
                     || role == CellRole.GROUP_FOOTER;
             default -> false;
@@ -3085,6 +3114,8 @@ public final class JasperDesignCompiler {
             case "OUTER" -> role != CellRole.DETAIL;
             default -> false;
         };
+        // Same paint-over on the vertical axis: each GRID cell
+        // owns its left edge, the last cell also the right edge.
         boolean left = "GRID".equals(preset)
                 || ("OUTER".equals(preset) && first);
         boolean right = "GRID".equals(preset)
@@ -3121,6 +3152,7 @@ public final class JasperDesignCompiler {
             cell.setBackcolor(style.headerBackground());
             cell.setForecolor(style.headerColor());
             cell.setBold(style.headerBold());
+            cell.setItalic(style.headerItalic());
         } else if (role == CellRole.FOOTER
                 || role == CellRole.GROUP_FOOTER) {
             cell.setMode(ModeEnum.OPAQUE);
@@ -3148,6 +3180,17 @@ public final class JasperDesignCompiler {
         }
         if (cellDef.get("bold") instanceof Boolean bold) {
             cell.setBold(bold);
+        }
+        if (cellDef.get("italic") instanceof Boolean italic) {
+            cell.setItalic(italic);
+        }
+        if (cellDef.get("lineSpacing") instanceof Number spacing) {
+            cell.getParagraph().setLineSpacing(
+                    net.sf.jasperreports.engine.type
+                            .LineSpacingEnum.PROPORTIONAL);
+            cell.getParagraph().setLineSpacingSize(
+                    (float) Math.max(0.8,
+                            Math.min(3, spacing.doubleValue())));
         }
         cell.setFontName(ReportFonts.resolve(
                 str(cellDef.get("fontFamily")), style.fontFamily()));
@@ -3270,6 +3313,35 @@ public final class JasperDesignCompiler {
                     "Không tạo được kiểu dòng chẵn lẻ", e);
         }
         return name;
+    }
+
+    /** F-minor C3: header-cell props shared by every column.
+     * The STT row-number header is not a column, so styling
+     * every column header left STT white; a unanimous column
+     * header style is the table header style and STT takes
+     * it. Mixed headers keep the table-level style. */
+    private Map<String, Object> commonHeaderColumn(
+            Map<String, Object> tableElement) {
+        List<Map<String, Object>> columns = list(map(
+                tableElement.get("table")).get("columns")).stream()
+                .filter(c -> !Boolean.FALSE.equals(c.get("visible")))
+                .toList();
+        if (columns.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> header = new java.util.LinkedHashMap<>();
+        for (String key : List.of("backgroundColor", "color",
+                "bold", "italic", "fontSizePt")) {
+            Object first = map(columns.get(0).get("headerCell"))
+                    .get(key);
+            if (first != null && columns.stream().allMatch(c ->
+                    first.equals(map(c.get("headerCell"))
+                            .get(key)))) {
+                header.put(key, first);
+            }
+        }
+        return header.isEmpty() ? null
+                : Map.of("headerCell", header);
     }
 
     private boolean rowNumberEnabled(Map<String, Object> tableElement) {
@@ -3631,7 +3703,8 @@ public final class JasperDesignCompiler {
                     net.sf.jasperreports.engine.type.TextAdjustEnum
                             .CUT_TEXT);
             applyTableCell(label, style, CellRole.HEADER, true,
-                    leaves.isEmpty());
+                    leaves.isEmpty(), null,
+                    commonHeaderColumn(tableElement));
             band.addElement(label);
         }
         for (ReportColumnLayout.Span span : parsed.result().spans()) {
@@ -6621,7 +6694,8 @@ public final class JasperDesignCompiler {
             label.setTextAdjust(net.sf.jasperreports.engine.type
                     .TextAdjustEnum.CUT_TEXT);
             applyTableCell(label, style, CellRole.HEADER, true,
-                    leafCount <= 1);
+                    leafCount <= 1, null,
+                    commonHeaderColumn(table));
             return nativeCell(label, height);
         }
         Map<String, Object> column = node.columnDef();

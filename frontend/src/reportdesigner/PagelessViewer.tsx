@@ -44,7 +44,7 @@ import { formatDecimalPattern, patternScale } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
   lengthMm, rotationCss,
-  mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
+  mm, printableWidthMm, reportFontCss, tableBorderCss, commonHeaderCell, tableCellCss,
   tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
@@ -1689,7 +1689,11 @@ export default function PagelessViewer({ value, parameters = {},
       background: style.headerBackgroundColor,
       color: style.headerColor,
       fontWeight: style.headerBold ? 700 : 400,
+      fontStyle: style.headerItalic ? "italic" : "normal",
     } as React.CSSProperties;
+    const sttHeadCss = tableCellCss(
+      { headerCell: commonHeaderCell(table) } as never,
+      "headerCell", style);
     const colSpanAll = leaves.length + (showStt ? 1 : 0);
     const rawOf = (rowIndex: number, fieldKey?: string): unknown => {
       if (!fieldKey) return undefined;
@@ -2274,7 +2278,8 @@ export default function PagelessViewer({ value, parameters = {},
             <tr>
               {showStt && groupDepths === 0 && (
                 <th className="center"
-                  style={{ ...headStyle, height: leafHeaderPx }}>
+                  style={{ ...headStyle, ...sttHeadCss,
+                    height: leafHeaderPx }}>
                   {table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}
                 </th>
               )}
