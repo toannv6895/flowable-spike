@@ -20,6 +20,15 @@ import baseline from './literalBaseline.json';
 const VI_DIACRITIC =
   /[àáâãèéêìíĩòóôõùúũýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
 
+/** Remove block comments so Vietnamese comment text does not
+ *  count as a UI literal; newlines are preserved. Line comments
+ *  are excluded per line in scan() as before. */
+function stripBlockComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, (m) =>
+    m.replace(/[^\n]/g, ''),
+  );
+}
+
 function scan(dir: string, root: string, out: Map<string, number>) {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
@@ -33,11 +42,10 @@ function scan(dir: string, root: string, out: Map<string, number>) {
     }
     if (!/\.tsx?$/.test(entry) || entry.includes('.test.')) continue;
     let count = 0;
-    for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const text = stripBlockComments(readFileSync(path, 'utf8'));
+    for (const line of text.split('\n')) {
       const trimmed = line.trim();
-      if (trimmed.startsWith('//') || trimmed.startsWith('*')) {
-        continue;
-      }
+      if (trimmed.startsWith('//')) continue;
       if (VI_DIACRITIC.test(line)) count += 1;
     }
     if (count > 0) out.set(rel.split(sep).join('/'), count);
@@ -60,3 +68,4 @@ describe('i18n literal ratchet (Robert L48)', () => {
     expect(grown).toEqual([]);
   });
 });
+
