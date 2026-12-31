@@ -185,6 +185,11 @@ export function normalizeFormDefinition(
       ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
     ...(typeof record.version === 'number'
       ? { version: record.version } : {}),
+    // Known field: enterprise (chỉ báo chưa lưu/nháp Ctrl+S) không
+    // bị strip khi mở definition rồi sửa qua JSON.
+    ...(isRecord(record.enterprise)
+      ? { enterprise: record.enterprise as FormSchema['enterprise'] }
+      : {}),
   };
 }
 

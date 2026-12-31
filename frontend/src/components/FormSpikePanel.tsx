@@ -115,6 +115,8 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   // definition tải từ backend chỉ ghi đè khi chưa sửa.
   const [builderSchema, setBuilderSchema] = useState<FormSchema>(initialForm);
   const builderDirty = useRef(false);
+  // C5: lý do chặn save-all từ builder (JSON hỏng/đổi key/trùng đích).
+  const deployBlocked = useRef<string | null>(null);
 
   // Page builder giữ schema riêng ở panel như form builder.
   const [pageBuilderSchema, setPageBuilderSchema] = useState<UnifiedPageSchema>(initialPage);
@@ -215,6 +217,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
       isDirty: () => (mode === 'page'
         ? pageBuilderDirty.current : builderDirty.current),
       save: async () => {
+        if (deployBlocked.current) {
+          throw new Error(deployBlocked.current);
+        }
         const state = saveAllState.current;
         const deployed = state.mode === 'page'
           ? await workApi.deployPageDefinition(
@@ -258,6 +263,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setPageBuilderSchema(next as UnifiedPageSchema);
               }}
               handlers={handlers}
+              onDeployBlockedChange={(reason) => {
+                deployBlocked.current = reason;
+              }}
               onDeployed={(_deployed, version) => {
                 if (typeof version === 'number') {
                   setDefinitionVersion(version);
@@ -287,6 +295,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setBuilderSchema(next);
               }}
               handlers={handlers}
+              onDeployBlockedChange={(reason) => {
+                deployBlocked.current = reason;
+              }}
               onDeployed={(deployed, version) => {
                 if (typeof version === 'number') {
                   setDefinitionVersion(version);

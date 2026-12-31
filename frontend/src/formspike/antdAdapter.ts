@@ -34,37 +34,42 @@ export function parseFormDefinition(
     if (typeof record.key !== 'string' || !Array.isArray(record.components)) {
       return { schema: null, error: tr('form.definitionIsMissingKeyOrComponents') };
     }
-    // Giữ nguyên components (field mới không bị strip) + metadata schema
-    // để JSON toggle round-trip không mất modelType/scope/favorite.
+    // C4 forward-compat: giữ TOÀN BỘ top-level như đã gõ (kể cả
+    // allowedGroups/version/description/enterprise và field chưa
+    // biết của bản mới hơn) để JSON round-trip diff rỗng; chỉ chuẩn
+    // hoá field UI dựa vào kiểu (allowedGroups string[], name/outcomes
+    // mặc định). Validator server vẫn là cổng cuối khi Xuất bản.
     return {
       schema: {
+        ...record,
         key: record.key,
-        name: (record.name as FormSchema['name']) ?? record.key,
+        name: (record.name as FormSchema["name"]) ?? record.key,
         components: record.components as FormComponent[],
         outcomes: Array.isArray(record.outcomes)
-          ? (record.outcomes as FormSchema['outcomes']) : [],
-        ...(record.modelType === 'page' || record.modelType === 'form'
-          ? { modelType: record.modelType } : {}),
-        ...(typeof record.schemaVersion === 'number'
-          ? { schemaVersion: record.schemaVersion } : {}),
-        ...(record.expressionSemanticsVersion === 1
-          || record.expressionSemanticsVersion === 2
-          ? { expressionSemanticsVersion: record.expressionSemanticsVersion }
+          ? (record.outcomes as FormSchema["outcomes"]) : [],
+        ...(Array.isArray(record.allowedGroups)
+          ? { allowedGroups: record.allowedGroups.filter(
+              (group): group is string =>
+                typeof group === "string" && group.trim() !== "") }
           : {}),
-        ...(record.favorite === true ? { favorite: true } : {}),
-        ...(['case', 'process', 'none'].includes(String(record.scopeType))
-          ? { scopeType: record.scopeType as 'case' | 'process' | 'none' }
-          : {}),
-        ...(typeof record.scopeFormKey === 'string' && record.scopeFormKey
-          ? { scopeFormKey: record.scopeFormKey } : {}),
-      },
+      } as FormSchema,
       error: null,
     };
   } catch (error) {
-    return {
-      schema: null,
-      error: error instanceof Error ? error.message : String(error),
-    };
+    // Không lộ SyntaxError thô (tiếng Anh kỹ thuật) lên UI: chỉ nêu
+    // JSON chưa hợp lệ + dòng/cột nếu trích được vị trí.
+    const message = error instanceof Error ? error.message : "";
+    const position = /position (\d+)/.exec(message);
+    if (position) {
+      const upto = text.slice(0, Number(position[1]));
+      const lines = upto.split("\n");
+      return {
+        schema: null,
+        error: tr('form.definitionJsonInvalid',
+          [lines.length, lines[lines.length - 1].length + 1]),
+      };
+    }
+    return { schema: null, error: tr('form.definitionJsonInvalidPlain') };
   }
 }
 
