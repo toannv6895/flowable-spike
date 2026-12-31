@@ -2071,8 +2071,8 @@ export default function ReportDesigner({
     label: string, icon: React.ReactNode, onClick: () => void,
     opts: { disabled?: boolean; active?: boolean; danger?: boolean } = {},
   ) => (
-    <Tooltip title={label}>
-      <Button type="text" size="small" aria-label={label} title={label}
+    <Tooltip title={label} mouseEnterDelay={0.4}>
+      <Button type="text" size="small" aria-label={label}
         aria-pressed={opts.active === undefined ? undefined : opts.active}
         danger={opts.danger}
         className={`rd-icon-btn${opts.active ? " active" : ""}`}
