@@ -513,6 +513,35 @@ class RbacEnforceInterceptorTest {
     }
 
     @Test
+    void definitionDeployDeleteNeedsDesignWriteNotWork()
+            throws Exception {
+        // Robert L09/L41: Work (access-forms) must not deploy/delete
+        // Form/Page definitions; designer may, submit stays Work.
+        for (String[] c : new String[][] {
+                {"POST", "/api/forms"}, {"PUT", "/api/forms/f1"},
+                {"DELETE", "/api/forms/f1"},
+                {"POST", "/api/pages"}, {"PUT", "/api/pages/p1"},
+                {"DELETE", "/api/pages/p1"},
+                {"POST", "/api/forms/f1/validate"}}) {
+            assertThat(call(c[0], c[1], "u-wk", "access-forms")
+                    .passed()).as(c[0] + " " + c[1]).isFalse();
+            assertThat(call(c[0], c[1], "u-d",
+                    "access-modeling-write").passed())
+                    .as("designer " + c[0] + " " + c[1]).isTrue();
+        }
+        assertThat(call("POST", "/api/forms/f1/submit", "u-wk",
+                "access-forms").passed()).isTrue();
+        assertThat(call("GET", "/api/forms/f1", "u-wk",
+                "access-forms").passed()).isTrue();
+        // Designer without access-forms gets it augmented for the
+        // owning-module gate on definition writes only.
+        Object augmented = call("POST", "/api/forms", "u-d",
+                "access-modeling-write").augmented();
+        assertThat(String.valueOf(augmented))
+                .contains("access-forms");
+    }
+
+    @Test
     void auditDenyHasActorPermissionOutcomeNoSecret()
             throws Exception {
         java.util.List<Object> captured =

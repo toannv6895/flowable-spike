@@ -283,6 +283,13 @@ public class IdentitySecurityConfiguration {
     final class ReloadableJwtDecoder implements JwtDecoder {
         private final java.util.Map<String, JwtDecoder> decoders =
                 new java.util.concurrent.ConcurrentHashMap<>();
+        private final java.util.Map<String, java.time.Instant>
+                decoderBuiltAt =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        /** Robert L51: rebuild decoders periodically so JWKS/
+         *  discovery rotation is bounded even without reload. */
+        private static final java.time.Duration DECODER_TTL =
+                java.time.Duration.ofMinutes(10);
 
         @Override
         public Jwt decode(String token)
@@ -300,6 +307,14 @@ public class IdentitySecurityConfiguration {
             }
             String fingerprint = oidc.getIssuerUri() + "|"
                     + oidc.getJwkSetUri() + "|" + oidc.getAudience();
+            java.time.Instant builtAt =
+                    decoderBuiltAt.get(fingerprint);
+            if (builtAt == null || builtAt.plus(DECODER_TTL)
+                    .isBefore(java.time.Instant.now())) {
+                decoders.remove(fingerprint);
+                decoderBuiltAt.put(fingerprint,
+                        java.time.Instant.now());
+            }
             JwtDecoder decoder = decoders.computeIfAbsent(fingerprint,
                     k -> buildDecoder(oidc));
             return decoder.decode(token);

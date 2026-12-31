@@ -117,6 +117,8 @@ public class ReportPlatformController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Descriptor SPI không hợp lệ");
         }
+        requireScope(identity, draft.tenantScope(),
+                "report.spi.register", draft.key());
         ReportSpiRegistry.Descriptor stored;
         try {
             stored = registry.register(draft, identity.userId());
@@ -152,6 +154,9 @@ public class ReportPlatformController {
                     HttpStatus.BAD_REQUEST,
                     "Thao tác SPI không hỗ trợ");
         };
+        registry.find(key, version).ifPresent(existing ->
+                requireScope(identity, existing.tenantScope(),
+                        "report.spi." + action, key));
         ReportSpiRegistry.Descriptor updated;
         try {
             updated = registry.transition(key, version, next,

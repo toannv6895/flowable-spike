@@ -461,6 +461,7 @@ public class FormQueryTableService {
                 continue;
             }
             ObjectNode row = objectMapper.valueToTree(variables);
+            maskSensitiveVariables(row);
             putIfAbsent(row, "id", instance.getId());
             putIfAbsent(row, "processDefinitionKey", instance.getProcessDefinitionKey());
             putIfAbsent(row, "businessKey", instance.getBusinessKey());
@@ -470,6 +471,42 @@ public class FormQueryTableService {
             rows.add(row);
         }
         return rows;
+    }
+
+    /**
+     * Robert L10: process variables are bulk egress. Sensitive-
+     * named variables are masked server-side regardless of the
+     * caller-supplied maskedFields list (which a caller could
+     * simply omit). Nested objects are walked too.
+     */
+    static void maskSensitiveVariables(ObjectNode row) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        row.properties().forEach(e -> names.add(e.getKey()));
+        for (String name : names) {
+            JsonNode value = row.get(name);
+            if (isSensitiveVariableName(name)
+                    && value != null && !value.isNull()) {
+                row.put(name, "••••••");
+            } else if (value != null && value.isObject()) {
+                maskSensitiveVariables((ObjectNode) value);
+            } else if (value != null && value.isArray()) {
+                for (JsonNode item : value) {
+                    if (item != null && item.isObject()) {
+                        maskSensitiveVariables((ObjectNode) item);
+                    }
+                }
+            }
+        }
+    }
+
+    static boolean isSensitiveVariableName(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]", "");
+        return n.contains("password") || n.contains("passwd")
+                || n.contains("secret") || n.contains("token")
+                || n.contains("credential") || n.contains("apikey")
+                || n.contains("privatekey") || n.endsWith("pin")
+                || n.contains("otp");
     }
 
     private void putIfAbsent(ObjectNode row, String field, Object value) {
