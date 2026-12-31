@@ -167,16 +167,25 @@ public class FormSubmissionService {
                 effectiveActor, taskId, scopeType, scopeId, createdAt);
     }
 
+    /** Fail-closed overload: no groups, permission fields stripped. */
     public List<Map<String, Object>> submissions(String tenantId, String formKey) {
+        return submissions(tenantId, formKey, java.util.Set.of());
+    }
+
+    public List<Map<String, Object>> submissions(
+            String tenantId, String formKey,
+            java.util.Set<String> groups) {
         // 404 when the form does not exist in this tenant (isolation).
         JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
         String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
         return submissionRepository.findByTenantIdAndFormKeyOrderByIdDesc(tenant, formKey).stream()
-                .map(entity -> toView(entity, definition))
+                .map(entity -> toView(entity, definition, groups))
                 .toList();
     }
 
-    private Map<String, Object> toView(FormSubmissionEntity entity, JsonNode definition) {
+    private Map<String, Object> toView(FormSubmissionEntity entity,
+                                       JsonNode definition,
+                                       java.util.Set<String> groups) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", entity.getId());
         view.put("formKey", entity.getFormKey());
@@ -196,6 +205,9 @@ public class FormSubmissionService {
             } catch (RuntimeException ignored) {
                 // Pinned version gone: fall back to the latest definition.
             }
+            stripPermissionGroupVariables(
+                    pinned.get(FormFields.COMPONENTS),
+                    (ObjectNode) variables, groups);
             maskPasswords(pinned.get(FormFields.COMPONENTS),
                     (ObjectNode) variables);
             FormP0GridValidator.maskSensitiveProperties(
@@ -209,6 +221,65 @@ public class FormSubmissionService {
         view.put("scopeId", entity.getScopeId());
         view.put("createdAt", entity.getCreatedAt().toString());
         return view;
+    }
+
+    /**
+     * Robert L10/L11: a variable whose component declares
+     * permissionGroups is removed from the submissions view for
+     * callers outside those groups (admin passes). UI hiding is
+     * not an ACL; the audit list must not leak e.g. salary.
+     */
+    private void stripPermissionGroupVariables(
+            JsonNode components, ObjectNode variables,
+            java.util.Set<String> groups) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            JsonNode permissionGroups =
+                    component.get(FormFields.PERMISSION_GROUPS);
+            String variable = component.path(FormFields.VARIABLE)
+                    .asString("");
+            if (!variable.isBlank() && permissionGroups != null
+                    && permissionGroups.isArray()
+                    && !permissionGroups.isEmpty()
+                    && !inAnyGroup(permissionGroups, groups)) {
+                variables.remove(variable);
+            }
+            stripPermissionGroupVariables(
+                    component.get(FormFields.COMPONENTS),
+                    variables, groups);
+            for (String field : List.of(FormFields.TABS,
+                    FormFields.STEPS, FormFields.SECTIONS)) {
+                JsonNode nested = component.get(field);
+                if (nested != null && nested.isArray()) {
+                    for (JsonNode group : nested) {
+                        if (group != null && group.isObject()) {
+                            stripPermissionGroupVariables(
+                                    group.get(FormFields.COMPONENTS),
+                                    variables, groups);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean inAnyGroup(JsonNode permissionGroups,
+                               java.util.Set<String> groups) {
+        if (groups != null && groups.contains("admin")) {
+            return true;
+        }
+        for (JsonNode group : permissionGroups) {
+            if (group.isString() && groups != null
+                    && groups.contains(group.asString())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Mask shown instead of a stored password value. */

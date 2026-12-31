@@ -75,6 +75,30 @@ public class OidcClientService {
             "http://schemas.openxmlformats.org/ws/2005/06/backchannel-logout";
     private static final String SECRET_REF_PREFIX = "secret://";
     private static final Duration PENDING_TTL = Duration.ofMinutes(10);
+    /**
+     * Robert L51: discovery/JWKS caches expire. Without a TTL a
+     * removed IdP key (or moved endpoint) stayed trusted until
+     * restart/manual clear; unknown-kid refresh alone does not
+     * bound staleness of known keys.
+     */
+    static final Duration DISCOVERY_CACHE_TTL =
+            Duration.ofMinutes(10);
+    static final Duration JWKS_CACHE_TTL = Duration.ofMinutes(5);
+
+    /** Mutable holder so expiry is testable and refresh atomic. */
+    static final class Cached<T> {
+        final T value;
+        volatile Instant fetchedAt;
+
+        Cached(T value) {
+            this.value = value;
+            this.fetchedAt = Instant.now();
+        }
+
+        boolean fresh(Duration ttl) {
+            return fetchedAt.plus(ttl).isAfter(Instant.now());
+        }
+    }
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
 
     /** Resolved IdP endpoints; any field may be null if unknown. */
@@ -149,9 +173,9 @@ public class OidcClientService {
                     .EnvironmentRegistryService registryService) {
         this.environmentRegistry = registryService;
     }
-    private final Map<String, Endpoints> discoveredByFingerprint =
+    private final Map<String, Cached<Endpoints>> discoveredByFingerprint =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private final Map<String, JWKSet> jwkSetByFingerprint =
+    private final Map<String, Cached<JWKSet>> jwkSetByFingerprint =
             new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired
@@ -399,14 +423,15 @@ public class OidcClientService {
 
     private Endpoints discover(IdentityProperties.Oidc oidc) {
         String key = fingerprint(oidc);
-        Endpoints cached = discoveredByFingerprint.get(key);
-        if (cached != null) {
-            return cached;
+        Cached<Endpoints> cached = discoveredByFingerprint.get(key);
+        if (cached != null && cached.fresh(DISCOVERY_CACHE_TTL)) {
+            return cached.value;
         }
         synchronized (this) {
             cached = discoveredByFingerprint.get(key);
-            if (cached != null) {
-                return cached;
+            if (cached != null
+                    && cached.fresh(DISCOVERY_CACHE_TTL)) {
+                return cached.value;
             }
             String url = firstNonBlank(oidc.getDiscoveryUri(), null);
             if (url == null) {
@@ -445,7 +470,7 @@ public class OidcClientService {
                                 + "configured issuer");
             }
             validateEndpoints(discovered);
-            discoveredByFingerprint.put(key, discovered);
+            discoveredByFingerprint.put(key, new Cached<>(discovered));
             LOG.info("OIDC discovery loaded from {} (issuer={})", url,
                     discovered.issuer());
             return discovered;
@@ -1088,14 +1113,16 @@ public class OidcClientService {
 
     private JWKSet jwkSet(IdentityProperties.Oidc oidc, boolean refresh) {
         String key = fingerprint(oidc);
-        JWKSet cached = jwkSetByFingerprint.get(key);
-        if (cached != null && !refresh) {
-            return cached;
+        Cached<JWKSet> cached = jwkSetByFingerprint.get(key);
+        if (cached != null && !refresh
+                && cached.fresh(JWKS_CACHE_TTL)) {
+            return cached.value;
         }
         synchronized (this) {
             cached = jwkSetByFingerprint.get(key);
-            if (cached != null && !refresh) {
-                return cached;
+            if (cached != null && !refresh
+                    && cached.fresh(JWKS_CACHE_TTL)) {
+                return cached.value;
             }
             String uri = endpoints(oidc).jwkSetUri();
             if (isBlank(uri)) {
@@ -1105,7 +1132,7 @@ public class OidcClientService {
             try {
                 JWKSet parsed = JWKSet.parse(
                         getJson(uri, null, ERR_DISCOVERY).toString());
-                jwkSetByFingerprint.put(key, parsed);
+                jwkSetByFingerprint.put(key, new Cached<>(parsed));
                 return parsed;
             } catch (IdentityException e) {
                 throw e;

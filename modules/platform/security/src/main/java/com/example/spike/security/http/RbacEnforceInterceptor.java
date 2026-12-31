@@ -101,8 +101,8 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             }
         }
         if (result.effectiveAllowed()) {
-            if (!route.legacyAllowed()
-                    && route.augmentedGroup() != null) {
+            if (route.augmentedGroup() != null
+                    && !groups.contains(route.augmentedGroup())) {
                 request.setAttribute(
                         HeaderIdentity.RBAC_AUGMENTED_GROUPS_ATTRIBUTE,
                         Set.of(route.augmentedGroup()));
@@ -338,6 +338,13 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 && path.matches("/api/pages/[^/]+/data(/export\\.csv)?")) {
             return null;
         }
+        // Robert L09/L41: Form/Page definition deploy/update/
+        // delete/validate is Design work, not Work. Runtime
+        // submit/query/data stays on the Work surface below.
+        Route definition = definitionRoute(path, method, groups);
+        if (definition != null) {
+            return definition;
+        }
         Route extra = extraRoute(path, method, write, user, groups);
         if (extra != null) {
             return extra;
@@ -363,6 +370,45 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         if (under(path, "/api/inspect")) {
             return surface(RbacSurface.INSPECT, path, method, user,
                     groups, "access-inspect");
+        }
+        return null;
+    }
+
+
+    /** Definition-management verbs under /api/forms|pages. */
+    private static Route definitionRoute(String path, String method,
+                                         Set<String> groups) {
+        boolean forms = under(path, "/api/forms");
+        boolean pages = under(path, "/api/pages");
+        if (!forms && !pages) {
+            return null;
+        }
+        String base = forms ? "/api/forms" : "/api/pages";
+        String rest = path.substring(base.length());
+        boolean designWrite = RbacSurfaceGate.legacyAllowed(
+                RbacSurface.DESIGN, true, null, groups);
+        if (rest.isEmpty() && "POST".equals(method)) {
+            return new Route(RbacSurface.DESIGN,
+                    "design:model:publish", designWrite,
+                    "access-forms");
+        }
+        if (rest.matches("/[^/]+/validate")
+                && "POST".equals(method)) {
+            return new Route(RbacSurface.DESIGN,
+                    "design:model:update", designWrite,
+                    "access-forms");
+        }
+        if (rest.matches("/[^/]+")
+                && "PUT".equals(method)) {
+            return new Route(RbacSurface.DESIGN,
+                    "design:model:publish", designWrite,
+                    "access-forms");
+        }
+        if (rest.matches("/[^/]+")
+                && "DELETE".equals(method)) {
+            return new Route(RbacSurface.DESIGN,
+                    "design:model:delete", designWrite,
+                    "access-forms");
         }
         return null;
     }

@@ -366,12 +366,13 @@ public class FormSubmissionValidator {
             boolean hiddenType = ComponentTypes.HIDDEN.equals(type);
             // Element P0 có permissionGroups: caller ngoài nhóm không
             // được nộp giá trị (fail-closed), required cũng không bắt.
-            boolean elementPermitted = (!FormElementValidator.isElement(type)
-                    && !FormP1WorkflowValidator.isInput(type)
-                    && !FormP1SupplementValidator.isInput(type)
-                    && !FormP1VizValidator.isChatThread(type))
-                    || FormElementValidator.permissionAllowed(component,
-                            caller(state).groups(), caller(state).system());
+            // Robert L11/SEC1: permissionGroups is a server ACL
+            // for every variable component, not only P0/P1 element
+            // types (plain number/textfield salary leaked before).
+            boolean elementPermitted =
+                    FormElementValidator.permissionAllowed(component,
+                            caller(state).groups(),
+                            caller(state).system());
             if (!elementPermitted && !ignoreValidation
                     && !isEmptyValue(value)) {
                 problems.add(ValidationProblem.ofVariable(

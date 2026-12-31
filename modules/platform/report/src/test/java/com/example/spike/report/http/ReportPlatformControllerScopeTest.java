@@ -34,6 +34,7 @@ class ReportPlatformControllerScopeTest {
     private final ReportSharedStyleRegistry styles =
             new ReportSharedStyleRegistry(
                     (ReportSharedStyleRegistry.Store) null);
+    private final ReportSpiRegistry spi = new ReportSpiRegistry();
     private final ReportTenantFontRegistry fonts =
             new ReportTenantFontRegistry(
                     (ReportTenantFontRegistry.Store) null);
@@ -83,7 +84,7 @@ class ReportPlatformControllerScopeTest {
                             method.getName());
                 });
         return new ReportPlatformController(
-                new ReportSpiRegistry(), styles, fonts, access,
+                spi, styles, fonts, access,
                 audit);
     }
 
@@ -170,6 +171,54 @@ class ReportPlatformControllerScopeTest {
                 .count(), events.toString());
     }
 
+    private static String spiJson(String scope) {
+        String q = String.valueOf((char) 34);
+        return "{" + q + "key" + q + ":" + q + "rbass31-spi" + q
+                + "," + q + "kind" + q + ":" + q + "ELEMENT" + q
+                + "," + q + "version" + q + ":1"
+                + (scope == null ? "" : "," + q + "tenantScope" + q
+                        + ":" + q + scope + q)
+                + "," + q + "binding" + q + ":" + q
+                + "AMOUNT_WORDS_VI" + q + "," + q + "label" + q
+                + ":" + q + "X" + q + "}";
+    }
+
+    @Test
+    void tenantAdminCannotRegisterOrTransitionSpiCrossTenantOrGlobal() {
+        var controller = controller("tenant-a",
+                Set.of("admin", "access-modeling-write"), false);
+        for (String scope : List.of("GLOBAL", "tenant-b")) {
+            ResponseStatusException denied = assertThrows(
+                    ResponseStatusException.class,
+                    () -> controller.register("admin-a", "tenant-a",
+                            "admin", json(spiJson(scope))), scope);
+            assertEquals(HttpStatus.FORBIDDEN,
+                    denied.getStatusCode(), scope);
+        }
+        assertThrows(ResponseStatusException.class,
+                () -> controller.register("admin-a", "tenant-a",
+                        "admin", json(spiJson(null))));
+        var own = controller.register("admin-a", "tenant-a", "admin",
+                json(spiJson("tenant-a")));
+        assertEquals(HttpStatus.OK, own.getStatusCode());
+        assertEquals(HttpStatus.OK, controller.transition(
+                "admin-a", "tenant-a", "admin",
+                "rbass31-spi", 1, "approve").getStatusCode());
+        var other = controller("tenant-b",
+                Set.of("admin", "access-modeling-write"), false);
+        assertThrows(ResponseStatusException.class,
+                () -> other.transition("admin-b", "tenant-b", "admin",
+                        "rbass31-spi", 1, "revoke"));
+        String globalKey = spi.listForTenant("tenant-a").stream()
+                .filter(d -> "GLOBAL".equals(d.tenantScope()))
+                .findFirst().orElseThrow().key();
+        int globalVersion = spi.listForTenant("tenant-a").stream()
+                .filter(d -> d.key().equals(globalKey))
+                .findFirst().orElseThrow().version();
+        assertThrows(ResponseStatusException.class,
+                () -> controller.transition("admin-a", "tenant-a",
+                        "admin", globalKey, globalVersion, "revoke"));
+    }
     @Test
     void nonAdminOwnTenantStillWorksCrossTenantDenied() {
         var controller = controller("tenant-a",

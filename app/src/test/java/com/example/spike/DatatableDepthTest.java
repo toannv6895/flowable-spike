@@ -36,7 +36,7 @@ class DatatableDepthTest {
             AbstractMockHttpServletRequestBuilder<?> builder, String user) {
         return builder.header("X-Tenant", TENANT)
                 .header("X-User", user)
-                .header("X-Groups", "access-forms");
+                .header("X-Groups", "access-forms,access-modeling-write");
     }
 
     @Test

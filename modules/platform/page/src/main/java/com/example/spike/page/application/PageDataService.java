@@ -144,6 +144,7 @@ public class PageDataService implements PageData {
         ArrayNode rows = resolveRows(userId, tenantId, groups, datasource, query);
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
+        rowList = stripDeniedFields(component, groups, rowList);
         rowList = applyParameters(rowList, query,
                 forwardedServiceParameterKeys(datasource, query));
         // RowDef x ColumnDef / ledger: datasource rows are journal
@@ -243,6 +244,7 @@ public class PageDataService implements PageData {
         ArrayNode rows = resolveRows(userId, tenantId, groups, datasource, query);
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
+        rowList = stripDeniedFields(component, groups, rowList);
         rowList = applyParameters(rowList, query,
                 forwardedServiceParameterKeys(datasource, query));
         rowList = applyRowComputed(component, rowList, query);
@@ -254,7 +256,7 @@ public class PageDataService implements PageData {
         if (sorted.size() > PageDefaults.EXPORT_MAX_ROWS) {
             sorted = sorted.subList(0, PageDefaults.EXPORT_MAX_ROWS);
         }
-        List<String[]> columns = exportColumns(component, sorted);
+        List<String[]> columns = exportColumns(component, sorted, groups);
         StringBuilder csv = new StringBuilder("\uFEFF");
         appendCsvRow(csv, columns.stream().map(column -> column[1]).toList());
         for (JsonNode row : sorted) {
@@ -267,13 +269,81 @@ public class PageDataService implements PageData {
         return csv.toString();
     }
 
+    /**
+     * Robert L11: hidden columns are hidden for everyone and
+     * permissionGroups columns only for members (admin passes
+     * permissionGroups, never hidden). Stripped server-side from
+     * rows before filter/sort/compute so data and CSV cannot leak
+     * them, including via keyword/filter oracles.
+     */
+    private boolean columnDenied(JsonNode column, Set<String> groups) {
+        if (column.path("hidden").asBoolean(false)) {
+            return true;
+        }
+        JsonNode permissionGroups = column.get("permissionGroups");
+        if (permissionGroups == null || !permissionGroups.isArray()
+                || permissionGroups.isEmpty()) {
+            return false;
+        }
+        if (groups != null && groups.contains("admin")) {
+            return false;
+        }
+        for (JsonNode group : permissionGroups) {
+            if (group.isString() && groups != null
+                    && groups.contains(group.asString())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private List<JsonNode> stripDeniedFields(JsonNode component,
+                                             Set<String> groups,
+                                             List<JsonNode> rows) {
+        JsonNode declared = component == null ? null
+                : component.get(PageFields.COLUMNS);
+        if (declared == null || !declared.isArray()) {
+            return rows;
+        }
+        java.util.Set<String> denied = new java.util.LinkedHashSet<>();
+        for (JsonNode column : declared) {
+            if (column != null && column.isObject()
+                    && columnDenied(column, groups)) {
+                String field = text(column, PageFields.FIELD);
+                if (field == null || field.isBlank()) {
+                    field = text(column, PageFields.NAME);
+                }
+                if (field != null && !field.isBlank()) {
+                    denied.add(field.trim());
+                }
+            }
+        }
+        if (denied.isEmpty()) {
+            return rows;
+        }
+        List<JsonNode> stripped = new ArrayList<>();
+        for (JsonNode row : rows) {
+            if (row != null && row.isObject()) {
+                ObjectNode copy = ((ObjectNode) row).deepCopy();
+                denied.forEach(copy::remove);
+                stripped.add(copy);
+            } else {
+                stripped.add(row);
+            }
+        }
+        return stripped;
+    }
+
     /** [field, header] pairs from declared columns, else union of row keys. */
-    private List<String[]> exportColumns(JsonNode component, List<JsonNode> rows) {
+    private List<String[]> exportColumns(JsonNode component,
+                                         List<JsonNode> rows,
+                                         Set<String> groups) {
         List<String[]> columns = new ArrayList<>();
         JsonNode declared = component.get(PageFields.COLUMNS);
         if (declared != null && declared.isArray()) {
             for (JsonNode column : declared) {
-                if (column == null || !column.isObject()) {
+                if (column == null || !column.isObject()
+                        || columnDenied(column, groups)) {
                     continue;
                 }
                 String field = text(column, PageFields.FIELD);
@@ -287,6 +357,12 @@ public class PageDataService implements PageData {
                 columns.add(new String[] {field.trim(),
                         header == null || header.isBlank() ? field.trim() : header});
             }
+        }
+        if (declared != null && declared.isArray()
+                && !declared.isEmpty()) {
+            // Declared columns exist but all are denied: never
+            // fall back to union-of-row-keys (would re-add them).
+            return columns;
         }
         if (!columns.isEmpty()) {
             return columns;

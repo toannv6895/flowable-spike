@@ -123,7 +123,8 @@ public class FormRuntimeController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
         var passwords = passwordVariables(identity.effectiveTenant(), key);
-        return submissionService.submissions(identity.effectiveTenant(), key)
+        return submissionService.submissions(identity.effectiveTenant(), key,
+                        identity.groups())
                 .stream().map(row -> {
                     if (passwords.isEmpty()
                             || !(row.get("variables") instanceof JsonNode variables)) {
