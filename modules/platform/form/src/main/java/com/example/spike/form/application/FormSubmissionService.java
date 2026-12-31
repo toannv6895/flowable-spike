@@ -93,6 +93,11 @@ public class FormSubmissionService {
                              java.util.Set<String> groups,
                              String idempotencyKey) {
         JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
+        // allowedGroups gates the submit itself, before any idempotent
+        // replay read-back (groups may have been revoked since).
+        GroupAccess.requireDefinition(definition, groups,
+                actor == null || actor.isBlank()
+                        || FormDefaults.SYSTEM_ACTOR.equals(actor));
         String key = normalizeIdempotencyKey(idempotencyKey);
         if (key == null) {
             return submitAgainst(tenantId, definition, outcome, variables,
@@ -221,6 +226,21 @@ public class FormSubmissionService {
                 ? FormDefaults.DEFAULT_TENANT : tenantId;
         boolean system = actor == null || actor.isBlank()
                 || FormDefaults.SYSTEM_ACTOR.equals(actor);
+        GroupAccess.requireDefinition(definition, groups, system);
+        // Protected outcome: direct API submit by an outsider is 403,
+        // not a 422 validation problem (the button is hidden in the UI,
+        // the API must not be the back door). Unknown outcomes fall
+        // through to the validator's unknownOutcome problem.
+        JsonNode outcomes = definition.get(FormFields.OUTCOMES);
+        if (outcomes != null && outcomes.isArray() && outcome != null) {
+            for (JsonNode candidate : outcomes) {
+                if (outcome.equals(candidate.path(FormFields.VALUE)
+                        .asString(null))) {
+                    GroupAccess.requireOutcome(candidate, groups, system);
+                    break;
+                }
+            }
+        }
         // Bản đã lưu gần nhất cùng scope (nếu có) là mốc append-only
         // cho chatThread và dấu người tích approvalChecklist; nộp
         // không scope không có mốc này (dữ liệu form tự khai).
@@ -295,6 +315,7 @@ public class FormSubmissionService {
             java.util.Set<String> groups, int limit) {
         // 404 when the form does not exist in this tenant (isolation).
         JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
+        GroupAccess.requireDefinition(definition, groups, false);
         String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
         int bounded = Math.max(1,
                 Math.min(MAX_SUBMISSIONS_LIMIT, limit));
@@ -405,16 +426,7 @@ public class FormSubmissionService {
 
     private boolean inAnyGroup(JsonNode permissionGroups,
                                java.util.Set<String> groups) {
-        if (groups != null && groups.contains("admin")) {
-            return true;
-        }
-        for (JsonNode group : permissionGroups) {
-            if (group.isString() && groups != null
-                    && groups.contains(group.asString())) {
-                return true;
-            }
-        }
-        return false;
+        return GroupAccess.allows(permissionGroups, groups, false);
     }
 
     /** Mask shown instead of a stored password value. */

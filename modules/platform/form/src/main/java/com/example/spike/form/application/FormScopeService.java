@@ -96,8 +96,18 @@ public class FormScopeService {
      */
     public Map<String, Object> processForm(String tenantId, String processInstanceId,
                                            String scopeFormKey) {
+        return processForm(tenantId, processInstanceId, scopeFormKey, null);
+    }
+
+    public Map<String, Object> processForm(String tenantId, String processInstanceId,
+                                           String scopeFormKey,
+                                           java.util.Set<String> groups) {
         ResolvedScope resolved = resolveProcess(tenantId, processInstanceId, false);
         JsonNode definition = definition(tenantId, resolved);
+        if (definition != null) {
+            GroupAccess.requireDefinition(definition, groups,
+                    groups == null);
+        }
         Map<String, Object> view = baseView(resolved, definition);
         view.put("processInstanceId", processInstanceId);
         view.put("processDefinitionKey", resolved.definitionKey());
@@ -111,12 +121,21 @@ public class FormScopeService {
     public FormSubmissionService.Submission submitProcessForm(String tenantId, String processInstanceId,
                                                               String outcome, JsonNode variables,
                                                               String actor) {
+        return submitProcessForm(tenantId, processInstanceId, outcome,
+                variables, actor, null);
+    }
+
+    @Transactional
+    public FormSubmissionService.Submission submitProcessForm(String tenantId, String processInstanceId,
+                                                              String outcome, JsonNode variables,
+                                                              String actor,
+                                                              java.util.Set<String> groups) {
         ResolvedScope resolved = resolveProcess(tenantId, processInstanceId, true);
         JsonNode definition = definition(tenantId, resolved);
         var submission = submissionService.submitAgainst(tenantId, definition, outcome,
                 restoreMaskedPasswords(definition, variables,
                         runtimeService.getVariables(processInstanceId)),
-                actor, null, ScopeTypes.PROCESS, processInstanceId);
+                actor, null, ScopeTypes.PROCESS, processInstanceId, groups);
         runtimeService.setVariables(processInstanceId, scopeVariables(submission, outcome));
         return submission;
     }
@@ -128,8 +147,18 @@ public class FormScopeService {
     /** Case twin of {@link #processForm(String, String, String)}. */
     public Map<String, Object> caseForm(String tenantId, String caseInstanceId,
                                         String scopeFormKey) {
+        return caseForm(tenantId, caseInstanceId, scopeFormKey, null);
+    }
+
+    public Map<String, Object> caseForm(String tenantId, String caseInstanceId,
+                                        String scopeFormKey,
+                                        java.util.Set<String> groups) {
         ResolvedScope resolved = resolveCase(tenantId, caseInstanceId, false);
         JsonNode definition = definition(tenantId, resolved);
+        if (definition != null) {
+            GroupAccess.requireDefinition(definition, groups,
+                    groups == null);
+        }
         Map<String, Object> view = baseView(resolved, definition);
         view.put("caseInstanceId", caseInstanceId);
         view.put("caseDefinitionKey", resolved.definitionKey());
@@ -325,12 +354,21 @@ public class FormScopeService {
     public FormSubmissionService.Submission submitCaseForm(String tenantId, String caseInstanceId,
                                                            String outcome, JsonNode variables,
                                                            String actor) {
+        return submitCaseForm(tenantId, caseInstanceId, outcome, variables,
+                actor, null);
+    }
+
+    @Transactional
+    public FormSubmissionService.Submission submitCaseForm(String tenantId, String caseInstanceId,
+                                                           String outcome, JsonNode variables,
+                                                           String actor,
+                                                           java.util.Set<String> groups) {
         ResolvedScope resolved = resolveCase(tenantId, caseInstanceId, true);
         JsonNode definition = definition(tenantId, resolved);
         var submission = submissionService.submitAgainst(tenantId, definition, outcome,
                 restoreMaskedPasswords(definition, variables,
                         cmmnRuntimeService.getVariables(caseInstanceId)),
-                actor, null, ScopeTypes.CASE, caseInstanceId);
+                actor, null, ScopeTypes.CASE, caseInstanceId, groups);
         cmmnRuntimeService.setVariables(caseInstanceId, scopeVariables(submission, outcome));
         return submission;
     }

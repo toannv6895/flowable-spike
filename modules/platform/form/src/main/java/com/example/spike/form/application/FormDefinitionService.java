@@ -449,10 +449,14 @@ public class FormDefinitionService implements FormDefinitions {
     private JsonNode toSummary(FormDefinitionEntity entity) {
         ObjectNode summary = objectMapper.createObjectNode();
         summary.put(FormFields.KEY, entity.getFormKey());
-        JsonNode name = fromJson(entity.getDefinitionJson())
-                .get(FormFields.NAME);
+        JsonNode definition = fromJson(entity.getDefinitionJson());
+        JsonNode name = definition.get(FormFields.NAME);
         if (name != null && !name.isNull()) {
             summary.set(FormFields.NAME, name);
+        }
+        JsonNode allowedGroups = definition.get(FormFields.ALLOWED_GROUPS);
+        if (allowedGroups != null && !allowedGroups.isNull()) {
+            summary.set(FormFields.ALLOWED_GROUPS, allowedGroups);
         }
         summary.put(FormFields.VERSION, entity.getVersion());
         summary.put(FormFields.TENANT_ID, entity.getTenantId());

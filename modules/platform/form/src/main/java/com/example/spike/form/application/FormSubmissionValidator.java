@@ -309,17 +309,7 @@ public class FormSubmissionValidator {
             // visibleWhen/requiredWhen. A hidden container hides its whole
             // subtree; a disabled container suppresses required inside it.
             if (ComponentTypes.isContainer(type)) {
-                if (ComponentTypes.SPLITTER.equals(type)
-                        && !FormP0GridValidator.groupsAllow(component,
-                                state.attachmentContext == null
-                                        ? java.util.Set.of()
-                                        : state.attachmentContext.groups(),
-                                state.attachmentContext != null
-                                        && state.attachmentContext.system())) {
-                    continue;
-                }
-                if (ComponentTypes.WIZARD.equals(type)
-                        && permissionDenied(component, state)) {
+                if (permissionDenied(component, state)) {
                     // Hidden by permissionGroups: required is suppressed,
                     // but a submitted child value is rejected fail-closed.
                     for (String childVariable : descendantVariables(component)) {
@@ -373,8 +363,7 @@ public class FormSubmissionValidator {
                     FormElementValidator.permissionAllowed(component,
                             caller(state).groups(),
                             caller(state).system());
-            if (!elementPermitted && !ignoreValidation
-                    && !isEmptyValue(value)) {
+            if (!elementPermitted && !isEmptyValue(value)) {
                 problems.add(ValidationProblem.ofVariable(
                         ProblemIds.COMPONENT_PERMISSION_DENIED,
                         pathPrefix + variable,
@@ -530,26 +519,15 @@ public class FormSubmissionValidator {
     }
 
     /**
-     * permissionGroups gate for richText/queryBuilder/wizard: empty/absent
-     * allows, system actors bypass, otherwise the caller must belong to one
-     * declared group (groups plumbed through the submission context).
+     * permissionGroups gate (tab/section/field/container share the one
+     * GroupAccess check): empty/absent allows, admin/system pass,
+     * otherwise the caller must belong to a declared group.
      */
     private boolean permissionDenied(JsonNode component, State state) {
-        JsonNode groups = component.get(FormFields.PERMISSION_GROUPS);
-        if (groups == null || !groups.isArray() || groups.isEmpty()) {
-            return false;
-        }
-        var context = state.attachmentContext;
-        if (context == null || context.system()) {
-            return false;
-        }
-        for (JsonNode group : groups) {
-            if (group != null && group.isString()
-                    && context.groups().contains(group.asString())) {
-                return false;
-            }
-        }
-        return true;
+        var caller = caller(state);
+        return !GroupAccess.allowsField(component,
+                FormFields.PERMISSION_GROUPS, caller.groups(),
+                caller.system());
     }
 
     /** Every variable bound in a container subtree (flat binding). */
@@ -723,6 +701,22 @@ public class FormSubmissionValidator {
         }
         for (JsonNode group : groups) {
             if (group == null || !group.isObject() || !isVisible(group, context, actor)) {
+                continue;
+            }
+            if (permissionDenied(group, state)) {
+                // Tab/section hidden by permissionGroups: required is
+                // suppressed, a submitted child value is rejected
+                // fail-closed (same rule as a protected field).
+                for (String childVariable : descendantVariables(group)) {
+                    JsonNode childValue = submitted.get(childVariable);
+                    if (childValue != null && !isEmptyValue(childValue)) {
+                        problems.add(ValidationProblem.ofVariable(
+                                ProblemIds.COMPONENT_PERMISSION_DENIED,
+                                pathPrefix + childVariable,
+                                "Variable " + pathPrefix + childVariable
+                                        + " is protected by permissionGroups"));
+                    }
+                }
                 continue;
             }
             JsonNode nested = group.get(FormFields.COMPONENTS);

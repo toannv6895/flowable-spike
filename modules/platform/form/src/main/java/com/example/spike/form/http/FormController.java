@@ -6,6 +6,7 @@ import java.util.Map;
 import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
 import com.example.spike.form.application.FormDefinitionService;
+import com.example.spike.form.application.GroupAccess;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.FormException;
@@ -71,7 +72,10 @@ public class FormController {
         }
         Map<String, Object> body = DefinitionListPaging.page(
                 definitionService.listSummaries(
-                        identity.effectiveTenant()),
+                                identity.effectiveTenant()).stream()
+                        .filter(summary -> GroupAccess.definitionAllows(
+                                summary, identity.groups(), false))
+                        .toList(),
                 query);
         return ResponseEntity.ok()
                 .header(DefinitionListPaging.HEADER_TOTAL,
@@ -91,6 +95,11 @@ public class FormController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
+        String contentKey = content == null ? null
+                : content.path(FormFields.KEY).asString(null);
+        if (contentKey != null && !contentKey.isBlank()) {
+            requireExistingAccess(identity, contentKey);
+        }
         return definitionService.deploy(identity.effectiveTenant(), content,
                 identity.userId());
     }
@@ -102,7 +111,10 @@ public class FormController {
                             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return definitionService.getRequired(identity.effectiveTenant(), key, version);
+        JsonNode definition = definitionService.getRequired(
+                identity.effectiveTenant(), key, version);
+        GroupAccess.requireDefinition(definition, identity.groups(), false);
+        return definition;
     }
 
     @PutMapping(ApiPaths.FORM)
@@ -112,6 +124,7 @@ public class FormController {
                                @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
+        requireExistingAccess(identity, key);
         return definitionService.deployForKey(identity.effectiveTenant(), key, content,
                 identity.userId());
     }
@@ -122,6 +135,9 @@ public class FormController {
                                            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
+        JsonNode definition = definitionService.getRequired(
+                identity.effectiveTenant(), key, null);
+        GroupAccess.requireDefinition(definition, identity.groups(), false);
         definitionService.delete(identity.effectiveTenant(), key, identity.userId());
         return ResponseEntity.noContent().build();
     }
@@ -132,7 +148,13 @@ public class FormController {
                                        @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                        @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return definitionService.versions(identity.effectiveTenant(), key);
+        List<JsonNode> versions = definitionService.versions(
+                identity.effectiveTenant(), key);
+        if (!versions.isEmpty()) {
+            GroupAccess.requireDefinition(versions.get(0),
+                    identity.groups(), false);
+        }
+        return versions;
     }
 
     @PostMapping(ApiPaths.FORM_VALIDATE)
@@ -148,6 +170,26 @@ public class FormController {
                 problems.isEmpty() ? FormDefaults.VALIDATION_STATUS_VALID
                         : FormDefaults.VALIDATION_STATUS_ERROR,
                 FormFields.VALIDATIONS, problems);
+    }
+
+    /**
+     * Overwriting an existing restricted definition requires being in
+     * its allowedGroups (or admin); creating a new key is open to any
+     * access-forms caller, who may restrict it to another group.
+     */
+    private void requireExistingAccess(
+            HeaderAccessService.Identity identity, String key) {
+        JsonNode existing;
+        try {
+            existing = definitionService.getRequired(
+                    identity.effectiveTenant(), key, null);
+        } catch (FormException e) {
+            if (e.getStatus() == 404) {
+                return;
+            }
+            throw e;
+        }
+        GroupAccess.requireDefinition(existing, identity.groups(), false);
     }
 
     private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {

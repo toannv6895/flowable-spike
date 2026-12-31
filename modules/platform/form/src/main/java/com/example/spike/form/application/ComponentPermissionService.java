@@ -150,6 +150,10 @@ public class ComponentPermissionService implements ComponentPermissions {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? FormDefaults.DEFAULT_TENANT : tenantId;
         JsonNode definition = loadDefinition(tenant, definitionKey, modelType);
+        if (definition != null && !GroupAccess.definitionAllows(
+                definition, groups, system)) {
+            return denial("This definition is restricted to other groups");
+        }
         JsonNode component = definition == null ? null
                 : findComponent(definition.get(FormFields.COMPONENTS), componentId);
         if (component == null || !declares(component, request)) {
@@ -240,21 +244,10 @@ public class ComponentPermissionService implements ComponentPermissions {
         return false;
     }
 
-    /** Empty/absent permissionGroups allow; otherwise caller must be in one. */
+    /** Empty/absent permissionGroups allow; admin/system pass. */
     private boolean groupsAllow(JsonNode component, Set<String> groups) {
-        JsonNode permissionGroups = component.get(FormFields.PERMISSION_GROUPS);
-        if (permissionGroups == null || !permissionGroups.isArray()
-                || permissionGroups.isEmpty()) {
-            return true;
-        }
-        Set<String> callerGroups = groups == null ? Set.of() : groups;
-        for (JsonNode group : permissionGroups) {
-            if (group != null && group.isString()
-                    && callerGroups.contains(group.asString())) {
-                return true;
-            }
-        }
-        return false;
+        return GroupAccess.allowsField(component,
+                FormFields.PERMISSION_GROUPS, groups, false);
     }
 
     /**
@@ -416,17 +409,9 @@ public class ComponentPermissionService implements ComponentPermissions {
                     "Component " + componentId + " of " + modelType + " "
                             + definitionKey + " not found in tenant " + tenant);
         }
-        JsonNode permissionGroups = component.get(FormFields.PERMISSION_GROUPS);
-        if (permissionGroups == null || !permissionGroups.isArray()
-                || permissionGroups.isEmpty() || system) {
+        if (GroupAccess.allowsField(component,
+                FormFields.PERMISSION_GROUPS, groups, system)) {
             return null;
-        }
-        Set<String> callerGroups = groups == null ? Set.of() : groups;
-        for (JsonNode group : permissionGroups) {
-            if (group != null && group.isString()
-                    && callerGroups.contains(group.asString())) {
-                return null;
-            }
         }
         return new Denial(403, ProblemIds.COMPONENT_PERMISSION_DENIED,
                 "Component " + componentId + " requires one of the permission "

@@ -11,6 +11,7 @@ import com.example.spike.page.api.ApiPaths;
 import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.page.application.PageDataService;
 import com.example.spike.page.application.PageDefinitionService;
+import com.example.spike.form.application.GroupAccess;
 import com.example.spike.page.domain.ErrorCodes;
 import com.example.spike.page.domain.PageDataQuery;
 import com.example.spike.page.domain.PageDefaults;
@@ -96,7 +97,10 @@ public class PageController {
         }
         Map<String, Object> body = DefinitionListPaging.page(
                 definitionService.listSummaries(
-                        identity.effectiveTenant()),
+                                identity.effectiveTenant()).stream()
+                        .filter(summary -> GroupAccess.definitionAllows(
+                                summary, identity.groups(), false))
+                        .toList(),
                 query);
         return ResponseEntity.ok()
                 .header(DefinitionListPaging.HEADER_TOTAL,
@@ -116,6 +120,11 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
+        String contentKey = content == null ? null
+                : content.path("key").asString(null);
+        if (contentKey != null && !contentKey.isBlank()) {
+            requireExistingAccess(identity, contentKey);
+        }
         return definitionService.deploy(identity.effectiveTenant(), content,
                 identity.userId());
     }
@@ -127,7 +136,10 @@ public class PageController {
                             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return definitionService.getRequired(identity.effectiveTenant(), key, version);
+        JsonNode definition = definitionService.getRequired(
+                identity.effectiveTenant(), key, version);
+        requireDefinitionAccess(identity, definition);
+        return definition;
     }
 
     @PutMapping(ApiPaths.PAGE)
@@ -137,6 +149,7 @@ public class PageController {
                                @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
+        requireExistingAccess(identity, key);
         return definitionService.deployForKey(identity.effectiveTenant(), key, content,
                 identity.userId());
     }
@@ -148,6 +161,8 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
+        requireDefinitionAccess(identity, definitionService.getRequired(
+                identity.effectiveTenant(), key, null));
         definitionService.delete(identity.effectiveTenant(), key, identity.userId());
         return ResponseEntity.noContent().build();
     }
@@ -159,7 +174,12 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return definitionService.versions(identity.effectiveTenant(), key);
+        List<JsonNode> versions = definitionService.versions(
+                identity.effectiveTenant(), key);
+        if (!versions.isEmpty()) {
+            requireDefinitionAccess(identity, versions.get(0));
+        }
+        return versions;
     }
 
     @PostMapping(ApiPaths.PAGE_VALIDATE)
@@ -193,6 +213,8 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireDataAccess(key, user, tenant, groups);
+        requireDefinitionAccess(identity, definitionService.getRequired(
+                identity.effectiveTenant(), key, null));
         // Raw strings: amis sends empty values for unset sort/filter
         // variables, which PageDataQuery normalizes to defaults instead of
         // failing type conversion. The full parameter map lets a page whose
@@ -222,6 +244,8 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireDataAccess(key, user, tenant, groups);
+        requireDefinitionAccess(identity, definitionService.getRequired(
+                identity.effectiveTenant(), key, null));
         PageDataQuery query = PageDataQuery.of(null, null, orderBy, orderDir, keyword,
                 params, sorts);
         String csv = dataService.exportCsv(identity.userId(), identity.effectiveTenant(),
@@ -263,6 +287,31 @@ public class PageController {
         throw new PageException(ErrorCodes.FORBIDDEN, 403,
                 "Permission " + PageDefaults.PERMISSION_ACCESS_FORMS
                         + " or Workspace App access to page '" + key + "' is required");
+    }
+
+    private void requireDefinitionAccess(
+            HeaderAccessService.Identity identity, JsonNode definition) {
+        if (!GroupAccess.definitionAllows(definition,
+                identity.groups(), false)) {
+            throw new PageException(ErrorCodes.FORBIDDEN, 403,
+                    "You do not have permission to do this. "
+                            + "Ask an administrator for access.");
+        }
+    }
+
+    private void requireExistingAccess(
+            HeaderAccessService.Identity identity, String key) {
+        JsonNode existing;
+        try {
+            existing = definitionService.getRequired(
+                    identity.effectiveTenant(), key, null);
+        } catch (PageException e) {
+            if (e.getStatus() == 404) {
+                return;
+            }
+            throw e;
+        }
+        requireDefinitionAccess(identity, existing);
     }
 
     private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {

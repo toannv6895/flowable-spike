@@ -124,6 +124,7 @@ public class FormDefinitionValidator {
             validateConditionGraph(content, components, problems);
             validateSubformReferences(components, key, problems);
         }
+        validateAllowedGroups(content, problems);
         JsonNode outcomes = content.get(FormFields.OUTCOMES);
         if (outcomes != null && !outcomes.isNull()) {
             if (!outcomes.isArray()) {
@@ -2511,6 +2512,52 @@ public class FormDefinitionValidator {
         }
     }
 
+    /**
+     * Definition allowedGroups: absent/empty = everyone with the
+     * surface permission; declared = only those groups (admin passes).
+     * Malformed is rejected here so enforcement never has to guess.
+     */
+    private void validateAllowedGroups(JsonNode content,
+                                       List<ValidationProblem> problems) {
+        if (!GroupAccess.isWellFormedGroups(
+                content.get(FormFields.ALLOWED_GROUPS))) {
+            problems.add(ValidationProblem.of(
+                    ProblemIds.INVALID_PERMISSION_GROUPS,
+                    "allowedGroups must be an array of non-blank "
+                            + "group names"));
+        }
+    }
+
+    /**
+     * Outcome confirm: absent/false = submit immediately (normal
+     * outcomes keep zero friction); true = confirm with default text;
+     * object = {title, message} localized text, same shape as a
+     * component confirm.
+     */
+    private void validateOutcomeConfirm(JsonNode outcome,
+                                        List<ValidationProblem> problems) {
+        JsonNode confirm = outcome.get(FormFields.CONFIRM);
+        if (confirm == null || confirm.isNull() || confirm.isBoolean()) {
+            return;
+        }
+        if (!confirm.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CONFIRM,
+                    "Outcome confirm must be a boolean or an object "
+                            + "{title, message}"));
+            return;
+        }
+        for (String field : List.of(FormFields.TITLE, FormFields.MESSAGE)) {
+            JsonNode value = confirm.get(field);
+            if (value != null && !value.isNull()
+                    && !isLocalizedTextShape(value)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_CONFIRM,
+                        "Outcome confirm " + field
+                                + " must be a string or a LocalizedText "
+                                + "object {vi, en}"));
+            }
+        }
+    }
+
     private void validateOutcomes(JsonNode outcomes, List<ValidationProblem> problems) {
         Set<String> values = new HashSet<>();
         int primaryCount = 0;
@@ -2568,6 +2615,14 @@ public class FormDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
                         "Outcome navigationUrl must be relative or http(s)"));
             }
+            if (!GroupAccess.isWellFormedGroups(
+                    outcome.get(FormFields.PERMISSION_GROUPS))) {
+                problems.add(ValidationProblem.of(
+                        ProblemIds.INVALID_PERMISSION_GROUPS,
+                        "Outcome permissionGroups must be an array of "
+                                + "non-blank group names"));
+            }
+            validateOutcomeConfirm(outcome, problems);
             String styleClass = text(outcome, FormFields.STYLE_CLASS);
             if (styleClass != null
                     && !ComponentStyling.STYLE_CLASSES.contains(styleClass)) {
@@ -2839,6 +2894,7 @@ public class FormDefinitionValidator {
                     text(content, FormFields.KEY), problems);
             collectVariableProblems(components, new HashSet<>(), problems);
         }
+        validateAllowedGroups(content, problems);
         JsonNode outcomes = content.get(FormFields.OUTCOMES);
         if (outcomes != null && !outcomes.isNull()) {
             if (!outcomes.isArray()) {

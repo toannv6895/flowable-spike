@@ -22,6 +22,9 @@ import {
   RuleBadgeColorField, StaticItemsEditor,
 } from './ListViewPanelEditors';
 import { parsePollingInput } from '../formspike/listViewPanel';
+import {
+  simulatedGroups, viewAsBlocked, ViewAsMode,
+} from '../formspike/actions';
 import { DS_TOKENS } from '../designSystem';
 import {
   CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
@@ -300,6 +303,12 @@ export function FormBuilder({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [propQuery, setPropQuery] = useState('');
   const [previewMode, setPreviewMode] = useState(false);
+  // Xem theo vai trò: mô phỏng hiển thị theo nhóm ở preview, không
+  // đổi quyền thật (identity gửi máy chủ giữ nguyên).
+  const [viewAsMode, setViewAsMode] = useState<ViewAsMode>('mine');
+  const [viewAsCustom, setViewAsCustom] = useState('');
+  const viewAsGroups = simulatedGroups(
+    viewAsMode, identity.groups, viewAsCustom);
   const [treeQuery, setTreeQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [treeDropId, setTreeDropId] = useState<string | null>(null);
@@ -1291,6 +1300,72 @@ export function FormBuilder({
                         { enabledWhen: condition }),
                     })} />
                   <div className="field">
+                    <label>{tr('formBuilder.outcomePermissionGroups')}
+                      <Hint text={tr('formBuilder.outcomePermissionGroupsHint')} /></label>
+                    <TextField aria-label={tr('formBuilder.outcomePermissionGroups')}
+                      value={(outcome.permissionGroups ?? []).join(', ')}
+                      placeholder="ke-toan, quan-ly"
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index, {
+                          permissionGroups: event.target.value.split(',')
+                            .map((group) => group.trim()).filter(Boolean),
+                        }),
+                      })} />
+                  </div>
+                  <CheckboxField className="builder-check"
+                    label={tr('formBuilder.outcomeConfirm')}
+                    checked={Boolean(outcome.confirm)}
+                    onChange={(event) => applySchema({
+                      ...schema,
+                      outcomes: updateOutcome(schema.outcomes, index, {
+                        confirm: event.target.checked
+                          ? (typeof outcome.confirm === 'object'
+                            ? outcome.confirm : true)
+                          : undefined,
+                      }),
+                    })} />
+                  {outcome.confirm ? (<>
+                  <div className="field">
+                    <label>{tr('formBuilder.outcomeConfirmTitle')}</label>
+                    <TextField aria-label={tr('formBuilder.outcomeConfirmTitle')}
+                      value={singleTextValue(
+                        typeof outcome.confirm === 'object'
+                          ? outcome.confirm.title : undefined)}
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index, {
+                          confirm: {
+                            ...(typeof outcome.confirm === 'object'
+                              ? outcome.confirm : {}),
+                            title: event.target.value
+                              ? withSingleText(event.target.value)
+                              : undefined,
+                          },
+                        }),
+                      })} />
+                  </div>
+                  <div className="field">
+                    <label>{tr('formBuilder.outcomeConfirmMessage')}</label>
+                    <TextField aria-label={tr('formBuilder.outcomeConfirmMessage')}
+                      value={singleTextValue(
+                        typeof outcome.confirm === 'object'
+                          ? outcome.confirm.message : undefined)}
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index, {
+                          confirm: {
+                            ...(typeof outcome.confirm === 'object'
+                              ? outcome.confirm : {}),
+                            message: event.target.value
+                              ? withSingleText(event.target.value)
+                              : undefined,
+                          },
+                        }),
+                      })} />
+                  </div>
+                  </>) : null}
+                  <div className="field">
                     <label>{tr('formBuilder.subform')}
                       <Hint text={tr('formBuilder.formDefinitionKeyOpenedWithThisOutcome')} /></label>
                     <TextField aria-label={tr('formBuilder.optionalOutcomeForm')}
@@ -1387,14 +1462,45 @@ export function FormBuilder({
         <span className="muted" style={{ fontSize: 12 }}>
           {tr('common.preview')}
         </span>
+        <label className="muted" style={{ fontSize: 12 }}>
+          {tr('formBuilder.viewAs')}{' '}
+          <SelectField aria-label={tr('formBuilder.viewAs')}
+            value={viewAsMode}
+            onChange={(event) => setViewAsMode(
+              event.target.value as ViewAsMode)}>
+            <option value="mine">{tr('formBuilder.viewAsMine')}</option>
+            <option value="admin">{tr('formBuilder.viewAsAdmin')}</option>
+            <option value="outsider">
+              {tr('formBuilder.viewAsOutsider')}</option>
+            <option value="custom">{tr('formBuilder.viewAsCustom')}</option>
+          </SelectField>
+        </label>
+        {viewAsMode === 'custom' ? (
+          <TextField aria-label={tr('formBuilder.viewAsGroups')}
+            value={viewAsCustom} placeholder="ke-toan, sales"
+            onChange={(event) => setViewAsCustom(event.target.value)} />
+        ) : null}
         <Btn variant="secondary" size="sm" className="builder-mini" onClick={resetPreviewData}>
           {tr('formBuilder.clearTestInput')}
         </Btn>
       </div>
+      {viewAsMode !== 'mine' ? (
+        <p className="muted" data-view-as-banner="true"
+          style={{ fontSize: 12, margin: '4px 0' }}>
+          {tr('formBuilder.viewAsBanner',
+            [viewAsGroups.join(', ') || '—'])}
+        </p>
+      ) : null}
       <div className={`builder-preview-frame device-${previewDevice}`}>
+      {viewAsBlocked(previewSchema.allowedGroups, viewAsGroups) ? (
+        <p data-view-as-blocked="true" style={{ fontSize: 13 }}>
+          {tr('formBuilder.viewAsBlocked')}
+        </p>
+      ) : (
       <AntdFormView
-        key={`builder-preview-${previewNonce}-${previewLocale}-${identity.tenant}-${identity.user}-${identity.groups}`}
+        key={`builder-preview-${previewNonce}-${previewLocale}-${identity.tenant}-${identity.user}-${viewAsGroups.join(',')}`}
         identity={identity}
+        displayGroups={viewAsGroups}
         schema={previewSchema}
         locale={previewLocale}
         handlers={handlers}
@@ -1405,6 +1511,7 @@ export function FormBuilder({
             values, previewSchemaRef.current ?? previewSchema);
         }}
       />
+      )}
       </div>
       </>)}
     </div>

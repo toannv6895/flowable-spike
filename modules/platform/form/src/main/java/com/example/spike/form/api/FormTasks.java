@@ -33,4 +33,14 @@ public interface FormTasks {
                                            String outcome,
                                            Map<String, Object> variables,
                                            String actor);
+
+    /** As above, with the caller's groups for allowedGroups/outcome
+     *  permissionGroups enforcement on the completion path. */
+    default Map<String, Object> validateCompletion(String tenantId,
+            String taskId, String outcome,
+            Map<String, Object> variables, String actor,
+            Set<String> groups) {
+        return validateCompletion(tenantId, taskId, outcome, variables,
+                actor);
+    }
 }

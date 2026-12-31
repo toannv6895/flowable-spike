@@ -139,6 +139,9 @@ public final class FormFields {
     public static final String MESSAGE = "message";
     public static final String PATTERN = "pattern";
     public static final String PERMISSION_GROUPS = "permissionGroups";
+    /** Definition-level visibility groups (empty/absent = everyone
+     *  with the surface permission; admin always passes). */
+    public static final String ALLOWED_GROUPS = "allowedGroups";
     public static final String RESPONSE_MAPPING = "responseMapping";
     public static final String ACTIONS = "actions";
     public static final String ON_CHANGE = "onChange";

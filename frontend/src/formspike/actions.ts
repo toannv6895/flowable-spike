@@ -1,6 +1,6 @@
 import {
   FormAction, FormComponent, isDisplayComponent,
-} from './schema';
+FormOutcome } from './schema';
 import {
   effectiveComputed, effectiveDefaultValue,
 } from './recordBinding';
@@ -147,14 +147,64 @@ export class OnChangeGuard {
   }
 }
 
-/** permissionGroups trống = ai cũng thấy; có khai thì user phải thuộc
- *  ít nhất một group. */
+/** Một check nhóm dùng chung mọi lớp quyền Page/Form (định nghĩa
+ *  allowedGroups, tab/field/nút/outcome permissionGroups): rỗng/vắng =
+ *  mọi người, có khai = thuộc ít nhất một nhóm, admin luôn qua. Khớp
+ *  GroupAccess phía máy chủ — máy chủ mới là cổng thật, FE chỉ ẩn. */
+export function hasGroupPermission(
+  declaredGroups: string[] | undefined, userGroups: string[],
+): boolean {
+  if (userGroups.includes('admin')) return true;
+  const groups = (declaredGroups ?? [])
+    .map((group) => group?.trim()).filter(Boolean);
+  if (groups.length === 0) return true;
+  return groups.some((group) => userGroups.includes(group));
+}
+
 export function hasButtonPermission(
   component: FormComponent, userGroups: string[],
 ): boolean {
-  const groups = component.permissionGroups?.filter(Boolean) ?? [];
-  if (groups.length === 0) return true;
-  return groups.some((group) => userGroups.includes(group));
+  return hasGroupPermission(component.permissionGroups, userGroups);
+}
+
+/** Outcome bảo vệ: ngoài nhóm nút ẩn, API thẳng bị máy chủ 403. */
+export function hasOutcomePermission(
+  outcome: FormOutcome, userGroups: string[],
+): boolean {
+  return hasGroupPermission(outcome.permissionGroups, userGroups);
+}
+
+/** Chỉ hỏi xác nhận khi người thiết kế bật; outcome thường gửi ngay. */
+export function outcomeNeedsConfirm(outcome: FormOutcome): boolean {
+  return outcome.confirm === true
+    || (typeof outcome.confirm === 'object' && outcome.confirm !== null);
+}
+
+export type ViewAsMode = 'mine' | 'admin' | 'outsider' | 'custom';
+
+/** Nhóm mô phỏng cho "xem theo vai trò" ở preview: chỉ đổi hiển thị,
+ *  không đổi quyền thật (preview vẫn dry-run, máy chủ vẫn xét nhóm
+ *  thật). Mô phỏng ngoài nhóm khi thật là admin vẫn phải hiện đúng
+ *  hậu quả bị chặn — quyền admin thật không rò vào mô phỏng. */
+export function simulatedGroups(
+  mode: ViewAsMode, realGroups: string, customGroups: string,
+): string[] {
+  const parse = (text: string) => text.split(',')
+    .map((group) => group.trim()).filter(Boolean);
+  switch (mode) {
+    case 'admin': return ['admin'];
+    case 'outsider': return [];
+    case 'custom': return parse(customGroups);
+    default: return parse(realGroups);
+  }
+}
+
+/** Định nghĩa có allowedGroups mà nhóm mô phỏng ngoài nhóm: máy chủ
+ *  sẽ chặn đọc/gửi, preview phải hiện hậu quả đó thay vì form. */
+export function viewAsBlocked(
+  allowedGroups: string[] | undefined, groups: string[],
+): boolean {
+  return !hasGroupPermission(allowedGroups, groups);
 }
 
 /** URL điều hướng an toàn: hash nội bộ, đường dẫn tương đối, http/https. */

@@ -184,7 +184,7 @@ public class FormRuntimeController {
         var identity = requireAccess(user, tenant, groups);
         FormScopeService.requireScopeType("process", scopeType);
         return scopeService.processForm(identity.effectiveTenant(),
-                processInstanceId, scopeFormKey);
+                processInstanceId, scopeFormKey, identity.groups());
     }
 
     @PostMapping(ApiPaths.PROCESS_INSTANCE_SUBMIT)
@@ -196,7 +196,8 @@ public class FormRuntimeController {
             @RequestBody(required = false) JsonNode body) {
         var identity = requireAccess(user, tenant, groups);
         var submission = scopeService.submitProcessForm(identity.effectiveTenant(), processInstanceId,
-                outcome(body), variables(body), identity.userId());
+                outcome(body), variables(body), identity.userId(),
+                identity.groups());
         return scopeSubmitView(identity.effectiveTenant(), submission);
     }
 
@@ -211,7 +212,7 @@ public class FormRuntimeController {
         var identity = requireAccess(user, tenant, groups);
         FormScopeService.requireScopeType("case", scopeType);
         return scopeService.caseForm(identity.effectiveTenant(),
-                caseInstanceId, scopeFormKey);
+                caseInstanceId, scopeFormKey, identity.groups());
     }
 
     @PostMapping(ApiPaths.CASE_INSTANCE_SUBMIT)
@@ -223,7 +224,8 @@ public class FormRuntimeController {
             @RequestBody(required = false) JsonNode body) {
         var identity = requireAccess(user, tenant, groups);
         var submission = scopeService.submitCaseForm(identity.effectiveTenant(), caseInstanceId,
-                outcome(body), variables(body), identity.userId());
+                outcome(body), variables(body), identity.userId(),
+                identity.groups());
         return scopeSubmitView(identity.effectiveTenant(), submission);
     }
 

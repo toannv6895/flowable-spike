@@ -1,4 +1,5 @@
 import type { FormComponent, FormTab } from './schema';
+import { hasGroupPermission } from './actions';
 
 // Logic thuần cho tab container doanh nghiệp: khóa ổn định, badge,
 // đếm lỗi validation theo tab, chọn tab mặc định. Runtime antd chỉ
@@ -12,9 +13,7 @@ export function tabKey(tab: FormTab, index: number): string {
 /** Tab hiện với user: không khai permissionGroups = mọi người;
  *  khai thì user phải thuộc ít nhất một nhóm (như nút permissionGroups). */
 export function tabPermitted(tab: FormTab, userGroups: string[]): boolean {
-  const groups = tab.permissionGroups?.filter(Boolean) ?? [];
-  if (groups.length === 0) return true;
-  return groups.some((group) => userGroups.includes(group));
+  return hasGroupPermission(tab.permissionGroups, userGroups);
 }
 
 /** Badge số/chữ từ biến form: mảng = độ dài, số/chuỗi hiện nguyên,

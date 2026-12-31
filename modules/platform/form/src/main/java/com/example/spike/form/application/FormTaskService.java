@@ -128,6 +128,7 @@ public class FormTaskService implements FormTasks {
         enforceAbac(tenantId, resolved, actor, groups, "view");
         requireInvolved(resolved, actor, groups);
         JsonNode definition = definition(tenantId, resolved);
+        GroupAccess.requireDefinition(definition, groups, false);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("taskId", resolved.task().getId());
         view.put("taskName", resolved.task().getName());
@@ -276,6 +277,16 @@ public class FormTaskService implements FormTasks {
     public Map<String, Object> validateCompletion(String tenantId,
             String taskId, String outcome,
             Map<String, Object> variables, String actor) {
+        return validateCompletion(tenantId, taskId, outcome, variables,
+                actor, java.util.Set.of());
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> validateCompletion(String tenantId,
+            String taskId, String outcome,
+            Map<String, Object> variables, String actor,
+            java.util.Set<String> groups) {
         Task task = taskService.createTaskQuery().taskId(taskId)
                 .singleResult();
         if (task == null) {
@@ -302,7 +313,8 @@ public class FormTaskService implements FormTasks {
         }
         var submission = submissionService.submitAgainst(tenantId,
                 definition, effectiveOutcome,
-                objectMapper.valueToTree(merged), actor, taskId);
+                objectMapper.valueToTree(merged), actor, taskId,
+                ScopeTypes.TASK, taskId, groups);
         Map<String, Object> cleaned = new LinkedHashMap<>(
                 objectMapper.convertValue(submission.variables(),
                         new TypeReference<Map<String, Object>>() {

@@ -48,7 +48,8 @@ public class FormStartController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return startService.startForm(identity.effectiveTenant(), processDefinitionKey);
+        return startService.startForm(identity.effectiveTenant(), processDefinitionKey,
+                identity.groups());
     }
 
     @PostMapping(ApiPaths.START_FORM_SUBMIT)
@@ -62,7 +63,7 @@ public class FormStartController {
         var result = startService.submitStartForm(identity.effectiveTenant(), processDefinitionKey,
                 text(body, FormFields.OUTCOME),
                 body == null ? null : body.get(FormFields.VARIABLES),
-                identity.userId());
+                identity.userId(), identity.groups());
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("processInstanceId", result.processInstanceId());
         view.put("submissionId", result.submissionId());

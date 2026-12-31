@@ -2132,7 +2132,7 @@ public class WorkTaskService {
                         .validateCompletion(tenantId, taskId,
                                 vars.get("outcome") instanceof String o
                                         ? o : null,
-                                vars, userId);
+                                vars, userId, userGroups);
                 Map<String, Object> completionVars =
                         formVars != null ? formVars : vars;
                 String processInstanceId = task.getProcessInstanceId();
@@ -2214,7 +2214,7 @@ public class WorkTaskService {
                         .validateCompletion(tenantId, taskId,
                                 vars.get("outcome") instanceof String o
                                         ? o : null,
-                                vars, userId);
+                                vars, userId, userGroups);
                 Map<String, Object> resolveVars =
                         formVars != null ? formVars : vars;
                 withAuthenticatedUser(userId,

@@ -337,30 +337,11 @@ public final class FormP0GridValidator {
 
     // ---------- submission ----------
 
-    /** True when permissionGroups allow the caller (system bypasses). */
+    /** True when permissionGroups allow the caller (admin/system pass). */
     public static boolean groupsAllow(JsonNode component,
                                       Set<String> groups, boolean system) {
-        if (system) {
-            return true;
-        }
-        return groupsAllow(component.get(FormFields.PERMISSION_GROUPS),
-                groups);
-    }
-
-    private static boolean groupsAllow(JsonNode permissionGroups,
-                                       Set<String> groups) {
-        if (permissionGroups == null || !permissionGroups.isArray()
-                || permissionGroups.isEmpty()) {
-            return true;
-        }
-        Set<String> caller = groups == null ? Set.of() : groups;
-        for (JsonNode group : permissionGroups) {
-            if (group != null && group.isString()
-                    && caller.contains(group.asString())) {
-                return true;
-            }
-        }
-        return false;
+        return GroupAccess.allowsField(component,
+                FormFields.PERMISSION_GROUPS, groups, system);
     }
 
     /**
@@ -449,8 +430,8 @@ public final class FormP0GridValidator {
                 continue;
             }
             // A field the caller may not see is stripped, never stored.
-            if (!system && !groupsAllow(
-                    field.get(FormFields.PERMISSION_GROUPS), groups)) {
+            if (!GroupAccess.allowsField(field,
+                    FormFields.PERMISSION_GROUPS, groups, system)) {
                 continue;
             }
             JsonNode fieldValue = value.get(name);
