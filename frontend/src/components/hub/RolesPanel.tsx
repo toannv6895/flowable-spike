@@ -311,8 +311,10 @@ export function RolesPanel({ identity, canWrite }: {
       // QA D-09: chặn lost-update ở UI — bản published đã đổi
       // từ lúc mở thì tải lại thay vì ghi đè lặng.
       if (saved) {
+        // Robert L06: a failed versions fetch must abort the save
+        // (outer catch toasts), not bypass the conflict guard.
         const versions = await hubApi.roleVersions(
-          identity, draft.id).catch(() => []);
+          identity, draft.id);
         const published = versions.find(
           (v) => v.status === 'published');
         if (published && published.version !== saved.version) {

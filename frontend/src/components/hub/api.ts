@@ -609,9 +609,10 @@ export const hubApi = {
       const [assignments, versions] = await Promise.all([
         requestJson<RbacAssignment[]>(identity,
           `/api/rbac/roles/${enc(view.roleKey)}/assignments`),
+        // Robert L06: versions fetch failure must surface, not
+        // silently present draft/view as the published matrix.
         requestJson<RbacRoleView[]>(identity,
-          `/api/rbac/roles/${enc(view.roleKey)}/versions`)
-          .catch(() => [] as RbacRoleView[]),
+          `/api/rbac/roles/${enc(view.roleKey)}/versions`),
       ]);
       // QA D-09: hiển thị bản published (engine theo published),
       // draft chưa phát hành chỉ gắn nhãn, không thay ma trận.
@@ -779,9 +780,10 @@ export const hubApi = {
    * lịch sử giữ nguyên, version mới đóng băng hash mới. */
   rollbackRole: async (identity: Identity, id: string,
                        version: RoleVersion) => {
+    // Robert L06: no silent [] here; expectedVersion from a failed
+    // fetch would bypass the lost-update guard.
     const versions = await requestJson<RbacRoleView[]>(
-      identity, `/api/rbac/roles/${enc(id)}/versions`)
-      .catch(() => [] as RbacRoleView[]);
+      identity, `/api/rbac/roles/${enc(id)}/versions`);
     const draft = versions.find((v) => v.status === 'draft');
     const expectedVersion = draft?.version
       ?? Math.max(0, ...versions.map((v) => v.version));

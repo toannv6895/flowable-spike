@@ -45,6 +45,8 @@ public final class ProblemIds {
     public static final String COMPONENT_NOT_FOUND = "componentNotFound";
     public static final String PAGE_HAS_NO_DATASOURCE = "pageHasNoDatasource";
     public static final String DATASOURCE_NOT_FOUND = "datasourceNotFound";
+    public static final String COMPONENT_PERMISSION_DENIED =
+            "componentPermissionDenied";
 
     private ProblemIds() {
     }

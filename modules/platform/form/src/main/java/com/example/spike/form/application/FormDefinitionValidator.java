@@ -1383,7 +1383,7 @@ public class FormDefinitionValidator {
     /**
      * Query-table query: {@code {source: dataObject|processVariables,
      * definitionKey?, filters?:[{field, operator, value}]}}. dataObject
-     * requires definitionKey; processVariables takes it optionally (process
+     * requires definitionKey; processVariables also requires it (process
      * definition key). Operators are whitelisted, fields regex-checked, and
      * every operator except empty/notEmpty requires a scalar value.
      */
@@ -1415,6 +1415,11 @@ public class FormDefinitionValidator {
         if (QueryTypes.SOURCE_DATA_OBJECT.equals(source) && isBlank(definitionKey)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
                     "dataObject query requires a definitionKey"));
+        }
+        if (QueryTypes.SOURCE_PROCESS_VARIABLES.equals(source)
+                && isBlank(definitionKey)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                    "processVariables query requires a definitionKey"));
         }
         JsonNode definitionKeyNode = query.get(FormFields.DEFINITION_KEY);
         if (definitionKeyNode != null && !definitionKeyNode.isNull()

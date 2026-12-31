@@ -540,6 +540,14 @@ public class FormQueryTableService {
                 && (definitionKey == null || definitionKey.isBlank())) {
             throw invalid("dataObject query requires a definitionKey");
         }
+        // Robert L10: an unscoped processVariables query dumps every
+        // running instance's variables in the tenant; the process
+        // definition scope is required, like dataObject.
+        if (QueryTypes.SOURCE_PROCESS_VARIABLES.equals(source)
+                && (definitionKey == null || definitionKey.isBlank())) {
+            throw invalid("processVariables query requires a "
+                    + "definitionKey");
+        }
         String keyword = text(body, "keyword");
         if (keyword != null && keyword.length() > 200) {
             throw invalid("Query keyword is limited to 200 characters");

@@ -38,6 +38,10 @@ public class DirectoryHttp {
     /** Non-null = tenant-authored directory config: secrets resolve
      *  only under a binding for this tenant + exact destination. */
     private final String tenantId;
+    /** Robert L51: cap cached-token lifetime so secret rotation
+     *  under the same ref takes effect even when the IdP grants a
+     *  very long expires_in. */
+    static final long TOKEN_CACHE_CAP_SECONDS = 600;
     private volatile String cachedToken;
     private volatile String cachedTokenKey;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
@@ -142,7 +146,8 @@ public class DirectoryHttp {
         cachedToken = token.asText();
         cachedTokenKey = key;
         long expiresIn = node.path("expires_in").asLong(3600);
-        tokenExpiresAt = Instant.now().plusSeconds(Math.max(60, expiresIn));
+        tokenExpiresAt = Instant.now().plusSeconds(Math.min(
+                TOKEN_CACHE_CAP_SECONDS, Math.max(60, expiresIn)));
         return cachedToken;
     }
 

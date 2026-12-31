@@ -486,6 +486,7 @@ class FormParityComponentsTest {
                             asTenant(post("/api/forms/query-table"), "other-tenant")
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("{\"source\":\"processVariables\","
+                                            + "\"definitionKey\":\"queryTableProcess\","
                                             + "\"filters\":[{\"field\":\"qtMarker\","
                                             + "\"operator\":\"eq\",\"value\":\"" + marker + "\"}]}"))
                     .andExpect(status().isOk())
