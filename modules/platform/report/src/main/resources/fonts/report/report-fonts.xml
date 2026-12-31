@@ -102,4 +102,43 @@
       <export key="net.sf.jasperreports.html">Noto Sans CJK SC</export>
     </exportFonts>
   </fontSet>
+  <!-- devH Arial (2026-12-30): Arial is proprietary Monotype
+       and is never bundled. Authored "Arial" lowers to the
+       Report Arial set; first family Arimo is metric-
+       compatible with Arial (same advance widths), SIL OFL
+       1.1 (see OFL-Arimo.txt), static instances instantiated
+       with fontTools varLib.instancer wght=400/700 from
+       google/fonts ofl/arimo variable fonts
+       Arimo[wght].ttf sha256
+       e43898b143ec826ac8cb4034816458a7047fbe0836558de2a1f8c6223ae3e0ca
+       Arimo-Italic[wght].ttf sha256
+       a80fc54fd0233c1dfe298577c4d00f5ae81d5bb83510975e473c47e699b7f4ed
+       Vietnamese subset verified 137/137 codepoints in each
+       static file. Metric equivalent only, not real Arial.
+       XLSX/DOCX/HTML keep the name Arial for viewers that
+       have a licensed Arial; PDF embeds Arimo. -->
+  <fontFamily name="Arimo">
+    <normal>fonts/report/Arimo-Regular.ttf</normal>
+    <bold>fonts/report/Arimo-Bold.ttf</bold>
+    <italic>fonts/report/Arimo-Italic.ttf</italic>
+    <boldItalic>fonts/report/Arimo-BoldItalic.ttf</boldItalic>
+    <pdfEncoding>Identity-H</pdfEncoding>
+    <pdfEmbedded>true</pdfEmbedded>
+    <exportFonts>
+      <export key="net.sf.jasperreports.xlsx">Arial</export>
+      <export key="net.sf.jasperreports.docx">Arial</export>
+      <export key="net.sf.jasperreports.html">Arial</export>
+    </exportFonts>
+  </fontFamily>
+  <fontSet name="Report Arial">
+    <family familyName="Arimo"/>
+    <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Sans CJK SC"/>
+    <family familyName="Noto Emoji"/>
+    <exportFonts>
+      <export key="net.sf.jasperreports.xlsx">Arial</export>
+      <export key="net.sf.jasperreports.docx">Arial</export>
+      <export key="net.sf.jasperreports.html">Arial</export>
+    </exportFonts>
+  </fontSet>
 </fontFamilies>

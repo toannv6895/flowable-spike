@@ -4715,7 +4715,10 @@ export default function ReportDesigner({
                   ...REPORT_FONT_FAMILIES
                     .filter((family) => family !== "Noto Emoji")
                     .map((family) => ({
-                      value: family, label: family })),
+                      value: family,
+                      label: family === "Arial"
+                        ? t('reportDesigner.fontArialMetric')
+                        : family })),
                 ]}
                 onChange={(fontFamily) => patchStyle({
                   fontFamily: fontFamily || undefined })} />
@@ -5268,7 +5271,10 @@ export default function ReportDesigner({
                     options={REPORT_FONT_FAMILIES
                       .filter((family) => family !== "Noto Emoji")
                       .map((family) => ({
-                      value: family, label: family,
+                      value: family,
+                      label: family === "Arial"
+                        ? t('reportDesigner.fontArialMetric')
+                        : family,
                       style: { fontFamily: reportFontCss(family) },
                     }))}
                     onChange={(fontFamily) =>

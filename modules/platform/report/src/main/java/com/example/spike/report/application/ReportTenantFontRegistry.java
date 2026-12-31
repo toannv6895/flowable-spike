@@ -427,6 +427,32 @@ public class ReportTenantFontRegistry {
                     "Tên phông nội bộ không được khai trực tiếp; "
                             + "hãy chọn phông đã tải lên của đơn vị");
         }
+        if (value instanceof String authoredArial
+                && "Arial".equals(authoredArial)) {
+            // devH: a tenant-uploaded licensed Arial overrides
+            // the bundled Arimo metric equivalent. Latest
+            // version visible to this tenant (own scope first,
+            // then GLOBAL); no upload keeps "Arial", which
+            // lowers to Arimo at compile.
+            Optional<TenantFont> uploaded =
+                    latestUploadedArial(tenant);
+            if (uploaded.isEmpty()) {
+                return value;
+            }
+            TenantFont font = uploaded.get();
+            if (font.bytes() == null
+                    || font.bytes().length == 0) {
+                throw new IllegalArgumentException(
+                        "Phông chữ Arial đã tải lên thiếu dữ liệu phông");
+            }
+            if (!sha256(font.bytes()).equals(font.sha256())) {
+                throw new IllegalArgumentException(
+                        "Dữ liệu phông chữ Arial đã tải lên "
+                                + "không khớp dấu vân tay đã đăng ký");
+            }
+            resolved.put(internalName(font), font);
+            return internalName(font);
+        }
         if (!(value instanceof String family)
                 || !ReportFonts.isTenantRef(family)) {
             return value;
@@ -454,6 +480,38 @@ public class ReportTenantFontRegistry {
         }
         resolved.put(internalName(font), font);
         return internalName(font);
+    }
+
+    /** Latest tenant-uploaded font whose real family (read
+     *  from the font file at upload) is Arial, own tenant
+     *  scope before GLOBAL, with bytes loaded. */
+    private Optional<TenantFont> latestUploadedArial(
+            String tenant) {
+        List<TenantFont> visible = listForTenant(tenant);
+        for (String scope : new String[] {tenant, GLOBAL}) {
+            if (scope == null || scope.isBlank()) {
+                continue;
+            }
+            Optional<TenantFont> best = visible.stream()
+                    .filter(f -> scope.equals(f.tenantScope())
+                            && "Arial".equalsIgnoreCase(
+                                    f.familyName()))
+                    .max(java.util.Comparator.comparingInt(
+                            TenantFont::version));
+            if (best.isPresent()) {
+                TenantFont meta = best.get();
+                if (meta.bytes() != null
+                        && meta.bytes().length > 0) {
+                    return best;
+                }
+                Optional<TenantFont> full = find(meta.key(),
+                        meta.version(), scope);
+                if (full.isPresent()) {
+                    return full;
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     static String location(TenantFont font) {

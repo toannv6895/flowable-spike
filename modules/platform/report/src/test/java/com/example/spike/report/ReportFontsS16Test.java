@@ -25,14 +25,17 @@ import com.example.spike.report.domain.ReportFonts;
 class ReportFontsS16Test {
 
     @Test
-    void registryIsTheEightAuthoredFamilies() {
+    void registryIsTheNineAuthoredFamilies() {
         assertEquals(List.of(
-                "Report Sans", "DejaVu Sans", "DejaVu Serif",
+                "Report Sans", "Arial", "DejaVu Sans", "DejaVu Serif",
                 "DejaVu Sans Condensed", "DejaVu Serif Condensed",
                 "DejaVu Sans Mono", "Noto Emoji",
                 "Noto Sans CJK SC"),
                 ReportFonts.FAMILIES);
-        assertFalse(ReportFonts.isRegistered("Arial"));
+        // devH 2026-12-30: Arial is authorable; it lowers to
+        // the bundled Arimo metric equivalent, never bundled
+        // proprietary Arial itself.
+        assertTrue(ReportFonts.isRegistered("Arial"));
         assertFalse(ReportFonts.isRegistered("Report Mono"),
                 "set name is a lowering name, not authorable");
         assertFalse(ReportFonts.isRegistered(null));
@@ -44,7 +47,7 @@ class ReportFontsS16Test {
                 ReportFonts.resolve("DejaVu Sans Mono"));
         assertEquals("Report Sans",
                 ReportFonts.resolve("Noto Emoji"));
-        assertEquals("Report Mono", ReportFonts.resolve(
+        assertEquals("Report Arial", ReportFonts.resolve(
                 "Arial", "DejaVu Sans Mono"),
                 "first registered candidate wins, then lowers");
         // Round 3 Must 2: bare families lost cross-script glyphs
@@ -56,7 +59,7 @@ class ReportFontsS16Test {
                 ReportFonts.resolve("DejaVu Sans Condensed"));
         assertEquals("Report Serif Condensed",
                 ReportFonts.resolve("DejaVu Serif Condensed"));
-        assertEquals("Report Sans", ReportFonts.resolve("Arial"));
+        assertEquals("Report Arial", ReportFonts.resolve("Arial"));
         assertEquals("Report Sans", ReportFonts.resolve((String) null));
     }
 
