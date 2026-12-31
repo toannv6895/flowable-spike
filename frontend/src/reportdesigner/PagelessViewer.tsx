@@ -27,6 +27,7 @@ import {
 } from "./designerModel";
 import {
   aggregateGroupDecimal, buildGroupRowPlan, displayModeOf,
+  nestedConfigOf,
   distinctValues, groupRuns, parseNumericValue, sanitizeDisplayText,
   type GroupAggregate, type MergeSegmentCell,
 } from "./groupDisplay";
@@ -45,7 +46,7 @@ import type { Expression } from "./reportTypes";
 import {
   lengthMm, rotationCss,
   mm, printableWidthMm, reportFontCss, tableBorderCss, commonHeaderCell, tableCellCss,
-  tableStyleOf,
+  sectionHeadingCss, summaryRowCss, tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
@@ -1855,17 +1856,24 @@ export default function PagelessViewer({ value, parameters = {},
     const detailRow = (rowIndex: number,
       mergePlan?: Record<string, MergeSegmentCell>) => (
       <tr key={`row-${rowIndex}`} aria-rowindex={rowIndex + 1}
+        data-summary-row={rowIndex === 0 && table?.summaryRow
+          ? "" : undefined}
         style={{
           height: table?.rows?.detail?.minHeightMm
             ? `${table.rows.detail.minHeightMm}mm` : undefined,
           ...(style.zebra ? {
             background: rowIndex % 2 === 0
               ? style.oddRowColor : style.evenRowColor,
-          } : {}) }}>
+          } : {}),
+          ...summaryRowCss(table?.summaryRow,
+            rowIndex === 0) }}>
         {showStt && <td className="center"
-          style={interactive.freezeColumns > 0
-            ? { left: 0, position: "sticky", zIndex: 2 }
-            : undefined}>{rowIndex + 1}</td>}
+          style={{ ...(interactive.freezeColumns > 0
+            ? { left: 0, position: "sticky" as const,
+                zIndex: 2 }
+            : {}),
+            ...summaryRowCss(table?.summaryRow,
+              rowIndex === 0) }}>{rowIndex + 1}</td>}
         {leaves.map((leaf, leafIndex) => {
           const cell = mergePlan?.[leaf.key];
           if (cell?.hidden) return null;
@@ -1915,6 +1923,8 @@ export default function PagelessViewer({ value, parameters = {},
                         leaf.widthMm,
                         leaf.column.cell?.fontSizePt ?? 9,
                         false)}pt` } : {}),
+                ...summaryRowCss(table?.summaryRow,
+                  rowIndex === 0),
                 ...(leaf.column.conditionalStyle
                   && evalRowValue(
                     leaf.column.conditionalStyle.expression,
@@ -2209,6 +2219,218 @@ export default function PagelessViewer({ value, parameters = {},
             }
           })
       : null;
+    // NESTED_SUMMARY: summary table + indented detail
+    // sub-table per group, same geometry contract as print.
+    const nestedGroup = tGroups.length === 1 && !tMaskedGroup
+      ? tGroups[0] : undefined;
+    const nested = nestedGroup
+      ? nestedConfigOf(nestedGroup) : undefined;
+    if (nestedGroup && nested && table) {
+      const byKey = new Map(table.columns.map((c) => [c.key, c]));
+      const summaryTotalMm = nested.summaryLabelWidthMm
+        + nested.summaryColumns.reduce(
+          (sum, c) => sum + c.widthMm, 0);
+      const pctOf = (mm: number) =>
+        `${mm / summaryTotalMm * 100}%`;
+      const aggregateText = (
+        columnKey: string, exprKind: "group" | "grand",
+        rowIndices: number[], incomplete: boolean) => {
+        const column = byKey.get(columnKey);
+        const expr = exprKind === "group"
+          ? column?.groupFooterExpression
+          : column?.footerExpression;
+        if (!column || !expr) return "";
+        if (incomplete) return "—";
+        const variable = expr.kind === "VARIABLE"
+          ? (value.variables ?? []).find((v) => v.key === expr.ref)
+          : undefined;
+        const fn = (expr.kind === "FUNCTION" ? expr.function
+          : variable?.calculation ?? "SUM") as GroupAggregate;
+        const argExpr = expr.args?.[0] ?? variable?.expression;
+        const ref = argExpr?.ref ?? column.expression.ref;
+        if (tIsMasked(ref)) return "•••";
+        const total = aggregateGroupDecimal(
+          rowIndices.map((i) => argExpr
+            && argExpr.kind !== "FIELD"
+            ? parseNumericValue(
+                evalRowValue(argExpr, tElementRows[i] ?? {}),
+                { canonical: true })
+            : numericRaw(i, ref)), fn,
+          patternScale(column.format));
+        return total === null ? "—"
+          : formatCellValue(column.format,
+              tFieldOf(column.expression.ref ?? column.key),
+              total);
+      };
+      const runs = groupRuns(visibleIndices,
+        (i) => rawOf(i, nestedGroup.field));
+      const grandIncomplete = !!(real && tNextCursor);
+      const grandRow = (
+        <tr className="rd-pl-nested-grand"
+          data-nested-grand={nested.grandTotalPosition ?? "BOTTOM"}>
+          <td style={{
+            background: style.footerBackgroundColor,
+            fontWeight: style.footerBold ? 700 : 400 }}>
+            {(nested.grandTotalPosition ?? "BOTTOM") === "BOTTOM"
+              ? table.footerLabel?.text
+                ?? t('reportPanels.pagelessGrandTotal')
+              : table.footerLabel?.text ?? ""}
+          </td>
+          {nested.summaryColumns.map((item) => (
+            <td key={item.key} data-col-key={item.key}
+              className="num" style={{
+                background: style.footerBackgroundColor,
+                fontWeight: style.footerBold ? 700 : 400 }}>
+              {aggregateText(item.key, "grand",
+                visibleIndices, grandIncomplete)}
+            </td>))}
+        </tr>);
+      return (
+        <div className="rd-pl-table-wrap" ref={tableWrapRef}>
+          <table className={`rd-pl-table rd-pl-nested border-${style.borderPreset.toLowerCase()}`}
+            data-display-mode="NESTED_SUMMARY"
+            style={{
+              ["--rd-border" as string]: tableBorderCss(style),
+              ["--rd-cell-pad-x" as string]:
+                `${style.cellPaddingPt}pt`,
+              ["--rd-cell-pad-y" as string]:
+                `${style.cellPaddingVerticalPt}pt`,
+              fontFamily: reportFontCss(style.fontFamily),
+            }}>
+            <colgroup>
+              <col style={{ width: pctOf(
+                nested.summaryLabelWidthMm) }} />
+              {nested.summaryColumns.map((item) => (
+                <col key={item.key} style={{
+                  width: pctOf(item.widthMm) }} />))}
+            </colgroup>
+            <thead>
+              <tr>
+                <th style={{ ...headStyle, textAlign: "left" }}>
+                  {nested.summaryLabel
+                    || nestedGroup.label || ""}
+                </th>
+                {nested.summaryColumns.map((item) => (
+                  <th key={item.key} data-col-key={item.key}
+                    className="num" style={headStyle}>
+                    {byKey.get(item.key)?.label ?? item.key}
+                  </th>))}
+              </tr>
+            </thead>
+            <tbody>
+              {(nested.grandTotalPosition ?? "BOTTOM") === "TOP"
+                && grandRow}
+              {runs.map((run) => {
+                const incomplete = !!(real && tNextCursor
+                  && run.rows.includes(
+                    visibleIndices[visibleIndices.length - 1]));
+                const detailTotalMm = nested.detailColumns
+                  .reduce((sum, c) => sum + c.widthMm, 0);
+                return (<>
+                  <tr key={`ng-${run.startIndex}`}
+                    className="rd-pl-nested-group"
+                    data-nested-group={nestedGroup.key}>
+                    <td style={{
+                      background: style.groupBackgroundColor,
+                      fontWeight: 700,
+                      color: nested.groupValueColor }}>
+                      {groupValueText(nestedGroup,
+                        run.rows[0] ?? 0)}
+                    </td>
+                    {nested.summaryColumns.map((item) => (
+                      <td key={item.key} data-col-key={item.key}
+                        className="num" style={{
+                          background: style.groupBackgroundColor }}>
+                        {aggregateText(item.key, "group",
+                          run.rows, incomplete)}
+                      </td>))}
+                  </tr>
+                  <tr key={`nd-${run.startIndex}`}
+                    className="rd-pl-nested-detail">
+                    <td colSpan={1 + nested.summaryColumns.length}
+                      style={{ padding: 0 }}>
+                      <table className="rd-pl-table rd-pl-nested-sub"
+                        style={{
+                          marginLeft: pctOf(
+                            nested.detailIndentMm),
+                          width: pctOf(detailTotalMm),
+                        }}>
+                        <colgroup>
+                          {nested.detailColumns.map((item) => (
+                            <col key={item.key} style={{
+                              width: `${item.widthMm
+                                / detailTotalMm * 100}%` }} />))}
+                        </colgroup>
+                        <thead>
+                          <tr>
+                            {nested.detailColumns.map((item) => (
+                              <th key={item.key}
+                                data-col-key={item.key}
+                                style={{
+                                  ...headStyle,
+                                  background: nested
+                                    .detailHeaderBackgroundColor
+                                    ?? headStyle.background,
+                                  color: nested.detailHeaderColor
+                                    ?? headStyle.color,
+                                  textAlign: "left",
+                                }}>
+                                {byKey.get(item.key)?.label
+                                  ?? item.key}
+                              </th>))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {run.rows.map((rowIndex, ri) => (
+                            <tr key={rowIndex} style={style.zebra
+                              ? { background: ri % 2 === 0
+                                  ? style.oddRowColor
+                                  : style.evenRowColor }
+                              : undefined}>
+                              {nested.detailColumns.map((item) => {
+                                const column = byKey.get(item.key);
+                                const field = tFieldOf(
+                                  column?.expression.ref
+                                    ?? item.key);
+                                const computed = column
+                                  && column.expression.kind !== "FIELD"
+                                  ? evalRowValue(
+                                      column.expression,
+                                      tElementRows[rowIndex] ?? {})
+                                  : undefined;
+                                const text = computed !== undefined
+                                  ? formatCellValue(
+                                      column?.format, field, computed)
+                                  : tCellText(field, rowIndex,
+                                      column?.format);
+                                return (
+                                  <td key={item.key}
+                                    data-col-key={item.key}
+                                    className={column?.align === "RIGHT"
+                                      ? "num"
+                                      : column?.align === "CENTER"
+                                        ? "center" : undefined}
+                                    title={text}
+                                    style={column
+                                      ? tableCellCss(column, "cell",
+                                          style)
+                                      : undefined}>
+                                    {text}
+                                  </td>);
+                              })}
+                            </tr>))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                </>);
+              })}
+              {(nested.grandTotalPosition ?? "BOTTOM") !== "TOP"
+                && grandRow}
+            </tbody>
+          </table>
+        </div>);
+    }
     return (
       <div className="rd-pl-table-wrap" ref={tableWrapRef}
         style={interactive.freezeColumns > 0
@@ -2253,6 +2475,13 @@ export default function PagelessViewer({ value, parameters = {},
               {d.message}
             </div>
           ))}
+        {table?.sectionHeading?.text && (
+          <div className="rd-pl-section-heading"
+            data-section-heading=""
+            style={sectionHeadingCss(table.sectionHeading)}>
+            {table.sectionHeading.text}
+          </div>
+        )}
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
           data-header-mode={headerMode}
           data-footer-mode={table?.footerMode ?? "SUMMARY"}

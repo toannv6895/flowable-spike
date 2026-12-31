@@ -963,15 +963,25 @@
       ],
       "type": "object"
     },
+    "nestedGroupColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string" },
+        "widthMm": { "maximum": 400, "minimum": 5, "type": "number" }
+      },
+      "required": ["key", "widthMm"],
+      "type": "object"
+    },
     "group": {
       "additionalProperties": false,
       "properties": {
         "displayMode": {
           "default": "MASTER_DETAIL",
-          "description": "MASTER_DETAIL: authored group header/footer master block. MERGE_ROWS: one vertically merged cell per group in mergeColumnKeys, no group header band.",
+          "description": "MASTER_DETAIL: authored group header/footer master block. MERGE_ROWS: one vertically merged cell per group in mergeColumnKeys, no group header band. NESTED_SUMMARY: summary table (group value + aggregates) with indented detail sub-table per group, config in nested, single level, FLATTEN only.",
           "enum": [
             "MASTER_DETAIL",
-            "MERGE_ROWS"
+            "MERGE_ROWS",
+            "NESTED_SUMMARY"
           ]
         },
         "field": {
@@ -994,6 +1004,23 @@
           "minItems": 1,
           "type": "array",
           "uniqueItems": true
+        },
+        "nested": {
+          "additionalProperties": false,
+          "description": "NESTED_SUMMARY only: summary/detail sub-table config.",
+          "properties": {
+            "detailColumns": { "items": { "$ref": "#/$defs/nestedGroupColumn" }, "maxItems": 30, "minItems": 1, "type": "array" },
+            "detailHeaderBackgroundColor": { "pattern": "^#[0-9a-fA-F]{6}$", "type": "string" },
+            "detailHeaderColor": { "pattern": "^#[0-9a-fA-F]{6}$", "type": "string" },
+            "detailIndentMm": { "maximum": 40, "minimum": 0, "type": "number" },
+            "grandTotalPosition": { "default": "BOTTOM", "enum": ["TOP", "BOTTOM"] },
+            "groupValueColor": { "pattern": "^#[0-9a-fA-F]{6}$", "type": "string" },
+            "summaryColumns": { "items": { "$ref": "#/$defs/nestedGroupColumn" }, "maxItems": 30, "minItems": 1, "type": "array" },
+            "summaryLabel": { "maxLength": 200, "type": "string" },
+            "summaryLabelWidthMm": { "maximum": 400, "minimum": 10, "type": "number" }
+          },
+          "required": ["summaryLabelWidthMm", "summaryColumns", "detailColumns", "detailIndentMm"],
+          "type": "object"
         },
         "pageBreakPolicy": {
           "default": "CONTINUOUS",
@@ -1898,6 +1925,57 @@
           },
           "type": "object"
         },
+        "sectionHeading": {
+          "additionalProperties": false,
+          "description": "Heading printed immediately above this table in the flow (multi-table sections interleaved heading/table). Absent = no heading. Defaults: bold, 11pt, LEFT, heightMm 6, spacingBeforeMm 4, spacingAfterMm 2.",
+          "properties": {
+            "align": {
+              "default": "LEFT",
+              "enum": ["LEFT", "CENTER", "RIGHT", "JUSTIFY"]
+            },
+            "backgroundColor": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "bold": { "default": true, "type": "boolean" },
+            "color": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "fontSizePt": {
+              "default": 11,
+              "maximum": 24,
+              "minimum": 6,
+              "type": "number"
+            },
+            "heightMm": {
+              "default": 6,
+              "maximum": 40,
+              "minimum": 3,
+              "type": "number"
+            },
+            "italic": { "default": false, "type": "boolean" },
+            "spacingAfterMm": {
+              "default": 2,
+              "maximum": 40,
+              "minimum": 0,
+              "type": "number"
+            },
+            "spacingBeforeMm": {
+              "default": 4,
+              "maximum": 40,
+              "minimum": 0,
+              "type": "number"
+            },
+            "text": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": ["text"],
+          "type": "object"
+        },
         "style": {
           "additionalProperties": false,
           "properties": {
@@ -1998,6 +2076,28 @@
             "zebra": {
               "type": "boolean"
             }
+          },
+          "type": "object"
+        },
+        "summaryRow": {
+          "additionalProperties": false,
+          "description": "Style of the FIRST detail row (authored section-total row seeded first). Styles that row only; does not compute an aggregate. Absent = first row prints like every detail row.",
+          "properties": {
+            "backgroundColor": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "bold": { "type": "boolean" },
+            "color": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            "fontSizePt": {
+              "maximum": 24,
+              "minimum": 6,
+              "type": "number"
+            },
+            "italic": { "type": "boolean" }
           },
           "type": "object"
         },

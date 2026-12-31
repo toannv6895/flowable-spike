@@ -1103,7 +1103,7 @@ public final class ReportDefinitionValidator {
             for (String key : group.keySet()) {
                 if (!Set.of("key", "field", "label", "repeatHeader",
                         "startNewPage", "pageBreakPolicy",
-                        "displayMode", "mergeColumnKeys")
+                        "displayMode", "mergeColumnKeys", "nested")
                         .contains(key)) {
                     ctx.error("REPORT_GROUP_PAGE_BREAK",
                             groupPath + "." + key,
@@ -1216,14 +1216,30 @@ public final class ReportDefinitionValidator {
         Object rawMode = group.get("displayMode");
         if (rawMode != null
                 && !ReportGroupMerge.MASTER_DETAIL.equals(rawMode)
-                && !ReportGroupMerge.MERGE_ROWS.equals(rawMode)) {
+                && !ReportGroupMerge.MERGE_ROWS.equals(rawMode)
+                && !ReportGroupMerge.NESTED_SUMMARY.equals(rawMode)) {
             ctx.error("REPORT_GROUP_DISPLAY_MODE",
                     groupPath + ".displayMode",
-                    "Kiểu hiển thị nhóm chỉ nhận MASTER_DETAIL"
-                            + " hoặc MERGE_ROWS");
+                    "Kiểu hiển thị nhóm chỉ nhận MASTER_DETAIL,"
+                            + " MERGE_ROWS hoặc NESTED_SUMMARY");
             return;
         }
         Object rawKeys = group.get("mergeColumnKeys");
+        if (ReportGroupMerge.isNestedGroup(group)) {
+            if (rawKeys instanceof List<?> keys && !keys.isEmpty()) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                        groupPath + ".mergeColumnKeys",
+                        "Chỉ nhóm MERGE_ROWS mới khai cột gộp");
+            }
+            validateNestedGroup(ctx, definition, group, groupPath,
+                    field);
+            return;
+        }
+        if (group.get("nested") != null) {
+            ctx.error("REPORT_GROUP_NESTED", groupPath + ".nested",
+                    "Chỉ nhóm NESTED_SUMMARY mới khai cấu hình"
+                            + " bảng tổng + chi tiết");
+        }
         if (!ReportGroupMerge.isMergeGroup(group)) {
             if (rawKeys instanceof List<?> keys && !keys.isEmpty()) {
                 ctx.error("REPORT_GROUP_MERGE_COLUMN",
@@ -1329,6 +1345,187 @@ public final class ReportDefinitionValidator {
                         "Cột gộp không được là cột động: " + key);
             }
         }
+    }
+
+    /** NESTED_SUMMARY contract (FE mirror): exactly one group
+     *  level, a root-inheriting detail table, summary columns
+     *  carrying group+grand aggregates, detail columns a
+     *  non-empty subset, widths fitting the table, no authored
+     *  group bands, no column groups/row number/carry/dynamic/
+     *  image/span/sensitive columns in either sub-table. */
+    private void validateNestedGroup(Ctx ctx,
+            Map<String, Object> definition,
+            Map<String, Object> group, String groupPath,
+            String field) {
+        String path = groupPath + ".nested";
+        if (list(definition.get("groups")).size() != 1) {
+            ctx.error("REPORT_GROUP_NESTED", groupPath,
+                    "Bảng tổng + chi tiết chỉ hỗ trợ một cấp nhóm");
+        }
+        if (field != null && ctx.sensitiveFields.contains(field)) {
+            ctx.error("REPORT_GROUP_NESTED", groupPath + ".field",
+                    "Không nhóm bảng tổng theo trường nhạy cảm");
+        }
+        Map<String, Object> nested = map(group.get("nested"));
+        if (nested == null || nested.isEmpty()) {
+            ctx.error("REPORT_GROUP_NESTED", path,
+                    "Nhóm NESTED_SUMMARY phải khai cấu hình nested");
+            return;
+        }
+        for (String key : nested.keySet()) {
+            if (!Set.of("summaryLabel", "summaryLabelWidthMm",
+                    "summaryColumns", "detailColumns",
+                    "detailIndentMm", "detailHeaderBackgroundColor",
+                    "detailHeaderColor", "groupValueColor",
+                    "grandTotalPosition").contains(key)) {
+                ctx.error("REPORT_GROUP_NESTED", path + "." + key,
+                        "Thuộc tính nested không hỗ trợ");
+            }
+        }
+        String groupKey = str(group.get("key"));
+        boolean authoredBand = list(definition.get("bands")).stream()
+                .anyMatch(band -> (("GROUP_HEADER".equals(
+                                str(band.get("type"))))
+                        || "GROUP_FOOTER".equals(
+                                str(band.get("type"))))
+                        && groupKey != null && groupKey.equals(
+                                str(band.get("groupKey")))
+                        && !list(band.get("elements")).isEmpty());
+        if (authoredBand) {
+            ctx.error("REPORT_GROUP_NESTED", groupPath,
+                    "Nhóm bảng tổng + chi tiết không có dải đầu/chân"
+                            + " nhóm tự soạn; dòng tổng và đầu chi tiết"
+                            + " do hệ thống dựng");
+        }
+        Map<String, Object> table = ReportGroupMerge
+                .firstTable(definition);
+        if (table == null
+                || map(table.get("table")).get("groups") != null) {
+            ctx.error("REPORT_GROUP_NESTED", groupPath,
+                    "Bảng tổng + chi tiết cần một bảng chi tiết"
+                            + " dùng nhóm của báo cáo");
+            return;
+        }
+        Map<String, Object> tableProps = map(table.get("table"));
+        Map<String, Object> rowNumber = map(
+                tableProps.get("rowNumber"));
+        Map<String, Object> carry = map(
+                tableProps.get("carryForward"));
+        if (!list(tableProps.get("columnGroups")).isEmpty()
+                || (rowNumber != null && Boolean.TRUE.equals(
+                        rowNumber.get("enabled")))
+                || (carry != null && Boolean.TRUE.equals(
+                        carry.get("pageTotal")))
+                || (carry != null && Boolean.TRUE.equals(
+                        carry.get("broughtForward")))
+                || "NONE".equals(str(tableProps.get("headerMode")))
+                || (tableProps.get("footerMode") != null
+                        && !"SUMMARY".equals(
+                                str(tableProps.get("footerMode"))))) {
+            ctx.error("REPORT_GROUP_NESTED", path,
+                    "Bảng tổng + chi tiết chưa hỗ trợ nhóm cột,"
+                            + " đánh số dòng hoặc cộng chuyển trang");
+        }
+        double tableWidthMm = lengthMm(map(table.get("width")));
+        Map<String, Map<String, Object>> byKey =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> column
+                : ReportGroupMerge.tableColumns(definition)) {
+            byKey.put(str(column.get("key")), column);
+        }
+        double summaryTotal = validateNestedColumns(ctx, nested,
+                "summaryColumns", true, byKey, path);
+        double detailTotal = validateNestedColumns(ctx, nested,
+                "detailColumns", false, byKey, path);
+        double labelWidth = nestedNumber(nested,
+                "summaryLabelWidthMm", -1);
+        double indent = nestedNumber(nested, "detailIndentMm", -1);
+        Object label = nested.get("summaryLabel");
+        Object grand = nested.get("grandTotalPosition");
+        boolean scalarBad = labelWidth < 10 || labelWidth > 400
+                || indent < 0 || indent > 40
+                || (label != null && (!(label instanceof String text)
+                        || text.length() > 200))
+                || (grand != null && !Set.of("TOP", "BOTTOM")
+                        .contains(String.valueOf(grand)));
+        for (String colorProp : List.of(
+                "detailHeaderBackgroundColor", "detailHeaderColor",
+                "groupValueColor")) {
+            Object color = nested.get(colorProp);
+            if (color != null && !(color instanceof String hex
+                    && hex.matches("#[0-9a-fA-F]{6}"))) {
+                scalarBad = true;
+            }
+        }
+        if (scalarBad) {
+            ctx.error("REPORT_GROUP_NESTED", path,
+                    "Cấu hình nested không hợp lệ: rộng nhãn 10-400mm,"
+                            + " thụt lề 0-40mm, tổng cộng TOP/BOTTOM,"
+                            + " màu dạng #RRGGBB");
+        }
+        if (tableWidthMm > 0
+                && (labelWidth + summaryTotal > tableWidthMm + 0.6
+                        || indent + detailTotal
+                                > tableWidthMm + 0.6)) {
+            ctx.error("REPORT_GROUP_NESTED", path,
+                    "Cột bảng tổng/chi tiết vượt rộng bảng");
+        }
+    }
+
+    private double nestedNumber(Map<String, Object> nested,
+            String prop, double fallback) {
+        Object raw = nested.get(prop);
+        return raw instanceof Number n ? n.doubleValue() : fallback;
+    }
+
+    private double validateNestedColumns(Ctx ctx,
+            Map<String, Object> nested, String prop,
+            boolean summary,
+            Map<String, Map<String, Object>> byKey, String path) {
+        List<Map<String, Object>> items = list(nested.get(prop));
+        if (items.isEmpty()) {
+            ctx.error("REPORT_GROUP_NESTED", path + "." + prop,
+                    "Danh sách cột nested không được rỗng");
+            return 0;
+        }
+        Set<String> seen = new HashSet<>();
+        double total = 0;
+        for (Map<String, Object> item : items) {
+            String key = str(item.get("key"));
+            double width = nestedNumber(item, "widthMm", -1);
+            Map<String, Object> column = byKey.get(key);
+            String columnField = column == null ? null
+                    : ReportGroupMerge.columnField(column);
+            boolean bad = key == null || !seen.add(key)
+                    || column == null
+                    || Boolean.FALSE.equals(column.get("visible"))
+                    || Boolean.TRUE.equals(column.get("dynamic"))
+                    || "IMAGE".equals(str(column.get("contentType")))
+                    || (column.get("colSpan") instanceof Number cs
+                            && cs.doubleValue() != 1)
+                    || (column.get("rowSpan") instanceof Number rs
+                            && rs.doubleValue() != 1)
+                    || (columnField != null
+                            && ctx.sensitiveFields
+                                    .contains(columnField))
+                    || width < 5 || width > 400
+                    || (summary
+                            && (column.get("groupFooterExpression")
+                                            == null
+                                    || column.get("footerExpression")
+                                            == null));
+            if (bad) {
+                ctx.error("REPORT_GROUP_NESTED",
+                        path + "." + prop,
+                        "Cột nested không hợp lệ: " + key
+                                + (summary
+                                        ? " (cột tổng cần tổng nhóm"
+                                                + " và tổng cuối)"
+                                        : ""));
+            }
+            total += Math.max(0, width);
+        }
+        return total;
     }
 
     private void validateVariables(Ctx ctx, List<Map<String, Object>> variables) {
@@ -2451,8 +2648,17 @@ public final class ReportDefinitionValidator {
                 if (mode != null
                         && !Set.of("MASTER_DETAIL", "MERGE_ROWS")
                                 .contains(mode)) {
+                    // Own-group (multi-table) NESTED_SUMMARY is
+                    // not lowered yet: fail closed.
                     ctx.error("REPORT_GROUP_DISPLAY", groupPath,
-                            "Cách hiển thị nhóm chỉ nhận khối chủ hoặc gộp dòng");
+                            "Cách hiển thị nhóm của bảng riêng chỉ"
+                                    + " nhận khối chủ hoặc gộp dòng");
+                }
+                if (group.get("nested") != null) {
+                    ctx.error("REPORT_GROUP_NESTED",
+                            groupPath + ".nested",
+                            "Bảng riêng chưa hỗ trợ bảng tổng"
+                                    + " + chi tiết lồng nhau");
                 }
                 List<Object> mergeKeys = rawList(
                         group.get("mergeColumnKeys")) == null
@@ -2722,7 +2928,8 @@ public final class ReportDefinitionValidator {
                         "rowNumber", "footerMode", "footerLabel",
                         "groupFooterLabel", "emptyDetailRow", "rows",
                         "widthMode", "engine", "dataset", "groups",
-                        "carryForward", "interactive"),
+                        "carryForward", "interactive",
+                        "sectionHeading", "summaryRow"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("footerMode")
                 && !Set.of("SUMMARY", "PAGE", "NONE")
@@ -2743,6 +2950,20 @@ public final class ReportDefinitionValidator {
                 path + ".table.footerLabel");
         validateFooterLabel(ctx, table.get("groupFooterLabel"),
                 path + ".table.groupFooterLabel");
+        validateSectionHeading(ctx, table.get("sectionHeading"),
+                path + ".table.sectionHeading");
+        validateSummaryRow(ctx, table.get("summaryRow"),
+                path + ".table.summaryRow");
+        // Deprecated render-only lowering never learned the
+        // section heading / summary row: fail closed instead
+        // of silently dropping them from the print.
+        if ("DYNAMICJASPER".equals(str(table.get("engine")))
+                && (table.get("sectionHeading") != null
+                        || table.get("summaryRow") != null)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.engine",
+                    "Tiêu đề phần và dòng tổng đầu bảng chỉ dựng"
+                            + " được bằng Chuẩn hoặc Dự phòng");
+        }
         if (table.containsKey("repeatHeader")
                 && !(table.get("repeatHeader") instanceof Boolean)) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.repeatHeader",
@@ -3280,6 +3501,112 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_TABLE_PROPS", path + ".align",
                     "Căn lề nhãn chân bảng không thuộc danh sách "
                             + "cho phép");
+        }
+    }
+
+    /** Section heading above the table (multi-table sections):
+     *  text plus bounded style/geometry, unknown keys rejected. */
+    private void validateSectionHeading(Ctx ctx, Object raw,
+            String path) {
+        if (raw == null) {
+            return;
+        }
+        Map<String, Object> heading = map(raw);
+        if (heading == null) {
+            ctx.error("REPORT_TABLE_PROPS", path,
+                    "Tiêu đề phần phải là đối tượng");
+            return;
+        }
+        checkUnknownKeys(ctx, heading,
+                Set.of("text", "align", "bold", "italic",
+                        "fontSizePt", "color", "backgroundColor",
+                        "heightMm", "spacingBeforeMm",
+                        "spacingAfterMm"),
+                path, "REPORT_TABLE_PROPS");
+        String text = str(heading.get("text"));
+        if (text == null || text.isBlank()
+                || text.length() > ReportLimits.MAX_LABEL_CHARS) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".text",
+                    "Tiêu đề phần phải có chữ tối đa 200 ký tự");
+        }
+        String align = str(heading.get("align"));
+        if (align != null && !Set.of("LEFT", "CENTER", "RIGHT",
+                "JUSTIFY").contains(align)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".align",
+                    "Căn tiêu đề phần không thuộc danh sách"
+                            + " cho phép");
+        }
+        validateSectionStyle(ctx, heading, path);
+        validateMmRange(ctx, heading, "heightMm", 3, 40, path);
+        validateMmRange(ctx, heading, "spacingBeforeMm", 0, 40,
+                path);
+        validateMmRange(ctx, heading, "spacingAfterMm", 0, 40,
+                path);
+    }
+
+    /** Summary-row style of the first detail row: bounded
+     *  style only, unknown keys rejected. An empty object is
+     *  a no-op style and stays valid (panel toggle creates
+     *  defaults, API authors may clear fields one by one). */
+    private void validateSummaryRow(Ctx ctx, Object raw,
+            String path) {
+        if (raw == null) {
+            return;
+        }
+        Map<String, Object> summary = map(raw);
+        if (summary == null) {
+            ctx.error("REPORT_TABLE_PROPS", path,
+                    "Dòng tổng đầu bảng phải là đối tượng");
+            return;
+        }
+        checkUnknownKeys(ctx, summary,
+                Set.of("backgroundColor", "color", "bold",
+                        "italic", "fontSizePt"),
+                path, "REPORT_TABLE_PROPS");
+        validateSectionStyle(ctx, summary, path);
+    }
+
+    private void validateSectionStyle(Ctx ctx,
+            Map<String, Object> style, String path) {
+        for (String colorProp : List.of("backgroundColor",
+                "color")) {
+            Object value = style.get(colorProp);
+            if (value != null && !(value instanceof String hex
+                    && hex.matches("#[0-9A-Fa-f]{6}"))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + "." + colorProp,
+                        "Màu phải dạng #RRGGBB");
+            }
+        }
+        if (style.containsKey("fontSizePt")
+                && (!(style.get("fontSizePt") instanceof Number size)
+                        || !Double.isFinite(size.doubleValue())
+                        || size.doubleValue() < 6
+                        || size.doubleValue() > 24)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".fontSizePt",
+                    "Cỡ chữ phải từ 6 đến 24pt");
+        }
+        for (String boolProp : List.of("bold", "italic")) {
+            if (style.containsKey(boolProp)
+                    && !(style.get(boolProp) instanceof Boolean)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + "." + boolProp,
+                        "Chữ đậm/nghiêng phải là đúng/sai");
+            }
+        }
+    }
+
+    private void validateMmRange(Ctx ctx,
+            Map<String, Object> holder, String prop,
+            double min, double max, String path) {
+        if (holder.containsKey(prop)
+                && (!(holder.get(prop) instanceof Number value)
+                        || !Double.isFinite(value.doubleValue())
+                        || value.doubleValue() < min
+                        || value.doubleValue() > max)) {
+            ctx.error("REPORT_TABLE_PROPS", path + "." + prop,
+                    "Giá trị phải từ " + (int) min + " đến "
+                            + (int) max + "mm");
         }
     }
 
