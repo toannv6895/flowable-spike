@@ -1657,6 +1657,7 @@ public final class JasperReportRenderer {
                 // stripped, tie aliases copied like the root.
                 java.util.List<java.util.Map<String, Object>>
                         ownRows = new ArrayList<>();
+                int ownIndex = 0;
                 for (java.util.Map<String, Object> row
                         : ReportGroupMerge.sortedRows(
                                 ReportTableSemantics
@@ -1666,6 +1667,12 @@ public final class JasperReportRenderer {
                                 input.rows())) {
                     java.util.Map<String, Object> copy =
                             new HashMap<>(row);
+                    // Per-table row index in printed order:
+                    // zebra / summary-first-row clones key on
+                    // __zebraIndex inside the subdataset, and
+                    // own-dataset rows never passed the root
+                    // indexing above.
+                    copy.put("__zebraIndex", ownIndex++);
                     input.maskedFields().forEach(copy::remove);
                     for (java.util.Map.Entry<String, Object> e
                             : new ArrayList<>(copy.entrySet())) {

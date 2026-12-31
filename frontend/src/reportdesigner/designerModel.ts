@@ -2702,6 +2702,21 @@ export function fitContentToPage(
           copy.table.style = { ...(copy.table.style ?? {}),
             fontSizePt: scaleFont(
               copy.table.style?.fontSizePt ?? DEFAULT_TABLE_FONT_PT) };
+          // Section heading geometry scales with the page fill
+          // (its font already scaled via scaleFonts); clamped
+          // to the validator ranges.
+          const heading = copy.table.sectionHeading;
+          if (heading) {
+            const scaleMm = (v: number | undefined,
+              fallback: number, min: number) =>
+              Math.min(40, Math.max(min,
+                round1((v ?? fallback) * factor)));
+            heading.heightMm = scaleMm(heading.heightMm, 6, 3);
+            heading.spacingBeforeMm = scaleMm(
+              heading.spacingBeforeMm, 4, 0);
+            heading.spacingAfterMm = scaleMm(
+              heading.spacingAfterMm, 2, 0);
+          }
         }
         return copy;
       }) };
@@ -3397,6 +3412,8 @@ export function applyTableWizard(
       footerMode: prev.footerMode,
       footerLabel: prev.footerLabel,
       groupFooterLabel: prev.groupFooterLabel,
+      sectionHeading: prev.sectionHeading,
+      summaryRow: prev.summaryRow,
       emptyDetailRow: prev.emptyDetailRow,
       columnGroups: prev.columnGroups,
       style: prev.style ?? table.table!.style,
