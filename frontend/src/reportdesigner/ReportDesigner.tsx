@@ -101,6 +101,12 @@ import {
 } from "./reportLimits";
 import { PropRowGate, PropSection } from "./PropSection";
 import {
+  chartAxisScaleChanged, chartAxisTitleChanged,
+  chartDataLabelsChanged, chartGridlinesChanged,
+  chartLegendPositionChanged, chartLegendShowChanged,
+  chartShowLegendDefault, groupDisplayChanged, styleKeyChanged,
+} from "./propChanged";
+import {
   TEXT_BEARING_TYPES, displaySectionApplies, frameSectionApplies,
   isSystemField, propSearchMatches, styleBookmarkApplies,
   type PropMode,
@@ -7907,18 +7913,16 @@ export default function ReportDesigner({
           <Switch size="small" disabled={locked}
             aria-label={t('reportDesigner.chartShowLegend')}
             checked={primary.chart?.showLegend
-              ?? (primary.chart?.chartType === "PIE"
-                || primary.chart?.chartType === "DOUGHNUT"
-                || !!primary.chart?.seriesExpression)}
+              ?? chartShowLegendDefault(primary.chart)}
             onChange={(showLegend) => patchPrimary({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, showLegend },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.show-legend",
+          changed: chartLegendShowChanged(primary.chart) })}
         {(primary.chart?.showLegend
-          ?? (primary.chart?.chartType === "PIE"
-            || primary.chart?.chartType === "DOUGHNUT"
-            || !!primary.chart?.seriesExpression))
+          ?? chartShowLegendDefault(primary.chart))
           && propRow(t('reportDesigner.chartLegendPosition'), (
           <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.chartLegendPosition')}
@@ -7937,7 +7941,9 @@ export default function ReportDesigner({
               { value: "RIGHT",
                 label: t('reportDesigner.alignRight') },
             ]} />
-        ))}
+        ), undefined,
+        { id: "chart.legend-position",
+          changed: chartLegendPositionChanged(primary.chart) })}
       </PropSection>
       {chartHasAxisSection(primary.chart?.chartType) && (
       <PropSection id="chart-axis" searching={searching} query={propQuery} mode={propMode}
@@ -7950,7 +7956,9 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, showGridlines },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.show-gridlines",
+          changed: chartGridlinesChanged(primary.chart) })}
         {propRow(t('reportDesigner.chartCategoryAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
             maxLength={REPORT_LIMITS.chartAxisTitleMaxLength}
@@ -7961,7 +7969,10 @@ export default function ReportDesigner({
                   ?? "COLUMN", ...primary.chart,
                 categoryAxisTitle: e.target.value || undefined },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.category-axis-title",
+          changed: chartAxisTitleChanged(
+            primary.chart?.categoryAxisTitle) })}
         {propRow(t('reportDesigner.chartValueAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
             maxLength={REPORT_LIMITS.chartAxisTitleMaxLength}
@@ -7972,7 +7983,10 @@ export default function ReportDesigner({
                   ?? "COLUMN", ...primary.chart,
                 valueAxisTitle: e.target.value || undefined },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.value-axis-title",
+          changed: chartAxisTitleChanged(
+            primary.chart?.valueAxisTitle) })}
         {([["chartValueAxisStep", "valueAxisStep"],
           ["chartValueAxisMin", "valueAxisMin"],
           ["chartValueAxisMax", "valueAxisMax"]] as const).map(
@@ -7987,7 +8001,10 @@ export default function ReportDesigner({
                     ?? "COLUMN", ...primary.chart,
                   [prop]: v ?? undefined },
               })} />
-          )))}
+          ), undefined,
+          { id: `chart.${prop}`,
+            changed: chartAxisScaleChanged(
+              primary.chart?.[prop]) }))}
       </PropSection>
       )}
       <PropSection id="chart-labels" searching={searching} query={propQuery} mode={propMode}
@@ -8000,7 +8017,9 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, showDataLabels },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.show-data-labels",
+          changed: chartDataLabelsChanged(primary.chart) })}
         {[0, 1, 2].map((i) => colorRow(
           t('reportDesigner.chartSeriesColor', [i + 1]),
           primary.chart?.seriesColors?.[i]
@@ -8014,7 +8033,7 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, seriesColors },
             });
-          }))}
+          }, CHART_SERIES_COLORS[i])}
       </PropSection>
       </>)}
       {frameSectionApplies(primary.type) && (
