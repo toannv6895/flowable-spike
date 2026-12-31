@@ -1441,10 +1441,12 @@ export default function ReportDesigner({
           : value.dataset.fields;
         const layout = solveTableLayout(element, tableFields,
           printableWidthMm(value), 0,
-          sampleRows ? contentProfileFromRows(element,
-            tableFields, sampleRows, {
+          // Header-only profile when no sample rows (S8):
+          // canvas solves the same header funding as print.
+          contentProfileFromRows(element,
+            tableFields, sampleRows ?? [], {
               groupFields: (element.table?.groups ?? value.groups ?? []).map((g) => g.field),
-            }) : undefined);
+            }));
         const leaves = layout.leaves;
         const tStyle = tableStyleOf(element.table);
         const showStt = layout.rowNumberMm > 0;
@@ -4510,11 +4512,11 @@ export default function ReportDesigner({
                         }
                         const ghostLayout = solveTableLayout(table,
                           value.dataset.fields, printable, 0,
-                          sampleRows ? contentProfileFromRows(table,
-                            value.dataset.fields, sampleRows, {
+                          contentProfileFromRows(table,
+                            value.dataset.fields, sampleRows ?? [], {
                               groupFields: (value.groups ?? [])
                                 .map((g) => g.field),
-                            }) : undefined);
+                            }));
                         const ghostPct = layoutPercents(ghostLayout);
                         return (
                           <span className="rd-detail-ghost" data-ghost="true"

@@ -302,6 +302,7 @@ public final class ReportTableLayout {
                 ReportContentProfile.ColumnContent measured =
                         content.get(str(column.get("key")));
                 if (measured == null || !measured.numeric()
+                        || measured.headerOnly()
                         || Boolean.FALSE.equals(
                                 column.get("visible"))) {
                     continue;
@@ -490,7 +491,8 @@ public final class ReportTableLayout {
                 content == null ? 0 : content.headerMm(),
                 content == null ? 0 : content.headerFloorMm(),
                 leaf.headerAllowWrap(), leaf.headerFontPt(),
-                content == null ? 0 : content.headerFitMm());
+                content == null ? 0 : content.headerFitMm(),
+                content != null && content.headerOnly());
     }
 
     private static ReportColumnLayout.Column spec(
@@ -571,7 +573,8 @@ public final class ReportTableLayout {
                         && Double.isFinite(n.doubleValue())
                         ? Math.max(6, Math.min(24, n.doubleValue()))
                         : 0,
-                content == null ? 0 : content.headerFitMm());
+                content == null ? 0 : content.headerFitMm(),
+                content != null && content.headerOnly());
     }
 
     /** Total horizontal cell padding (mm) from table style; the
@@ -599,7 +602,7 @@ public final class ReportTableLayout {
             out.put(key, new ReportContentProfile.ColumnContent(
                     desired, Math.min(c.floorMm(), authored),
                     c.numeric(), c.headerMm(), c.headerFloorMm(),
-                    c.headerFitMm()));
+                    c.headerFitMm(), c.headerOnly()));
         }
         return out;
     }

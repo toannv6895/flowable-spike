@@ -4930,12 +4930,13 @@ export function validateLocal(
           landscapeUsable,
           element.table?.overflowPolicy === "LANDSCAPE"
             ? Math.max(0, printable - element.x.value) : 0,
-          sampleRows?.length
-            ? contentProfileFromRows(element,
-              allDatasetFields(def), sampleRows, {
-                groupFields: (def.groups ?? []).map((g) => g.field),
-              })
-            : undefined);
+          // No sample rows: header-only profile (empty rows),
+          // so validation funds feasible one-line headers like
+          // print instead of warning on authored widths (S8).
+          contentProfileFromRows(element,
+            allDatasetFields(def), sampleRows ?? [], {
+              groupFields: (def.groups ?? []).map((g) => g.field),
+            }));
         for (const diagnostic of layout.diagnostics) {
           if (diagnostic.error) {
             issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
