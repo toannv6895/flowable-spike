@@ -474,7 +474,8 @@ public final class JasperDesignCompiler {
         design.setTopMargin(pt(lengthMm(map(margins.get("top")))));
         design.setBottomMargin(pt(lengthMm(map(margins.get("bottom")))));
         // Multi-column layout (lane D): native JasperReports
-        // columnCount/columnSpacing/printOrder/titleNewPage.
+        // columnCount/columnSpacing/printOrder/titleNewPage/
+        // summaryNewPage.
         // Detail/group bands repeat per column; title, page
         // header/footer and summary span the printable width.
         ReportPageLayout.Layout layout = ReportPageLayout.of(page);
@@ -491,6 +492,12 @@ public final class JasperDesignCompiler {
                 ? PrintOrderEnum.HORIZONTAL
                 : PrintOrderEnum.VERTICAL);
         design.setTitleNewPage(layout.titleNewPage());
+        // Paired C6: authored SUMMARY closing on its own page.
+        // Both lowerings set the summary band on this design
+        // (NATIVE nativeBand, FLATTEN mergeSummary), so the
+        // native JasperReports flag covers both; the TOC
+        // two-pass refill then reads the real summary page.
+        design.setSummaryNewPage(layout.summaryNewPage());
     }
 
     private void addStyles(JasperDesign design,
@@ -1627,7 +1634,20 @@ public final class JasperDesignCompiler {
                 // Jasper 7: bookmark/anchor live on text fields.
                 if (emitted instanceof JRDesignTextField text
                         && !bookmarkPlaced[0]) {
-                    text.setBookmarkLevel(level);
+                    // FLATTEN table cells repeat per row/page:
+                    // a bookmark level there duplicates the PDF
+                    // outline once per detail row (paired C6
+                    // flatten TOC). Repeating cells carry the
+                    // anchor name only; the renderer resolves
+                    // the TOC page from its first occurrence.
+                    String emittedKey = text.getKey();
+                    boolean repeatingCell = emittedKey != null
+                            && (emittedKey.startsWith("detail:")
+                                    || emittedKey.startsWith("thead:")
+                                    || emittedKey.startsWith("tfoot:"));
+                    if (!repeatingCell) {
+                        text.setBookmarkLevel(level);
+                    }
                     text.setAnchorNameExpression(expression(
                             literal(str(bookmarkFinal.get("anchor")))));
                     bookmarkPlaced[0] = true;
@@ -2723,7 +2743,24 @@ public final class JasperDesignCompiler {
                                           String style, String align,
                                           Map<String, Object> source,
                                           boolean bold) {
-        JRDesignTextField field = textField(literal(text == null ? "" : text),
+        // Paired C5: a caption authored in the panel textarea
+        // ends with the Enter that committed it ("Logo ...\n").
+        // Jasper measures that trailing empty line as a second
+        // line, stretches the caption by one line height, and
+        // FLOAT then pushes every element below it in the same
+        // x-range down (fit-proportional image frame +7pt, so
+        // the centred letterbox measured 12.45mm not 10mm).
+        // A trailing blank line is invisible on canvas and in
+        // Pageless; drop it for every literal label. Interior
+        // newlines (authored multi-line) are kept.
+        String label = text == null ? "" : text;
+        int end = label.length();
+        while (end > 0 && (label.charAt(end - 1) == '\n'
+                || label.charAt(end - 1) == '\r')) {
+            end--;
+        }
+        label = label.substring(0, end);
+        JRDesignTextField field = textField(literal(label),
                 x, y, width, height, style, null, align, source);
         field.setBold(bold);
         return field;

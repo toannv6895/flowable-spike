@@ -977,11 +977,14 @@ export type ReportDefinition = {
     margins: { top: Length; right: Length; bottom: Length; left: Length };
     watermark?: string;
     /** Multi-column detail layout (native JasperReports
-     *  columnCount/printOrder/titleNewPage, lane D). */
+     *  columnCount/printOrder/titleNewPage, lane D).
+     *  summaryNewPage: SUMMARY closing on its own last page
+     *  (native JasperReports summaryNewPage, paired C6). */
     columnCount?: number;
     columnSpacingMm?: number;
     printOrder?: "VERTICAL" | "HORIZONTAL";
     titleNewPage?: boolean;
+    summaryNewPage?: boolean;
   };
   dataset: {
     sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT" | "SAMPLE";

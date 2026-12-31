@@ -143,7 +143,7 @@ export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
   { key: "image.sizing", owner: "content" },
   { key: "image.keepRatio", owner: "content" },
   { key: "image.alignInFrame", owner: "content" },
-  { key: "image.altText", owner: "advanced" },
+  { key: "image.altText", owner: "content" },
 ];
 
 /** Elements whose printed output is text: font/align/underline

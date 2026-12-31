@@ -6,10 +6,12 @@ import java.util.Set;
 /**
  * Multi-column page layout (MISSING lane D, 2026-12-29):
  * authored {@code page.columnCount / columnSpacingMm /
- * printOrder / titleNewPage} lower to the native JasperReports
+ * printOrder / titleNewPage / summaryNewPage} lower to the
+ * native JasperReports
  * report attributes of the same names (adopt, not rebuild:
  * JasperDesign.setColumnCount/setColumnSpacing/setPrintOrder/
- * setTitleNewPage). This class is the one parse/bounds model
+ * setTitleNewPage/setSummaryNewPage). This class is the one
+ * parse/bounds model
  * shared by the validator, the compiler and the designer
  * mirror, so the three can never disagree on what is legal.
  *
@@ -18,7 +20,9 @@ import java.util.Set;
  * full printable width. VERTICAL fills column 1 top-to-bottom
  * then column 2 (newspaper/labels); HORIZONTAL fills left-to-
  * right across columns first. titleNewPage puts the TITLE band
- * on its own first page.
+ * on its own first page; summaryNewPage puts the SUMMARY band
+ * (authored closing, plus the merged table footer in FLATTEN)
+ * on its own last page (paired C6: TOC 1/2/3).
  */
 public final class ReportPageLayout {
 
@@ -31,7 +35,8 @@ public final class ReportPageLayout {
             Set.of("VERTICAL", "HORIZONTAL");
 
     public record Layout(int columnCount, double columnSpacingMm,
-                         String printOrder, boolean titleNewPage) {
+                         String printOrder, boolean titleNewPage,
+                         boolean summaryNewPage) {
 
         public boolean multiColumn() {
             return columnCount > 1;
@@ -49,7 +54,7 @@ public final class ReportPageLayout {
     }
 
     public static final Layout SINGLE =
-            new Layout(1, 0, "VERTICAL", false);
+            new Layout(1, 0, "VERTICAL", false, false);
 
     private ReportPageLayout() {
     }
@@ -72,6 +77,9 @@ public final class ReportPageLayout {
                 && PRINT_ORDERS.contains(s) ? s : "VERTICAL";
         boolean titleNewPage =
                 Boolean.TRUE.equals(page.get("titleNewPage"));
-        return new Layout(columns, spacing, order, titleNewPage);
+        boolean summaryNewPage =
+                Boolean.TRUE.equals(page.get("summaryNewPage"));
+        return new Layout(columns, spacing, order, titleNewPage,
+                summaryNewPage);
     }
 }
