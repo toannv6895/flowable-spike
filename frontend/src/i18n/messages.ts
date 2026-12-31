@@ -2483,7 +2483,7 @@ export const messages = {
     'formBuilder.deletePoint': "Xoá điểm",
     'formBuilder.deleteRow': "Xoá dòng",
     'formBuilder.deleteRule': "Xoá rule",
-    'formBuilder.deployedVersion': "Đã deploy {0} version {1}.",
+    'formBuilder.deployedVersion': "Đã triển khai {0} phiên bản {1}.",
     'formBuilder.deployFailed': "Deploy thất bại: {0}",
     'formBuilder.detail': "Chi tiết",
     'formBuilder.disabled': "Đã tắt",

@@ -724,7 +724,9 @@ export function FormBuilder({
       setDiffOpen(false);
       onSchemaChange(deployed, { dirty: false });
       setProblems([]);
-      setMessage(tr('formBuilder.deployedVersion', [deployed.key, version ?? tr('formBuilder.new')]));
+      setMessage(tr('formBuilder.deployedVersion', [
+        singleTextValue(deployed.name) || deployed.key,
+        version ?? tr('formBuilder.new')]));
       onDeployed?.(deployed, version);
       void refreshDefinitions();
     } catch (error) {
