@@ -38,13 +38,12 @@ describe("devG C1 line/note flow geometry", () => {
   it("line stays between money row and reflowed note", () => {
     const flow = bandFlowRows(band);
     expect(flow.yByElementKey.get("money")).toBe(12);
-    // Gap clamp 6mm: note 34 -> 26 (authored gap 14).
-    expect(flow.yByElementKey.get("note")).toBe(26);
+    // F-minor C1: authored gap stands, note stays at 34.
+    expect(flow.yByElementKey.get("note")).toBe(34);
     const lineY = flow.yByElementKey.get("line")!;
-    // Was 28 (through the note text); mapped into the gap.
     expect(lineY).toBeGreaterThan(20);
-    expect(lineY).toBeLessThan(26);
-    expect(lineY).toBeCloseTo(23.43, 1);
+    expect(lineY).toBeLessThan(34);
+    expect(lineY).toBeCloseTo(28, 1);
   });
 
   it("migration is idempotent with the mapped line", () => {

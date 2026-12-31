@@ -2287,22 +2287,52 @@ export default function ReportDesigner({
         <span className="rd-divider" aria-hidden />
         {iconBtn(t('reportDesigner.alignLeft'),
           <AlignLeftOutlined aria-hidden />,
-          () => alignSelection("left"),
+          // F-minor C3: beside Bold/Italic these are paragraph
+          // align for text (QA pressed Căn giữa on the 18pt
+          // title and it only moved the element, text stayed
+          // left); element alignment lives in Vị trí & kích
+          // thước / overflow. Tables keep element alignment.
+          () => primary && TEXT_BEARING_TYPES.includes(primary.type)
+            ? patchStyle({ align: "LEFT" })
+            : alignSelection("left"),
           { disabled: locked || mode !== "design" || !primary
             || !(TEXT_BEARING_TYPES.includes(primary.type)
-              || primary.type === "TABLE") })}
+              || primary.type === "TABLE"),
+            active: !!primary
+              && TEXT_BEARING_TYPES.includes(primary.type)
+              && (primaryStyle?.align ?? "LEFT") === "LEFT" })}
         {iconBtn(t('reportDesigner.alignCenter'),
           <AlignCenterOutlined aria-hidden />,
-          () => alignSelection("center"),
+          // F-minor C3: beside Bold/Italic these are paragraph
+          // align for text (QA pressed Căn giữa on the 18pt
+          // title and it only moved the element, text stayed
+          // left); element alignment lives in Vị trí & kích
+          // thước / overflow. Tables keep element alignment.
+          () => primary && TEXT_BEARING_TYPES.includes(primary.type)
+            ? patchStyle({ align: "CENTER" })
+            : alignSelection("center"),
           { disabled: locked || mode !== "design" || !primary
             || !(TEXT_BEARING_TYPES.includes(primary.type)
-              || primary.type === "TABLE") })}
+              || primary.type === "TABLE"),
+            active: !!primary
+              && TEXT_BEARING_TYPES.includes(primary.type)
+              && (primaryStyle?.align ?? "LEFT") === "CENTER" })}
         {iconBtn(t('reportDesigner.alignRight'),
           <AlignRightOutlined aria-hidden />,
-          () => alignSelection("right"),
+          // F-minor C3: beside Bold/Italic these are paragraph
+          // align for text (QA pressed Căn giữa on the 18pt
+          // title and it only moved the element, text stayed
+          // left); element alignment lives in Vị trí & kích
+          // thước / overflow. Tables keep element alignment.
+          () => primary && TEXT_BEARING_TYPES.includes(primary.type)
+            ? patchStyle({ align: "RIGHT" })
+            : alignSelection("right"),
           { disabled: locked || mode !== "design" || !primary
             || !(TEXT_BEARING_TYPES.includes(primary.type)
-              || primary.type === "TABLE") })}
+              || primary.type === "TABLE"),
+            active: !!primary
+              && TEXT_BEARING_TYPES.includes(primary.type)
+              && (primaryStyle?.align ?? "LEFT") === "RIGHT" })}
         <span className="rd-divider" aria-hidden />
         {iconBtn(t('reportDesigner.bold'), <BoldOutlined aria-hidden />,
           () => primary && patchStyle({ bold: !primaryStyle?.bold }),
@@ -4010,6 +4040,17 @@ export default function ReportDesigner({
                                 ? `${Math.max(1, (style.borderWidthPt ?? 0.5) * 96 / 72)}px solid ${style.borderColor ?? "var(--ds-border-mid)"}` : undefined,
                               textAlign: style?.align?.toLowerCase() as
                                 "left" | "center" | "right" | undefined,
+                              // F-minor C3/C5: canvas must show
+                              // the authored weight/style, not
+                              // only print it.
+                              fontWeight: style?.bold ? 700 : undefined,
+                              fontStyle: style?.italic
+                                ? "italic" : undefined,
+                              textDecoration: [
+                                style?.underline ? "underline" : "",
+                                style?.strikethrough
+                                  ? "line-through" : "",
+                              ].filter(Boolean).join(" ") || undefined,
                               fontSize: style?.fontSizePt
                                 ? style.fontSizePt * zoom * 1.12 : undefined,
                               fontFamily: style?.fontFamily
@@ -4782,11 +4823,22 @@ export default function ReportDesigner({
                 addonAfter="pt"
                 value={primaryStyle?.fontSizePt ?? 11}
                 onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
+              {miniToggle(t('reportDesigner.bold'),
+                <BoldOutlined aria-hidden />,
+                !!primaryStyle?.bold,
+                () => patchStyle({ bold: !primaryStyle?.bold }))}
+              {miniToggle(t('reportDesigner.italic'),
+                <ItalicOutlined aria-hidden />,
+                !!primaryStyle?.italic,
+                () => patchStyle({
+                  italic: !primaryStyle?.italic }))}
               </span>
             ), undefined,
             { id: "text.font-family",
               searchText: `${t('reportDesigner.fontFamily')} `
-                + t('reportDesigner.fontSize'),
+                + `${t('reportDesigner.fontSize')} `
+                + `${t('reportDesigner.bold')} `
+                + t('reportDesigner.italic'),
               changed: !!primaryStyle?.fontFamily
                 || (primaryStyle?.fontSizePt ?? 11) !== 11,
               menu: { onReset: (!!primaryStyle?.fontFamily
@@ -4818,6 +4870,9 @@ export default function ReportDesigner({
             ), undefined,
             { id: "text.align",
               searchText: `${t('reportDesigner.textAlign')} `
+                + `${t('reportDesigner.alignLeft')} `
+                + `${t('reportDesigner.alignCenter')} `
+                + `${t('reportDesigner.alignRight')} `
                 + t('reportDesigner.textColor'),
               changed: (primaryStyle?.align ?? "LEFT") !== "LEFT"
                 || (primaryStyle?.color ?? "#1f2937").toLowerCase()
@@ -4839,7 +4894,15 @@ export default function ReportDesigner({
         aria-label={t('reportDesigner.outlineBorder')}
         title={t('reportDesigner.outlineBorder')}
         checked={primaryStyle?.border ?? false}
-        onChange={(border) => patchStyle({ border })} />
+        onChange={(border) => patchStyle(border
+          // F-minor C1: the width/colour controls display
+          // 0.5pt/#94a3b8 defaults; toggling the border on
+          // must persist them, or the definition carries
+          // border:true with no borderWidthPt (QA C1).
+          ? { border: true,
+              borderColor: primaryStyle?.borderColor ?? "#94a3b8",
+              borderWidthPt: primaryStyle?.borderWidthPt ?? 0.5 }
+          : { border: false })} />
       {primaryStyle?.border && (<>
         {colorField(t('reportDesigner.elementBorderColor'),
           primaryStyle?.borderColor ?? "#94a3b8",
@@ -6676,7 +6739,10 @@ export default function ReportDesigner({
                       image: mergeBag(primary.image,
                         { altText: e.target.value || undefined }),
                     }, `image-alt:${primary.key}`)} />
-                ))}
+                ), undefined,
+                { id: "image.altText",
+                  searchText: `${t('reportDesigner.imageAltText')} `
+                    + `${t('reportDesigner.imageAlt')} alt` })}
               </>
             )}
             {primary.type === "SPI" && (
@@ -7819,6 +7885,28 @@ export default function ReportDesigner({
                 categoryAxisTitle: e.target.value || undefined },
             })} />
         ))}
+        {propRow(t('reportDesigner.chartCategoryLabelAngle'), (
+          <Select size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.chartCategoryLabelAngle')}
+            value={primary.chart?.categoryLabelAngle == null
+              ? "AUTO" : String(primary.chart.categoryLabelAngle)}
+            onChange={(v) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                categoryLabelAngle: v === "AUTO"
+                  ? undefined : Number(v) },
+            })}
+            options={[
+              { value: "AUTO",
+                label: t('reportDesigner.chartLabelAngleAuto') },
+              { value: "0",
+                label: t('reportDesigner.chartLabelAngle0') },
+              { value: "45",
+                label: t('reportDesigner.chartLabelAngle45') },
+              { value: "90",
+                label: t('reportDesigner.chartLabelAngle90') },
+            ]} />
+        ))}
         {propRow(t('reportDesigner.chartValueAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
             maxLength={REPORT_LIMITS.chartAxisTitleMaxLength}
@@ -8906,6 +8994,9 @@ export default function ReportDesigner({
       [t('reportDesigner.fontFamily'), ["TEXT", "FIELD"]],
       [t('reportDesigner.fontSize'), ["TEXT", "FIELD"]],
       [t('reportDesigner.textAlign'), ["TEXT", "FIELD"]],
+      [t('reportDesigner.bold'), ["TEXT", "FIELD"]],
+      [t('reportDesigner.italic'), ["TEXT", "FIELD"]],
+      [t('reportDesigner.chartCategoryLabelAngle'), ["CHART"]],
       [t('reportDesigner.format'), ["FIELD", "TABLE"]],
       [t('reportDesigner.chartLegend'), ["CHART"]],
       [t('reportDesigner.chartAxis'), ["CHART"]],
@@ -8913,6 +9004,7 @@ export default function ReportDesigner({
       [t('reportDesigner.imageSizing'), ["IMAGE"]],
       [t('reportDesigner.imageAlignV'), ["IMAGE"]],
       [t('reportDesigner.imageAlt'), ["IMAGE"]],
+      [t('reportDesigner.imageAltText'), ["IMAGE"]],
       [t("reportPanels.pageSummaryNewPage"), []],
       [t('reportDesigner.amountWordsField'), ["SPI"]],
       [t('reportDesigner.addComputedColumn'), ["TABLE"]],

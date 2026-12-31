@@ -211,6 +211,11 @@
           "maxLength": 100,
           "type": "string"
         },
+        "categoryLabelAngle": {
+          "maximum": 90,
+          "minimum": -90,
+          "type": "number"
+        },
         "valueAxisTitle": {
           "maxLength": 100,
           "type": "string"

@@ -167,20 +167,76 @@ public final class ReportChartCustomizers {
         }
     }
 
-    /** Category labels: rotate instead of ellipsis truncation. */
+    /**
+     * Category tick labels (F-minor C4): an authored
+     * categoryLabelAngle wins (0 horizontal / 45 / 90);
+     * absent is auto — horizontal when the longest label
+     * fits its category slot (T1..T6 must not print
+     * diagonal), UP_45 only when labels would collide.
+     */
+    static void applyCategoryLabels(CategoryPlot plot,
+            JRChart jrChart) {
+        plot.getDomainAxis().setTickLabelFont(
+                new Font("DejaVu Sans", Font.PLAIN, 7));
+        plot.getDomainAxis().setMaximumCategoryLabelLines(3);
+        String authored = jrChart.getPropertiesMap()
+                .getProperty("ux28.categoryLabelAngle");
+        CategoryLabelPositions positions;
+        if (authored != null) {
+            double angle;
+            try {
+                angle = Double.parseDouble(authored);
+            } catch (NumberFormatException e) {
+                angle = 0;
+            }
+            positions = angle <= -67.5
+                    ? CategoryLabelPositions.DOWN_90
+                    : angle < -22.5
+                    ? CategoryLabelPositions.DOWN_45
+                    : angle <= 22.5
+                    ? CategoryLabelPositions.STANDARD
+                    : angle <= 67.5
+                    ? CategoryLabelPositions.UP_45
+                    : CategoryLabelPositions.UP_90;
+        } else {
+            int categories = 0;
+            int longest = 0;
+            if (plot.getDataset() != null) {
+                for (Object key
+                        : plot.getDataset().getColumnKeys()) {
+                    categories++;
+                    longest = Math.max(longest,
+                            String.valueOf(key).length());
+                }
+            }
+            // 7pt DejaVu averages ~4.2pt per character; the
+            // slot is the chart width split per category
+            // (legend/axis chrome already inside that width,
+            // so keep a margin). Unknown width: short labels
+            // stay horizontal, long ones rotate.
+            double slot = categories > 0 && jrChart.getWidth() > 0
+                    ? (double) jrChart.getWidth() / categories
+                    : 0;
+            boolean fits = slot > 0
+                    ? longest * 4.2 <= slot * 0.92
+                    : longest <= 4;
+            positions = fits
+                    ? CategoryLabelPositions.STANDARD
+                    : CategoryLabelPositions.UP_45;
+        }
+        plot.getDomainAxis().setCategoryLabelPositions(positions);
+        plot.getRangeAxis().setTickLabelFont(
+                new Font("DejaVu Sans", Font.PLAIN, 8));
+    }
+
+    /** Category labels: auto/authored angle, never forced 45°. */
     public static final class CategoryLabels
             implements JRChartCustomizer {
         @Override
         public void customize(JFreeChart chart, JRChart jrChart) {
             if (chart.getPlot() instanceof CategoryPlot plot) {
                 applyValueAxis(plot, jrChart);
-                plot.getDomainAxis().setTickLabelFont(
-                        new Font("DejaVu Sans", Font.PLAIN, 7));
-                plot.getDomainAxis().setMaximumCategoryLabelLines(3);
-                plot.getDomainAxis().setCategoryLabelPositions(
-                        CategoryLabelPositions.UP_45);
-                plot.getRangeAxis().setTickLabelFont(
-                        new Font("DejaVu Sans", Font.PLAIN, 8));
+                applyCategoryLabels(plot, jrChart);
             }
         }
     }
@@ -226,13 +282,7 @@ public final class ReportChartCustomizers {
             java.util.List<Color> paints = seriesPaints(jrChart);
             if (chart.getPlot() instanceof CategoryPlot plot) {
                 applyValueAxis(plot, jrChart);
-                plot.getDomainAxis().setTickLabelFont(
-                        new Font("DejaVu Sans", Font.PLAIN, 7));
-                plot.getDomainAxis().setMaximumCategoryLabelLines(3);
-                plot.getDomainAxis().setCategoryLabelPositions(
-                        CategoryLabelPositions.UP_45);
-                plot.getRangeAxis().setTickLabelFont(
-                        new Font("DejaVu Sans", Font.PLAIN, 8));
+                applyCategoryLabels(plot, jrChart);
                 boolean gridlines = "true".equals(
                         jrChart.getPropertiesMap()
                                 .getProperty("ux28.showGridlines"));

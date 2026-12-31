@@ -132,6 +132,10 @@ export type ChartProps = {
   /** Value-axis gridlines (paired C4); absent = engine default off. */
   showGridlines?: boolean;
   categoryAxisTitle?: string;
+  /** Category (X) tick-label angle in degrees (F-minor C4):
+   *  absent = auto (horizontal when labels fit their slot,
+   *  45° when they would collide); 0/45/90 authored wins. */
+  categoryLabelAngle?: number;
   valueAxisTitle?: string;
   showDataLabels?: boolean;
   /** Value axis scale (paired C4: step 50, title Triệu đồng). */

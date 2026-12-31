@@ -2247,7 +2247,8 @@ public final class JasperDesignCompiler {
                     String.valueOf(Boolean.TRUE.equals(
                             chart.get("showGridlines"))));
             for (String axisProp : new String[] {"valueAxisStep",
-                    "valueAxisMin", "valueAxisMax"}) {
+                    "valueAxisMin", "valueAxisMax",
+                    "categoryLabelAngle"}) {
                 if (chart.get(axisProp) instanceof Number n) {
                     jr.getPropertiesMap().setProperty(
                             "ux28." + axisProp, n.toString());

@@ -3559,7 +3559,9 @@ export function snapRect(
 /**
  * Flow rows inside one band: authored absolute y is row order, not
  * print geometry. Elements cluster into rows by vertical overlap,
- * rows stack with the authored gap clamped to 6mm; background
+ * rows stack keeping the authored gap (F-minor C1: a 6mm clamp
+ * silently ate an authored note y, so a spec gap >6mm could
+ * never be placed from the Y field); background
  * line/shape y maps through the same authored-to-flow transform
  * (keeping authored y drew a separator through the reflowed note
  * below it, paired C1). Canvas, Pageless and the Jasper compiler
@@ -3657,17 +3659,21 @@ export function bandFlowRows(band: ReportBand, opts?: {
     const authoredTop = Math.min(...cluster.map((e) => e.y.value));
     const rowHeight = Math.max(...cluster.map(heightOf));
     if (i === 0) {
-      const hasBackground = band.elements.some(
-        (e) => background.has(e.type));
-      cursor = hasBackground ? authoredTop : Math.min(authoredTop, 6);
+      cursor = authoredTop;
     } else {
-      cursor += Math.max(0, Math.min(6, authoredTop - previousBottom));
+      // Authored gap stands; max(0) only stops overlap when a
+      // row above grew (wrap) past the authored top below it.
+      cursor += Math.max(0, authoredTop - previousBottom);
     }
     for (const element of cluster) yByElementKey.set(element.key, cursor);
     rows.push({ yMm: cursor, heightMm: rowHeight,
       elementKeys: cluster.map((e) => e.key) });
+    // Authored bottom (not flow/print height): a table's
+    // authored 30mm viewport vs one print row must not turn
+    // the 4mm authored gap below it into a 28mm print gap.
     previousBottom = Math.max(
-      ...cluster.map((e) => e.y.value + heightOf(e)));
+      ...cluster.map((e) => e.y.value
+        + Math.max(0.5, e.height.value)));
     anchors.push([authoredTop, previousBottom, cursor,
       cursor + rowHeight]);
     cursor += rowHeight;

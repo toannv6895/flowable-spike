@@ -1127,6 +1127,38 @@ export default function PagelessViewer({ value, parameters = {},
               </div>
               </div>
             )}
+            {(type === "COLUMN" || type === "COLUMN_3D")
+              && element.chart?.seriesExpression
+              && element.chart?.showLegend !== false
+              && (() => {
+                // F-minor C4: grouped columns printed series
+                // colours with no legend in Pageless (stacked/
+                // pie already had one). Same series totals.
+                const grid = seriesTotals(elementRows, catKey,
+                  element.chart.seriesExpression.ref ?? "",
+                  valKey, numericOf, labelOf);
+                if (grid.series.length === 0) return null;
+                return (
+                  <ul className="rd-pl-legend"
+                    data-legend-position={
+                      element.chart?.legendPosition ?? "BOTTOM"}>
+                    {grid.series.map((name, si) => (
+                      <li key={name}>
+                        <span aria-hidden style={{
+                          display: "inline-block", width: 10,
+                          height: 10, marginRight: 6,
+                          background: colors[si % colors.length],
+                        }} />
+                        {name}: {fmtNum(grid.categories.reduce(
+                          (sum, category) => sum
+                            + (grid.cells.get(
+                              category + "\u0001" + name) ?? 0),
+                          0))}
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
             {partialNote
               && <div className="rd-pl-muted">{partialNote}</div>}
           </figure>
