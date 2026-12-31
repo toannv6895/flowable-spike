@@ -73,11 +73,17 @@
 .rd-icon-btn:hover:not(:disabled) { color: var(--ds-primary); }
 .rd-icon-btn.active { color: var(--ds-primary); background: var(--ds-primary-tint); }
 .rd-zoom {
-  min-width: 48px; height: 32px; padding: 0 4px;
+  width: 52px; flex: none; height: 32px; padding: 0 4px;
+  text-align: center; font-variant-numeric: tabular-nums;
   border: 0; background: transparent; cursor: pointer;
   color: var(--ds-text); font: inherit; font-size: 12px;
 }
 .rd-zoom:hover { color: var(--ds-primary); }
+.rd-issue-slot {
+  display: inline-flex; justify-content: center; align-items: center;
+  width: 52px; flex: none;
+}
+.rd-save-btn { min-width: 104px; }
 .rd-issue-badge {
   display: inline-flex; align-items: center; gap: 4px; height: 28px;
   padding: 0 8px; border-radius: 999px; cursor: pointer;

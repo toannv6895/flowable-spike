@@ -2233,47 +2233,55 @@ export default function ReportDesigner({
             {iconBtn(t('reportDesigner.globalSearch'),
               <SearchOutlined aria-hidden />,
               () => setJumpOpen(true))}
-            {primary && (TEXT_BEARING_TYPES.includes(primary.type)
-              || primary.type === "TABLE") && (<>
-              <span className="rd-divider" aria-hidden />
-              {iconBtn(t('reportDesigner.alignLeft'),
-                <AlignLeftOutlined aria-hidden />,
-                () => alignSelection("left"),
-                { disabled: locked })}
-              {iconBtn(t('reportDesigner.alignCenter'),
-                <AlignCenterOutlined aria-hidden />,
-                () => alignSelection("center"),
-                { disabled: locked })}
-              {iconBtn(t('reportDesigner.alignRight'),
-                <AlignRightOutlined aria-hidden />,
-                () => alignSelection("right"),
-                { disabled: locked })}
-            </>)}
-            {primary && primary.type !== "TABLE" && (
-              <>
-                <span className="rd-divider" aria-hidden />
-                {iconBtn(t('reportDesigner.bold'), <BoldOutlined aria-hidden />,
-                  () => patchStyle({ bold: !primaryStyle?.bold }),
-                  { disabled: locked, active: primaryStyle?.bold })}
-                {iconBtn(t('reportDesigner.italic'), <ItalicOutlined aria-hidden />,
-                  () => patchStyle({ italic: !primaryStyle?.italic }),
-                  { disabled: locked, active: primaryStyle?.italic })}
-              </>
-            )}
+            {/* Luôn hiện, disabled khi không áp dụng: chọn/bỏ chọn
+                không làm toolbar nhảy vị trí (layout shift P0 audit). */}
+            <span className="rd-divider" aria-hidden />
+            {iconBtn(t('reportDesigner.alignLeft'),
+              <AlignLeftOutlined aria-hidden />,
+              () => alignSelection("left"),
+              { disabled: locked || !primary
+                || !(TEXT_BEARING_TYPES.includes(primary.type)
+                  || primary.type === "TABLE") })}
+            {iconBtn(t('reportDesigner.alignCenter'),
+              <AlignCenterOutlined aria-hidden />,
+              () => alignSelection("center"),
+              { disabled: locked || !primary
+                || !(TEXT_BEARING_TYPES.includes(primary.type)
+                  || primary.type === "TABLE") })}
+            {iconBtn(t('reportDesigner.alignRight'),
+              <AlignRightOutlined aria-hidden />,
+              () => alignSelection("right"),
+              { disabled: locked || !primary
+                || !(TEXT_BEARING_TYPES.includes(primary.type)
+                  || primary.type === "TABLE") })}
+            <span className="rd-divider" aria-hidden />
+            {iconBtn(t('reportDesigner.bold'), <BoldOutlined aria-hidden />,
+              () => patchStyle({ bold: !primaryStyle?.bold }),
+              { disabled: locked || !primary || primary.type === "TABLE",
+                active: Boolean(primary && primary.type !== "TABLE"
+                  && primaryStyle?.bold) })}
+            {iconBtn(t('reportDesigner.italic'), <ItalicOutlined aria-hidden />,
+              () => patchStyle({ italic: !primaryStyle?.italic }),
+              { disabled: locked || !primary || primary.type === "TABLE",
+                active: Boolean(primary && primary.type !== "TABLE"
+                  && primaryStyle?.italic) })}
           </>
         )}
       </div>)}
       {!permissionDenied && (<div className="rd-toolbar-group">
-        {issues.length > 0 && (
-          <button type="button" className="rd-issue-badge"
-            title={t('reportDesigner.openErrorList')}
-            onClick={() => setShowErrors((v) => !v)}>
-            {errorCount > 0
-              ? <CloseCircleOutlined aria-hidden />
-              : <WarningOutlined aria-hidden />}
-            {issues.length}
-          </button>
-        )}
+        {/* Slot cố định: badge lỗi xuất hiện không đẩy zoom/xuất/lưu. */}
+        <span className="rd-issue-slot">
+          {issues.length > 0 && (
+            <button type="button" className="rd-issue-badge"
+              title={t('reportDesigner.openErrorList')}
+              onClick={() => setShowErrors((v) => !v)}>
+              {errorCount > 0
+                ? <CloseCircleOutlined aria-hidden />
+                : <WarningOutlined aria-hidden />}
+              {issues.length}
+            </button>
+          )}
+        </span>
         {mode === "design" && (
           <>
             {iconBtn(t('reportDesigner.zoomOut'), <ZoomOutOutlined aria-hidden />,
@@ -2316,6 +2324,7 @@ export default function ReportDesigner({
         )}
         {onSave && (
           <Button size="small" type="primary" loading={saving}
+            className="rd-save-btn"
             disabled={(!dirty && !!value.dataset.sourceKey) || locked}
             icon={dirty ? <SaveOutlined aria-hidden />
               : <CheckOutlined aria-hidden />}
