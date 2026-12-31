@@ -5633,6 +5633,7 @@ export default function ReportDesigner({
                     (hex) => patchTableStyle({ evenRowColor: hex }),
                     "#f6f9fb")}
                 </>)}
+                {/* No mm addon on the captioned padding fields: caption+input+addon x2 starved the horizontal input to 0px in the 159px control column; unit lives in the row label. */}
                 {propRow(t('reportDesigner.cellPaddingGroup'), (
                   <span className="rd-composite">
                   {miniCaption(
@@ -5642,7 +5643,6 @@ export default function ReportDesigner({
                       aria-label={t("reportTable.cellPadding")}
                       title={t("reportTable.cellPadding")}
                       value={paddingPtToMm(tStyle.cellPaddingPt)}
-                      addonAfter="mm"
                       onChange={(v) => patchTableStyle({
                         cellPaddingPt: paddingMmToPt(v ?? 1.4) })} />
                   ))}
@@ -5654,7 +5654,6 @@ export default function ReportDesigner({
                       title={t("reportTable.cellPaddingVertical")}
                       value={paddingPtToMm(
                         tStyle.cellPaddingVerticalPt)}
-                      addonAfter="mm"
                       onChange={(v) => patchTableStyle({
                         cellPaddingVerticalPt:
                           paddingMmToPt(v ?? 0.7) })} />

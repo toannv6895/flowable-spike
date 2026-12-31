@@ -204,3 +204,21 @@ describe("G2 next C header fit cap at shrink floor", () => {
     expect(ten.widthMm).toBeGreaterThanOrEqual(42);
   });
 });
+
+describe("G2 next A header sheds a line at the shrink floor", () => {
+  it("3-line header that cannot reach one line wraps to 2", () => {
+    // Invoice tax column: 17.3mm at 9pt bold wraps Tiền/thuế/
+    // GTGT (3 lines, inflating the whole header row); at the
+    // 7.5pt floor it wraps Tiền thuế/GTGT (2 lines).
+    expect(headerLines("Tiền thuế GTGT", 17.3, 1.41, 9)).toBe(3);
+    const fitted = fitHeaderFontPt("Tiền thuế GTGT", 17.3, 1.41, 9);
+    expect(fitted).toBeLessThan(9);
+    expect(fitted).toBeGreaterThanOrEqual(7.5);
+    expect(headerLines("Tiền thuế GTGT", 17.3, 1.41, fitted))
+      .toBe(2);
+  });
+  it("2-line header keeps the authored size", () => {
+    expect(headerLines("Đơn vị tính", 14.2, 1.41, 9)).toBe(2);
+    expect(fitHeaderFontPt("Đơn vị tính", 14.2, 1.41, 9)).toBe(9);
+  });
+});

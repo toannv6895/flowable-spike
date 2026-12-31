@@ -67,6 +67,22 @@ describe("property compact composite rows", () => {
     }
   });
 
+  it("cell padding inputs are fillable: no mm addon starving them", () => {
+    // Measured on the real designer (320px panel, 159px control
+    // column): caption+input+mm-addon x2 squeezed the horizontal
+    // padding input to 0px wide (fill timeout, value never set)
+    // and the vertical one to 10.9px. The unit lives in the row
+    // label instead, like the min/max/flex captioned fields.
+    const at = tsx.indexOf("table.cell-padding");
+    const row = tsx.slice(tsx.lastIndexOf("cellPaddingGroup", at), at);
+    expect(row).toContain("reportTable.cellPadding");
+    expect(row).not.toContain("addonAfter");
+    expect(designerMessages.vi["reportDesigner.cellPaddingGroup"])
+      .toBe("Đệm ô (mm)");
+    expect(designerMessages.en["reportDesigner.cellPaddingGroup"])
+      .toBe("Cell padding (mm)");
+  });
+
   it("image upload: source mode and file picker stay distinct", () => {
     // Segmented UPLOAD/DATA switches expression; the file button
     // writes the static image. Different handlers, both kept;
