@@ -8180,6 +8180,8 @@ export default function ReportDesigner({
               if (key === "delete") deleteSelection();
             },
           }}>
+            {/* Không bọc Tooltip trong Dropdown (trigger lồng nhau
+                dễ vỡ); title gốc là tooltip duy nhất ở đây. */}
             <Button type="text" size="small" className="rd-icon-btn"
               aria-label={t('reportDesigner.elementActions')} title={t('reportDesigner.elementActions')}
               icon={<MoreOutlined aria-hidden />} />
@@ -8191,13 +8193,22 @@ export default function ReportDesigner({
           <Input size="small"
             prefix={<SearchOutlined aria-hidden />}
             suffix={propQuery ? (
-              <Button type="text" size="small" className="rd-search-clear"
-                aria-label={t('reportDesigner.clearSearch')} title={t('reportDesigner.clearSearch')}
-                icon={<CloseCircleOutlined aria-hidden />}
-                onClick={() => setPropQuery("")} />
+              <Tooltip title={t('reportDesigner.clearSearch')}
+                mouseEnterDelay={0.4}>
+                <Button type="text" size="small" className="rd-search-clear"
+                  aria-label={t('reportDesigner.clearSearch')}
+                  icon={<CloseCircleOutlined aria-hidden />}
+                  onClick={() => setPropQuery("")} />
+              </Tooltip>
             ) : undefined}
             placeholder={t('reportDesigner.searchProperties')} aria-label={t('reportDesigner.searchProperties')}
             value={propQuery}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && propQuery) {
+                e.preventDefault();
+                setPropQuery("");
+              }
+            }}
             onChange={(e) => setPropQuery(e.target.value)} />
         </span>
         <Segmented size="small" className="rd-prop-mode"
