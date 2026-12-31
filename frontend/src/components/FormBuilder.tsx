@@ -20,7 +20,7 @@ import {
   MailOutlined,
   QrcodeOutlined,
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
-  SwapOutlined,
+  SwapOutlined, BorderOutlined,
 } from '@ant-design/icons';
 import { Drawer } from 'antd';
 import { DataSourcePicker } from './datasource/DataSourcePicker';
@@ -73,7 +73,11 @@ import {
   reconcilePreviewData,
   removeComponent,
   removeOutcome,
+  advancedPaletteItems,
   canvasDisplayText,
+  isAdvancedPaletteType,
+  PaletteMode,
+  popularPaletteItems,
   searchPalette,
   shortPaletteLabel,
   SIMPLE_CONDITION_OPS,
@@ -82,6 +86,7 @@ import {
   updateOutcome,
   withLocalizedValue,
 } from '../formspike/builder';
+import { nearestInsertionIndex } from '../formspike/dndGeometry';
 import { FormHandlers } from '../formspike/env';
 import {
   extractProblems,
@@ -265,6 +270,9 @@ export function FormBuilder({
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
+  // UI loop v7.4 pilot: Cơ bản = Phổ biến + nhóm thường; Nâng cao
+  // hiện thêm nhóm thành phần nâng cao và mở tab Nâng cao ở inspector.
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>('basic');
   // UI9B palette desktop: chỉ mở sẵn 2 nhóm dùng nhiều nhất để mọi
   // tiêu đề nhóm vừa một màn hình (không pill cuộn che tile cuối);
   // tìm kiếm vẫn mở mọi nhóm có kết quả.
@@ -276,6 +284,9 @@ export function FormBuilder({
   // khi người dùng bật tay bằng nút lưới. Số cột chỉ hiện khi hover/
   // canh (CSS .builder-grid-label).
   const [showGrid, setShowGrid] = useState(false);
+  // P1-5a canvas phẳng: khung thành phần mặc định TẮT, chrome chỉ
+  // hiện khi hover/chọn/focus; bật tay khi cần xem cấu trúc.
+  const [showFrames, setShowFrames] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>('fit');
@@ -790,6 +801,21 @@ export function FormBuilder({
     );
   });
 
+  const renderPaletteTile = (item: (typeof PALETTE)[number]) => (
+    <Btn variant="ghost" key={item.type} className="builder-palette-tile" data-align-item draggable aria-label={resolveLabel(item.label, locale)} title={resolveLabel(item.label, locale)} onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })} onDragEnd={endDrag} onClick={() => addFromPalette(item.type)}>
+      <span className="builder-palette-tile-icon" aria-hidden>
+        <PaletteTypeIcon type={item.type} />
+      </span>
+      <span className="builder-palette-tile-label"
+        title={resolveLabel(item.label, locale)}>
+        {shortPaletteLabel(item, locale)}
+      </span>
+    </Btn>
+  );
+  const popularItems = popularPaletteItems(modelType);
+  const advancedItems = advancedPaletteItems(modelType);
+  const popularTypes = new Set(popularItems.map((item) => item.type));
+
   return (
     <div className="form-builder-root">
       <style>{LOCAL_CSS}</style>
@@ -857,7 +883,8 @@ export function FormBuilder({
         </div>
       ) : (
         <div className={`builder-layout${leftCollapsed ? ' left-collapsed' : ''}`
-          + `${rightCollapsed ? ' right-collapsed' : ''}`}>
+          + `${rightCollapsed ? ' right-collapsed' : ''}`
+          + `${showFrames ? ' show-frames' : ''}`}>
           {leftCollapsed ? (
             <BuilderPanelRail label={tr('formBuilder.openPaletteTree')}
               onExpand={() => setLeftCollapsed(false)} />
@@ -895,9 +922,40 @@ export function FormBuilder({
                 onChange={(event) => setPaletteQuery(event.target.value)}  />
               <Hint text={tr('formBuilder.dragOrClickToAddCtrlZ')} />
             </div>
+            <div className="builder-palette-mode" role="group"
+              aria-label={tr('formBuilder.paletteMode')}>
+              <Btn variant="ghost" aria-pressed={paletteMode === 'basic'}
+                className={`builder-palette-mode-btn${paletteMode === 'basic' ? ' active' : ''}`}
+                title={tr('formBuilder.paletteModeBasicHint')}
+                onClick={() => setPaletteMode('basic')}>
+                {tr('formBuilder.basic')}
+              </Btn>
+              <Btn variant="ghost" aria-pressed={paletteMode === 'advanced'}
+                className={`builder-palette-mode-btn${paletteMode === 'advanced' ? ' active' : ''}`}
+                title={tr('formBuilder.paletteModeAdvancedHint')}
+                onClick={() => setPaletteMode('advanced')}>
+                {tr('common.advanced')} +{advancedItems.length}
+              </Btn>
+            </div>
+            {!paletteQuery.trim() && (
+              <div className="builder-palette-group builder-palette-popular">
+                <div className="builder-palette-group-title builder-palette-section-title">
+                  <span>{tr('formBuilder.popular')}</span>
+                  <span className="muted">({popularItems.length})</span>
+                </div>
+                <div className="builder-palette-grid">
+                  {popularItems.map(renderPaletteTile)}
+                </div>
+              </div>
+            )}
             {PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery, modelType)
-                .filter((item) => paletteGroupOf(item.type) === group.id);
+                .filter((item) => paletteGroupOf(item.type) === group.id)
+                // Không tìm kiếm: Phổ biến đã hiện ở trên, thành phần
+                // nâng cao chỉ hiện trong nhóm Nâng cao khi bật chế độ.
+                .filter((item) => paletteQuery.trim()
+                  || (!popularTypes.has(item.type)
+                    && !isAdvancedPaletteType(item.type)));
               if (items.length === 0) return null;
               // Đang tìm kiếm thì luôn mở nhóm để thấy kết quả.
               const collapsed = !paletteQuery.trim()
@@ -916,22 +974,23 @@ export function FormBuilder({
                   </Btn>
                   {!collapsed && (
                     <div className="builder-palette-grid">
-                      {items.map((item) => (
-                        <Btn variant="ghost" key={item.type} className="builder-palette-tile" data-align-item draggable aria-label={resolveLabel(item.label, locale)} title={resolveLabel(item.label, locale)} onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })} onDragEnd={endDrag} onClick={() => addFromPalette(item.type)}>
-                          <span className="builder-palette-tile-icon" aria-hidden>
-                            <PaletteTypeIcon type={item.type} />
-                          </span>
-                          <span className="builder-palette-tile-label"
-                            title={resolveLabel(item.label, locale)}>
-                            {shortPaletteLabel(item, locale)}
-                          </span>
-                        </Btn>
-                      ))}
+                      {items.map(renderPaletteTile)}
                     </div>
                   )}
                 </div>
               );
             })}
+            {!paletteQuery.trim() && paletteMode === 'advanced' && (
+              <div className="builder-palette-group builder-palette-advanced">
+                <div className="builder-palette-group-title builder-palette-section-title">
+                  <span>{tr('common.advanced')}</span>
+                  <span className="muted">(+{advancedItems.length})</span>
+                </div>
+                <div className="builder-palette-grid">
+                  {advancedItems.map(renderPaletteTile)}
+                </div>
+              </div>
+            )}
             {searchPalette(paletteQuery, modelType).length === 0 && (
               <p className="muted" style={{ fontSize: 12 }}>
                 {tr('formBuilder.noMatchFor')}{paletteQuery}”.
@@ -946,6 +1005,7 @@ export function FormBuilder({
               <h3 style={{ margin: 0 }}>{tr('formBuilder.canvas')} <span className="badge">{schema.components.length}</span></h3>
               <span className="builder-history">
                 <DsIconBtn label={tr('formBuilder.grid')} icon={<CanonicalIcon action="grid" />} dataIcon="domain:grid" active={showGrid} onClick={() => setShowGrid((value) => !value)} />
+                <DsIconBtn label={tr('formBuilder.showFrames')} icon={<BorderOutlined />} dataIcon="domain:frames" active={showFrames} onClick={() => setShowFrames((value) => !value)} />
                 <BuilderCanvasControls
                   leftCollapsed={leftCollapsed}
                   rightCollapsed={rightCollapsed}
@@ -1045,6 +1105,7 @@ export function FormBuilder({
                 value={propQuery}
                 onChange={(event) => setPropQuery(event.target.value)}  />
               <PropertyPanel
+                paletteMode={paletteMode}
                 identity={identity}
                 locale={locale}
                 component={selected}
@@ -2923,7 +2984,8 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
   </>);
 }
 
-function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
+function PropertyPanel({ paletteMode, identity, locale, component, components, variables, onPatch }: {
+  paletteMode: PaletteMode;
   identity: Identity;
   locale: Locale;
   component: FormComponent;
@@ -2938,6 +3000,11 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
     'currency', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
     'codeEditor', 'chatThread'].includes(component.type);
   const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style' | 'validation' | 'event'>('basic');
+  // Chế độ palette lái tab inspector: bật Nâng cao ở panel trái thì
+  // mục Nâng cao bên phải mở theo (và ngược lại), thay đổi thấy rõ.
+  useEffect(() => {
+    setPropTab(paletteMode === 'advanced' ? 'advanced' : 'basic');
+  }, [paletteMode]);
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
     'masterDetail', 'gridData', 'dataObjectSelect', 'serviceModelSelect',
     'serviceButton', 'serviceModelTable', 'list', 'lookup', 'tagbox',
@@ -5852,7 +5919,15 @@ function BuilderList(props: BuilderListProps) {
         event.preventDefault();
         event.stopPropagation();
         if (event.target === event.currentTarget) {
-          props.onDragOverTarget(endTarget);
+          // P1-5b: nền danh sách (khe/cột trống/giấy trống) chèn
+          // theo điểm gần nhất của con trỏ, không append cuối âm thầm.
+          const rects = Array.from(
+            event.currentTarget.querySelectorAll(':scope > .builder-item'),
+          ).map((el) => el.getBoundingClientRect());
+          props.onDragOverTarget({
+            parentId, tabIndex, listKey,
+            index: nearestInsertionIndex(rects, event.clientX, event.clientY),
+          });
         }
       }}
       onDrop={(event) => {
@@ -6005,7 +6080,7 @@ function BuilderItem(props: BuilderListProps & {
     window.addEventListener('pointerup', onUp);
   };
   return (
-    <div data-align-item
+    <div data-align-item data-component-type={component.type}
       className={`builder-item${component.id === selectedId ? ' selected' : ''}`
         + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
         + `${resizingSpan !== null ? ' resizing' : ''}`

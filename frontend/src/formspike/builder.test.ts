@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collectPayload, formVariables } from './antdAdapter';
 import {
+  advancedPaletteItems,
   boundComponents,
   buildSimpleCondition,
   collectVariables,
@@ -10,8 +11,10 @@ import {
   insertComponent,
   isComplexCondition,
   localizedValue,
+  isAdvancedPaletteType,
   moveComponent,
   patchSection,
+  popularPaletteItems,
   PALETTE,
   parseSimpleCondition,
   removeComponent,
@@ -659,5 +662,22 @@ describe('wave2 form-page ui-3: patchSection section condition editor', () => {
     expect(patchSection(text('x', 'v'), 0, { disabled: true })).toBeNull();
     expect(patchSection(tabs, 5, { disabled: true })).toBeNull();
     expect(patchSection(tabs, -1, { disabled: true })).toBeNull();
+  });
+});
+
+describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
+  it('Phổ biến có 12 thành phần cho cả Form và Page, không trùng Nâng cao', () => {
+    for (const modelType of ['form', 'page'] as const) {
+      const popular = popularPaletteItems(modelType);
+      expect(popular).toHaveLength(12);
+      expect(popular.some((item) => isAdvancedPaletteType(item.type))).toBe(false);
+    }
+  });
+
+  it('nhóm Nâng cao Form đủ 8, Page 7 (không có userEventListenerButton)', () => {
+    expect(advancedPaletteItems('form')).toHaveLength(8);
+    expect(advancedPaletteItems('page')).toHaveLength(7);
+    expect(advancedPaletteItems('form').map((item) => item.type))
+      .toContain('codeEditor');
   });
 });

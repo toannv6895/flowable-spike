@@ -395,6 +395,36 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 }
 .builder-palette-tile:active { cursor: grabbing; transform: scale(.97); }
 .builder-palette-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* UI loop v7.4 pilot: segmented Cơ bản/Nâng cao đầu panel trái;
+   nhóm Nâng cao có viền nhấn để thấy rõ khi bật. */
+.builder-palette-mode {
+  display: flex; gap: 2px; margin: 0 0 10px; padding: 2px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px;
+}
+button.builder-palette-mode-btn {
+  flex: 1; background: transparent; border: none; color: var(--muted);
+  border-radius: 6px; padding: 5px 8px; font-size: 12px; font-weight: 600;
+  justify-content: center;
+}
+button.builder-palette-mode-btn:hover { color: var(--text); }
+button.builder-palette-mode-btn.active {
+  background: var(--accent); color: var(--ds-surface);
+}
+button.builder-palette-mode-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.builder-palette-section-title {
+  display: flex; align-items: center; gap: 5px; width: 100%;
+  padding: 4px 2px; margin: 6px 0;
+  font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted);
+}
+.builder-palette-advanced {
+  border: 1px solid var(--accent); border-radius: 10px;
+  padding: 2px 8px 10px; margin-top: 4px;
+}
+.builder-palette-advanced .builder-palette-section-title { color: var(--accent); }
 .builder-palette-tile-icon { font-size: 20px; line-height: 1; color: var(--accent); }
 .builder-palette-tile-label {
   font-size: 11px; line-height: 1.25; text-align: center; color: var(--text);
@@ -7010,3 +7040,44 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-preview-button-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
 .wa-preview-button{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:92px;padding:12px;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;background:var(--ds-surface);font-size:13px;font-weight:600;box-sizing:border-box}
 .wa-preview-button .wa-nav-icon{font-size:20px}
+
+/* ===== UI loop v7.4 R1: canvas phẳng P1-5a (nguồn sự thật cuối) =====
+   Element thường KHÔNG panel/viền/nền thường trực như runtime phẳng;
+   chrome chỉ khi hover/chọn/focus/kéo. Padding giữ nguyên để vùng
+   hit chọn/kéo/thả không đổi và không layout shift. Chỉ container
+   thật (panel/tabs/wizard/accordion/subform/modal/sidePanel) giữ
+   khung nhẹ; card runtime thật (kpi/chart/datatable) giữ style riêng
+   của chúng, không cộng thêm panel bao ngoài. Toggle "Hiện khung
+   thành phần" (.show-frames) bật lại khung cấu trúc khi cần. */
+.builder-item{
+  border:1px solid transparent;background:transparent;
+  box-shadow:none;border-radius:8px;
+}
+.builder-item:hover{border-color:var(--ds-frame)}
+.builder-item:focus-within{border-color:var(--ds-frame)}
+.builder-item.selected{
+  border-color:var(--ds-primary);outline:2px solid var(--ds-primary);
+  outline-offset:1px;box-shadow:none;
+}
+.builder-item[data-component-type="panel"],
+.builder-item[data-component-type="tabs"],
+.builder-item[data-component-type="wizard"],
+.builder-item[data-component-type="accordion"],
+.builder-item[data-component-type="subform"],
+.builder-item[data-component-type="modal"],
+.builder-item[data-component-type="sidePanel"]{
+  border-color:var(--ds-frame);background:var(--ds-surface);
+}
+.builder-nested{
+  border:1px dashed transparent;background:transparent;
+}
+.builder-item:hover .builder-nested,
+.builder-item.selected .builder-nested{
+  border-color:var(--ds-frame);
+}
+.builder-layout.show-frames .builder-item{
+  border-color:var(--ds-frame);background:var(--ds-surface);
+}
+.builder-layout.show-frames .builder-nested{
+  border-color:var(--ds-frame);background:var(--bg);
+}

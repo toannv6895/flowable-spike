@@ -153,6 +153,45 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel','allocationPanel','ledgerHistory'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action','commandBar'] },
 ];
+/**
+ * Chế độ palette Cơ bản/Nâng cao (UI loop v7.4, pilot slice 1):
+ * Cơ bản chỉ hiện nhóm Phổ biến + các nhóm thường; 8 thành phần
+ * nâng cao (biểu thức/dịch vụ/sự kiện/truy vấn/nhúng...) chỉ xuất
+ * hiện trong nhóm "Nâng cao" có tiêu đề khi bật chế độ Nâng cao,
+ * để bấm Nâng cao thấy thay đổi rõ ràng. Tìm kiếm luôn tra toàn bộ
+ * palette bất kể chế độ (không giấu kết quả người dùng đang tìm).
+ */
+export type PaletteMode = 'basic' | 'advanced';
+export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
+  'codeEditor', 'expressionButton', 'serviceButton',
+  'userEventListenerButton', 'queryBuilder', 'iframe',
+  'validationPanel', 'auditDiff',
+];
+export const PALETTE_POPULAR_TYPES: Record<'form' | 'page', ComponentType[]> = {
+  form: ['text', 'textarea', 'number', 'currency', 'date', 'select',
+    'checkbox', 'switch', 'file', 'heading', 'panel', 'button'],
+  page: ['heading', 'textDisplay', 'badge', 'datatable', 'kpi', 'chart',
+    'queryTable', 'taskList', 'panel', 'tabs', 'image', 'button'],
+};
+export function isAdvancedPaletteType(type: ComponentType): boolean {
+  return PALETTE_ADVANCED_TYPES.includes(type);
+}
+export function popularPaletteItems(
+  modelType: 'form' | 'page' = 'form',
+): PaletteItem[] {
+  const byType = new Map(paletteFor(modelType).map((item) => [item.type, item]));
+  return PALETTE_POPULAR_TYPES[modelType]
+    .map((type) => byType.get(type))
+    .filter((item): item is PaletteItem => Boolean(item));
+}
+export function advancedPaletteItems(
+  modelType: 'form' | 'page' = 'form',
+): PaletteItem[] {
+  const byType = new Map(paletteFor(modelType).map((item) => [item.type, item]));
+  return PALETTE_ADVANCED_TYPES
+    .map((type) => byType.get(type))
+    .filter((item): item is PaletteItem => Boolean(item));
+}
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
   text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Đoạn dài', en: 'Textarea' },
