@@ -7105,3 +7105,10 @@ html[data-a11y-focus="strong"] :focus-visible {
   }
   .builder-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* UI loop R6 P1-5b: danh sách canvas giãn hết giấy desktop để giấy
+   trống phía dưới cũng là vùng thả theo điểm gần nhất, không còn
+   vùng chết ngoài .builder-canvas (min-height cũ 180px). */
+@media (min-width:761px){
+  .builder-paper .builder-canvas{min-height:calc(100dvh - 308px)}
+}
