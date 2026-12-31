@@ -128,7 +128,9 @@ import { definitionSourceText } from "./sourcePanelLogic";
 import {
   ReportBarcode, ReportImage, ReportQrCode,
 } from "./ReportMedia";
-import { buildGroupRowPlan, displayModeOf } from "./groupDisplay";
+import {
+  buildGroupRowPlan, displayModeOf, nestedConfigOf,
+} from "./groupDisplay";
 import {
   addComputedTableColumn, addTableColumn, deleteTableColumn,
   moveTableColumn, repairTableReferences,
@@ -1596,6 +1598,131 @@ export default function ReportDesigner({
             * 14,
           (element.table?.rows?.header?.minHeightMm ?? 0)
             * 96 / 25.4);
+        const nestedGroup = canvasGroups.length === 1
+          ? canvasGroups[0] : undefined;
+        const nested = nestedGroup
+          ? nestedConfigOf(nestedGroup) : undefined;
+        if (nestedGroup && nested && element.table) {
+          const byKey = new Map(element.table.columns
+            .map((c) => [c.key, c]));
+          const totalMm = nested.summaryLabelWidthMm
+            + nested.summaryColumns.reduce(
+              (sum, c) => sum + c.widthMm, 0);
+          const npct = (mm: number) => `${mm / totalMm * 100}%`;
+          const groupField = tableFields.find(
+            (f) => f.key === nestedGroup.field);
+          const cellText = (key: string, row: number) => {
+            const column = byKey.get(key);
+            const field = tableFields.find(
+              (f) => f.key === column?.expression.ref);
+            return enteredRows && field
+              ? formatEntered(field,
+                  enteredRows[row]?.[field.key])
+              : field ? sampleValue(field, row)
+              : column ? previewExpression(
+                  value, column.expression).text : "";
+          };
+          const grandRow = (
+            <span key="ngrand"
+              className="rd-table-row rd-table-foot"
+              data-nested-grand={nested.grandTotalPosition
+                ?? "BOTTOM"}
+              style={{ background: tStyle.footerBackgroundColor,
+                fontWeight: tStyle.footerBold ? 700 : 400 }}>
+              <span style={{ width: npct(
+                nested.summaryLabelWidthMm) }}>
+                {(nested.grandTotalPosition ?? "BOTTOM")
+                  === "BOTTOM"
+                  ? footerLabel?.text
+                    ?? t('reportDesigner.grandTotalLabel')
+                  : footerLabel?.text ?? ""}
+              </span>
+              {nested.summaryColumns.map((item) => (
+                <span key={item.key} data-col-key={item.key}
+                  style={{ width: npct(item.widthMm),
+                    textAlign: "right" }}>
+                  {byKey.get(item.key)
+                    ? footerSample(value, byKey.get(item.key)!,
+                        sampleRows) : ""}
+                </span>))}
+            </span>);
+          return (
+            <span data-display-mode="NESTED_SUMMARY"
+              data-group-modes="NESTED_SUMMARY"
+              className={`rd-table border-${tStyle.borderPreset.toLowerCase()}`}>
+              <span className="rd-table-sample-tag" aria-hidden>
+                {sampleRows?.length
+                  ? t('reportDesigner.sampleEnteredTag')
+                  : t('reportDesigner.samplePlaceholderTag')}
+              </span>
+              <span className="rd-table-row rd-table-head">
+                <span style={{ width: npct(
+                  nested.summaryLabelWidthMm), ...headStyle }}>
+                  {nested.summaryLabel || nestedGroup.label || ""}
+                </span>
+                {nested.summaryColumns.map((item) => (
+                  <span key={item.key} data-col-key={item.key}
+                    style={{ width: npct(item.widthMm),
+                      textAlign: "right", ...headStyle }}>
+                    {byKey.get(item.key)?.label ?? item.key}
+                  </span>))}
+              </span>
+              {(nested.grandTotalPosition ?? "BOTTOM") === "TOP"
+                && grandRow}
+              <span className="rd-table-row"
+                data-nested-group={nestedGroup.key}
+                style={{ background: tStyle.groupBackgroundColor }}>
+                <span style={{ width: npct(
+                  nested.summaryLabelWidthMm), fontWeight: 700,
+                  color: nested.groupValueColor }}>
+                  {groupField ? sampleValue(groupField, 0) : ""}
+                </span>
+                {nested.summaryColumns.map((item) => (
+                  <span key={item.key} data-col-key={item.key}
+                    style={{ width: npct(item.widthMm),
+                      textAlign: "right" }}>
+                    {byKey.get(item.key)
+                      ? footerSample(value, byKey.get(item.key)!,
+                          sampleRows) : ""}
+                  </span>))}
+              </span>
+              <span className="rd-table-row rd-table-head"
+                data-nested-detail-head="">
+                <span aria-hidden style={{ width: npct(
+                  nested.detailIndentMm) }} />
+                {nested.detailColumns.map((item) => (
+                  <span key={item.key} data-col-key={item.key}
+                    style={{ width: npct(item.widthMm),
+                      ...headStyle,
+                      background: nested
+                        .detailHeaderBackgroundColor
+                        ?? headStyle.background,
+                      color: nested.detailHeaderColor
+                        ?? headStyle.color }}>
+                    {byKey.get(item.key)?.label ?? item.key}
+                  </span>))}
+              </span>
+              {[0, 1].map((row) => (
+                <span key={row}
+                  className="rd-table-row rd-table-sample"
+                  style={tStyle.zebra ? {
+                    background: row % 2 === 0
+                      ? tStyle.oddRowColor
+                      : tStyle.evenRowColor } : undefined}>
+                  <span aria-hidden style={{ width: npct(
+                    nested.detailIndentMm) }} />
+                  {nested.detailColumns.map((item) => (
+                    <span key={item.key} data-col-key={item.key}
+                      style={{ width: npct(item.widthMm),
+                        textAlign: byKey.get(item.key)?.align
+                          === "RIGHT" ? "right" : "left" }}>
+                      {cellText(item.key, row)}
+                    </span>))}
+                </span>))}
+              {(nested.grandTotalPosition ?? "BOTTOM") !== "TOP"
+                && grandRow}
+            </span>);
+        }
         return (
           <span data-display-mode={innermost
               ? displayModeOf(innermost) : undefined}
@@ -4779,10 +4906,143 @@ export default function ReportDesigner({
                 label: t('reportDesigner.groupDisplayMasterDetail') },
               { value: "MERGE_ROWS",
                 label: t('reportDesigner.groupDisplayMergeRows') },
+              { value: "NESTED_SUMMARY",
+                label: t('reportDesigner.groupDisplayNested') },
             ]}
             onChange={(displayMode) => emit(setGroupDisplayMode(
               value, group.key,
-              displayMode as "MASTER_DETAIL" | "MERGE_ROWS"))} />
+              displayMode as "MASTER_DETAIL" | "MERGE_ROWS"
+                | "NESTED_SUMMARY"))} />
+          {displayModeOf(group) === "NESTED_SUMMARY"
+            && group.nested && (() => {
+            const nested = group.nested;
+            const tableColumns = (value.bands
+              .find((b) => b.type === "DETAIL")?.elements
+              .find((e) => e.type === "TABLE")?.table?.columns ?? [])
+              .filter((c) => c.visible !== false && !c.dynamic
+                && c.contentType !== "IMAGE");
+            const patchNested = (
+              patch: Partial<typeof nested>) => emit({
+              ...value,
+              groups: (value.groups ?? []).map((g) =>
+                g.key === group.key
+                  ? { ...g, nested: { ...nested, ...patch } }
+                  : g),
+            });
+            const widthOf = (list: typeof nested.summaryColumns,
+              key: string) => list.find((c) => c.key === key)
+              ?.widthMm ?? 30;
+            const withKeys = (
+              list: typeof nested.summaryColumns,
+              keys: string[]) => keys.map((key) => ({
+              key, widthMm: widthOf(list, key) }));
+            const widthInputs = (
+              list: typeof nested.summaryColumns,
+              prop: "summaryColumns" | "detailColumns") =>
+              list.map((item) => {
+                const column = tableColumns.find(
+                  (c) => c.key === item.key);
+                return (
+                  <InputNumber key={`${prop}-${item.key}`}
+                    size="small" disabled={locked} min={5} max={400}
+                    step={0.5} value={item.widthMm}
+                    aria-label={t(
+                      'reportDesigner.nestedColumnWidth',
+                      [column?.label ?? item.key])}
+                    onChange={(widthMm) => {
+                      if (typeof widthMm !== "number") return;
+                      patchNested({ [prop]: list.map((c) =>
+                        c.key === item.key
+                          ? { ...c, widthMm } : c) });
+                    }} />);
+              });
+            return (<>
+              <Input size="small" disabled={locked}
+                aria-label={t('reportDesigner.nestedSummaryLabel')}
+                placeholder={t(
+                  'reportDesigner.nestedSummaryLabel')}
+                value={nested.summaryLabel ?? ""}
+                onChange={(e) => patchNested(
+                  { summaryLabel: e.target.value })} />
+              <Select size="small" mode="multiple" disabled={locked}
+                aria-label={t(
+                  'reportDesigner.nestedSummaryColumns')}
+                placeholder={t(
+                  'reportDesigner.nestedSummaryColumns')}
+                value={nested.summaryColumns.map((c) => c.key)}
+                options={tableColumns
+                  .filter((c) => c.groupFooterExpression
+                    && c.footerExpression)
+                  .map((c) => ({ value: c.key, label: c.label }))}
+                onChange={(keys) => patchNested({
+                  summaryColumns: withKeys(
+                    nested.summaryColumns, keys) })} />
+              <Select size="small" mode="multiple" disabled={locked}
+                aria-label={t(
+                  'reportDesigner.nestedDetailColumns')}
+                placeholder={t(
+                  'reportDesigner.nestedDetailColumns')}
+                value={nested.detailColumns.map((c) => c.key)}
+                options={tableColumns.map((c) => ({
+                  value: c.key, label: c.label }))}
+                onChange={(keys) => patchNested({
+                  detailColumns: withKeys(
+                    nested.detailColumns, keys) })} />
+              <InputNumber size="small" disabled={locked}
+                min={10} max={400} step={0.5}
+                aria-label={t(
+                  'reportDesigner.nestedColumnWidth',
+                  [t('reportDesigner.nestedSummaryLabel')])}
+                value={nested.summaryLabelWidthMm}
+                onChange={(summaryLabelWidthMm) => {
+                  if (typeof summaryLabelWidthMm === "number") {
+                    patchNested({ summaryLabelWidthMm });
+                  }
+                }} />
+              {widthInputs(nested.summaryColumns,
+                "summaryColumns")}
+              {widthInputs(nested.detailColumns,
+                "detailColumns")}
+              <InputNumber size="small" disabled={locked}
+                min={0} max={40} step={0.5}
+                aria-label={t(
+                  'reportDesigner.nestedDetailIndent')}
+                value={nested.detailIndentMm}
+                onChange={(detailIndentMm) => {
+                  if (typeof detailIndentMm === "number") {
+                    patchNested({ detailIndentMm });
+                  }
+                }} />
+              <Segmented size="small" disabled={locked}
+                aria-label={t(
+                  'reportDesigner.nestedGrandPosition')}
+                value={nested.grandTotalPosition ?? "BOTTOM"}
+                options={[
+                  { value: "TOP", label: t(
+                    'reportDesigner.nestedGrandTop') },
+                  { value: "BOTTOM", label: t(
+                    'reportDesigner.nestedGrandBottom') },
+                ]}
+                onChange={(grandTotalPosition) => patchNested({
+                  grandTotalPosition: grandTotalPosition as
+                    "TOP" | "BOTTOM" })} />
+              <input type="color" className="rd-color"
+                disabled={locked}
+                aria-label={t(
+                  'reportDesigner.nestedDetailHeaderColor')}
+                value={nested.detailHeaderBackgroundColor
+                  ?? "#ffffff"}
+                onChange={(e) => patchNested({
+                  detailHeaderBackgroundColor: e.target.value })} />
+              <input type="color" className="rd-color"
+                disabled={locked}
+                aria-label={t(
+                  'reportDesigner.nestedGroupValueColor')}
+                value={nested.groupValueColor ?? "#000000"}
+                onChange={(e) => patchNested({
+                  groupValueColor: e.target.value })} />
+            </>);
+          })()}
           {displayModeOf(group) === "MERGE_ROWS" && (
             <Select size="small" mode="multiple" disabled={locked}
               aria-label={t('reportDesigner.groupMergeColumns')}

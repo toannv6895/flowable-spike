@@ -688,7 +688,8 @@ public final class JasperDesignCompiler {
         // group fields lead the sort fields (declared direction
         // when present) and the declared sort orders within group.
         java.util.Set<String> emitted = new java.util.HashSet<>();
-        if (ReportGroupMerge.hasMergeGroup(definition)) {
+        if (ReportGroupMerge.hasMergeGroup(definition)
+                || ReportGroupMerge.hasNestedGroup(definition)) {
             Map<String, String> declared = new LinkedHashMap<>();
             for (Map<String, Object> sort
                     : list(dataset.get("sort"))) {
@@ -999,6 +1000,20 @@ public final class JasperDesignCompiler {
         boolean hasTitle = bands.stream()
                 .anyMatch(b -> "TITLE".equals(str(b.get("type"))));
         String headerMode = table == null ? "NONE" : headerMode(table);
+        Map<String, Object> nestedGroup = table == null ? null
+                : ReportGroupMerge.nestedGroup(definition);
+        boolean nested = nestedGroup != null;
+        boolean nestedGrandTop = nested && "TOP".equals(
+                ReportGroupMerge.nestedString(nestedGroup,
+                        "grandTotalPosition"));
+        if (nested) {
+            // Summary header (+ grand total at TOP) prints once
+            // above the first group; the group header band
+            // (summary row + detail header) reprints on
+            // continuation pages. A repeating page header would
+            // repeat the grand total on every page.
+            headerMode = "FIRST";
+        }
         // Master-detail band flow: when the innermost group carries an
         // authored GROUP_HEADER (Khach hang / So chung tu / Ngay), the
         // column header belongs under that band, not in the page
@@ -1053,10 +1068,16 @@ public final class JasperDesignCompiler {
                         : jr);
                 case "SUMMARY" -> design.setSummary(table != null
                         && "SUMMARY".equals(footerMode(table))
+                        && !nestedGrandTop
                         ? mergeSummary(ctx, jr, table) : jr);
                 case "NO_DATA" -> design.setNoData(jr);
                 case "DETAIL" -> ((JRDesignSection) design.getDetailSection()).addBand(jr);
                 case "GROUP_HEADER" -> {
+                    if (nested) {
+                        // Synthesized below; authored group bands
+                        // are rejected by the validator.
+                        break;
+                    }
                     boolean carriesHeader = headerGroupKey != null
                             && headerGroupKey.equals(
                                     str(band.get("groupKey")));
@@ -1081,6 +1102,9 @@ public final class JasperDesignCompiler {
                     }
                 }
                 case "GROUP_FOOTER" -> {
+                    if (nested) {
+                        break;
+                    }
                     JRDesignBand footer = table != null
                             && !"NONE".equals(footerMode(table))
                             ? mergeGroupFooter(ctx, jr, table,
@@ -1107,7 +1131,15 @@ public final class JasperDesignCompiler {
             design.setPageFooter(tableFooterBand(ctx, table, false,
                     null));
         }
-        if (table != null && !hasSummary
+        if (nested && groups.get(
+                str(nestedGroup.get("key"))) != null) {
+            ((JRDesignSection) groups
+                    .get(str(nestedGroup.get("key")))
+                    .getGroupHeaderSection()).addBand(
+                            nestedGroupHeaderBand(ctx, table,
+                                    nestedGroup));
+        }
+        if (table != null && !hasSummary && !nestedGrandTop
                 && "SUMMARY".equals(footerMode(table))
                 && hasFooter(table, "footerExpression")) {
             JRDesignBand summary = tableFooterBand(ctx, table,
@@ -1121,7 +1153,8 @@ public final class JasperDesignCompiler {
                 design.setSummary(merged);
             }
         }
-        if (table != null && !"NONE".equals(footerMode(table))
+        if (table != null && !nested
+                && !"NONE".equals(footerMode(table))
                 && hasFooter(table, "groupFooterExpression")) {
             // Subtotal at every group level, reset by that level;
             // levels with a user GROUP_FOOTER band already got the
@@ -3579,6 +3612,12 @@ public final class JasperDesignCompiler {
     private void addTableColumns(Ctx ctx,
                                  java.util.function.Consumer<JRDesignElement> group,
                                  Map<String, Object> element) {
+        Map<String, Object> nestedGroup = nestedGroupOf(ctx);
+        if (nestedGroup != null) {
+            addNestedDetailColumns(ctx, group, element,
+                    nestedGroup);
+            return;
+        }
         ReportTableLayout.Parsed parsed = tableLayout(ctx, element);
         Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
         TableStyle style = tableStyle(element);
@@ -3721,8 +3760,350 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** NESTED_SUMMARY lowering (FLATTEN only): summary header
+     *  (+ grand total row at TOP) once, then per group a summary
+     *  row (group value + group aggregates) and an indented
+     *  detail sub-table with its own header/columns. */
+    private Map<String, Object> nestedGroupOf(Ctx ctx) {
+        return ReportGroupMerge.nestedGroup(ctx.definition());
+    }
+
+    private Map<String, Map<String, Object>> nestedColumnsByKey(
+            Map<String, Object> tableElement) {
+        Map<String, Map<String, Object>> byKey =
+                new LinkedHashMap<>();
+        for (Map<String, Object> column : list(
+                map(tableElement.get("table")).get("columns"))) {
+            byKey.put(str(column.get("key")), column);
+        }
+        return byKey;
+    }
+
+    private JRDesignBand nestedSummaryHeaderBand(Ctx ctx,
+            Map<String, Object> tableElement,
+            Map<String, Object> group) {
+        TableStyle style = tableStyle(tableElement);
+        int height = rowHeightPt(tableElement, "header");
+        int originX = pt(lengthMm(map(tableElement.get("x"))));
+        JRDesignBand band = new JRDesignBand();
+        band.setSplitType(SplitTypeEnum.PREVENT);
+        boolean grandTop = "TOP".equals(
+                ReportGroupMerge.nestedString(group,
+                        "grandTotalPosition"));
+        band.setHeight(height * (grandTop ? 2 : 1));
+        double labelWidth = ReportGroupMerge.nestedNumber(group,
+                "summaryLabelWidthMm", 40);
+        String label = ReportGroupMerge.nestedString(group,
+                "summaryLabel");
+        if (label == null || label.isBlank()) {
+            label = str(group.get("label"));
+        }
+        JRDesignTextField labelCell = stretchText(
+                label == null ? "" : label, originX, 0,
+                pt(labelWidth), height, "base", "LEFT", null,
+                style.headerBold());
+        labelCell.setKey("nsummary:__label");
+        labelCell.setTextAdjust(
+                net.sf.jasperreports.engine.type.TextAdjustEnum
+                        .CUT_TEXT);
+        applyTableCell(labelCell, style, CellRole.HEADER, true,
+                false);
+        band.addElement(labelCell);
+        Map<String, Map<String, Object>> byKey =
+                nestedColumnsByKey(tableElement);
+        var summaryColumns = ReportGroupMerge.nestedColumns(
+                group, "summaryColumns");
+        double xMm = labelWidth;
+        for (int i = 0; i < summaryColumns.size(); i++) {
+            Map<String, Object> item = summaryColumns.get(i);
+            Map<String, Object> column = byKey.get(
+                    str(item.get("key")));
+            double widthMm = item.get("widthMm") instanceof Number n
+                    ? n.doubleValue() : 30;
+            CellGeom cell = geom(originX, 0, xMm, widthMm);
+            JRDesignTextField head = stretchText(
+                    column == null ? ""
+                            : str(column.get("label")) == null
+                                    ? "" : str(column.get("label")),
+                    cell.x(), 0, cell.width(), height, "base",
+                    column == null
+                            || str(column.get("headerAlign")) == null
+                            ? "CENTER"
+                            : str(column.get("headerAlign")),
+                    null, style.headerBold());
+            head.setKey("nsummary:" + str(item.get("key")));
+            head.setTextAdjust(
+                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .CUT_TEXT);
+            applyTableCell(head, style, CellRole.HEADER, false,
+                    i == summaryColumns.size() - 1, null, column);
+            band.addElement(head);
+            xMm += widthMm;
+        }
+        if (grandTop) {
+            addNestedGrandRow(ctx, tableElement, group, band,
+                    height, height);
+        }
+        return band;
+    }
+
+    private void addNestedGrandRow(Ctx ctx,
+            Map<String, Object> tableElement,
+            Map<String, Object> group, JRDesignBand band,
+            int y, int height) {
+        TableStyle style = tableStyle(tableElement);
+        int originX = pt(lengthMm(map(tableElement.get("x"))));
+        double labelWidth = ReportGroupMerge.nestedNumber(group,
+                "summaryLabelWidthMm", 40);
+        Map<String, Object> footerLabel = map(
+                map(tableElement.get("table")).get("footerLabel"));
+        String labelText = footerLabel == null ? null
+                : str(footerLabel.get("text"));
+        boolean top = "TOP".equals(ReportGroupMerge.nestedString(
+                group, "grandTotalPosition"));
+        if (labelText == null && !top) {
+            labelText = defaultGrandTotalLabel(ctx.definition());
+        }
+        JRDesignTextField labelCell = stretchText(
+                labelText == null ? "" : labelText, originX, y,
+                pt(labelWidth), height, "base", "LEFT", null,
+                style.footerBold());
+        labelCell.setKey("ngrand:__label");
+        labelCell.setTextAdjust(
+                net.sf.jasperreports.engine.type.TextAdjustEnum
+                        .CUT_TEXT);
+        applyTableCell(labelCell, style, CellRole.FOOTER, true,
+                false);
+        band.addElement(labelCell);
+        Map<String, Map<String, Object>> byKey =
+                nestedColumnsByKey(tableElement);
+        var summaryColumns = ReportGroupMerge.nestedColumns(
+                group, "summaryColumns");
+        double xMm = labelWidth;
+        for (int i = 0; i < summaryColumns.size(); i++) {
+            Map<String, Object> item = summaryColumns.get(i);
+            Map<String, Object> column = byKey.get(
+                    str(item.get("key")));
+            double widthMm = item.get("widthMm") instanceof Number n
+                    ? n.doubleValue() : 30;
+            CellGeom cell = geom(originX, 0, xMm, widthMm);
+            boolean masked = column != null
+                    && ctx.tainted().contains("subtotal:"
+                            + str(tableElement.get("key")) + "."
+                            + str(item.get("key")));
+            Map<String, Object> expr = column == null ? Map.of()
+                    : map(column.get("footerExpression"));
+            JRDesignTextField field = textField(
+                    masked || expr.isEmpty() ? "\"***\"" : coalesceAggregate(
+                            ctx, expr, compileExpr(expr,
+                                    aggregate -> footerVariable(ctx,
+                                            aggregate, null,
+                                            ReportMath.patternScale(
+                                                    str(column.get(
+                                                            "format")))))),
+                    cell.x(), y, cell.width(), height, "base",
+                    masked || column == null ? null
+                            : str(column.get("format")),
+                    column == null ? "RIGHT"
+                            : str(column.get("align")), null);
+            if (top) {
+                // Title band evaluates before any row: delay to
+                // REPORT so the grand total is final.
+                field.setEvaluationTime(EvaluationTimeEnum.REPORT);
+            }
+            field.setKey("ngrand:" + str(item.get("key")));
+            applyTableCell(field, style, CellRole.FOOTER, false,
+                    i == summaryColumns.size() - 1, null, column);
+            band.addElement(field);
+            xMm += widthMm;
+        }
+    }
+
+    private JRDesignBand nestedGroupHeaderBand(Ctx ctx,
+            Map<String, Object> tableElement,
+            Map<String, Object> group) {
+        TableStyle style = tableStyle(tableElement);
+        int summaryHeight = rowHeightPt(tableElement, "groupHeader");
+        int detailHeadHeight = rowHeightPt(tableElement, "header");
+        int originX = pt(lengthMm(map(tableElement.get("x"))));
+        JRDesignBand band = new JRDesignBand();
+        band.setSplitType(SplitTypeEnum.PREVENT);
+        band.setHeight(summaryHeight + detailHeadHeight);
+        double labelWidth = ReportGroupMerge.nestedNumber(group,
+                "summaryLabelWidthMm", 40);
+        String field = str(group.get("field"));
+        String valueExpr = "($F{" + field + "} == null"
+                + " || String.valueOf($F{" + field
+                + "}).isBlank() ? "
+                + literal(emptyGroupLabel(ctx.definition()))
+                + " : String.valueOf($F{" + field + "}))";
+        JRDesignTextField valueCell = textField(valueExpr, originX,
+                0, pt(labelWidth), summaryHeight, "base", null,
+                "LEFT", null);
+        valueCell.setKey("ngroup:__value");
+        valueCell.setBold(true);
+        valueCell.setTextAdjust(
+                net.sf.jasperreports.engine.type.TextAdjustEnum
+                        .CUT_TEXT);
+        applyTableCell(valueCell, style, CellRole.GROUP_FOOTER,
+                true, false);
+        String groupValueColor = ReportGroupMerge.nestedString(
+                group, "groupValueColor");
+        if (groupValueColor != null) {
+            valueCell.setForecolor(color(groupValueColor, "#000000"));
+        }
+        band.addElement(valueCell);
+        Map<String, Map<String, Object>> byKey =
+                nestedColumnsByKey(tableElement);
+        var summaryColumns = ReportGroupMerge.nestedColumns(
+                group, "summaryColumns");
+        double xMm = labelWidth;
+        for (int i = 0; i < summaryColumns.size(); i++) {
+            Map<String, Object> item = summaryColumns.get(i);
+            Map<String, Object> column = byKey.get(
+                    str(item.get("key")));
+            double widthMm = item.get("widthMm") instanceof Number n
+                    ? n.doubleValue() : 30;
+            CellGeom cell = geom(originX, 0, xMm, widthMm);
+            boolean masked = column != null
+                    && ctx.tainted().contains("groupsubtotal:"
+                            + str(tableElement.get("key")) + "."
+                            + str(item.get("key")));
+            Map<String, Object> expr = column == null ? Map.of()
+                    : map(column.get("groupFooterExpression"));
+            JRDesignTextField fieldCell = textField(
+                    masked || expr.isEmpty() ? "\"***\""
+                            : coalesceAggregate(ctx, expr,
+                                    compileExpr(expr,
+                                            aggregate -> footerVariable(
+                                                    ctx, aggregate,
+                                                    str(group.get("key")),
+                                                    ReportMath.patternScale(
+                                                            str(column.get(
+                                                                    "format")))))),
+                    cell.x(), 0, cell.width(), summaryHeight, "base",
+                    masked || column == null ? null
+                            : str(column.get("format")),
+                    column == null ? "RIGHT"
+                            : str(column.get("align")), null);
+            // Group header evaluates at the first row of the
+            // group: delay to GROUP so the subtotal is final.
+            fieldCell.setEvaluationTime(EvaluationTimeEnum.GROUP);
+            fieldCell.setEvaluationGroup(str(group.get("key")));
+            fieldCell.setKey("ngroup:" + str(item.get("key")));
+            applyTableCell(fieldCell, style, CellRole.GROUP_FOOTER,
+                    false, i == summaryColumns.size() - 1, null,
+                    column);
+            band.addElement(fieldCell);
+            xMm += widthMm;
+        }
+        // Indented detail header row.
+        double indent = ReportGroupMerge.nestedNumber(group,
+                "detailIndentMm", 0);
+        var detailColumns = ReportGroupMerge.nestedColumns(
+                group, "detailColumns");
+        double dxMm = indent;
+        for (int i = 0; i < detailColumns.size(); i++) {
+            Map<String, Object> item = detailColumns.get(i);
+            Map<String, Object> column = byKey.get(
+                    str(item.get("key")));
+            double widthMm = item.get("widthMm") instanceof Number n
+                    ? n.doubleValue() : 30;
+            CellGeom cell = geom(originX, 0, dxMm, widthMm);
+            JRDesignTextField head = stretchText(
+                    column == null
+                            || str(column.get("label")) == null
+                            ? "" : str(column.get("label")),
+                    cell.x(), summaryHeight, cell.width(),
+                    detailHeadHeight, "base",
+                    column == null
+                            || str(column.get("headerAlign")) == null
+                            ? "LEFT"
+                            : str(column.get("headerAlign")),
+                    null, style.headerBold());
+            head.setKey("ndetailhead:" + str(item.get("key")));
+            head.setTextAdjust(
+                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .CUT_TEXT);
+            applyTableCell(head, style, CellRole.HEADER, i == 0,
+                    i == detailColumns.size() - 1, null, column);
+            String detailBg = ReportGroupMerge.nestedString(group,
+                    "detailHeaderBackgroundColor");
+            if (detailBg != null) {
+                head.setMode(ModeEnum.OPAQUE);
+                head.setBackcolor(color(detailBg, "#ffffff"));
+            }
+            String detailColor = ReportGroupMerge.nestedString(
+                    group, "detailHeaderColor");
+            if (detailColor != null) {
+                head.setForecolor(color(detailColor, "#000000"));
+            }
+            band.addElement(head);
+            dxMm += widthMm;
+        }
+        return band;
+    }
+
+    private void addNestedDetailColumns(Ctx ctx,
+            java.util.function.Consumer<JRDesignElement> group,
+            Map<String, Object> element,
+            Map<String, Object> nestedGroup) {
+        TableStyle style = tableStyle(element);
+        String detailStyle = detailStyleName(ctx, element, style);
+        int originX = pt(lengthMm(map(element.get("x"))));
+        int y = pt(lengthMm(map(element.get("y"))));
+        int height = rowHeightPt(element, "detail");
+        Map<String, Map<String, Object>> byKey =
+                nestedColumnsByKey(element);
+        double indent = ReportGroupMerge.nestedNumber(nestedGroup,
+                "detailIndentMm", 0);
+        var detailColumns = ReportGroupMerge.nestedColumns(
+                nestedGroup, "detailColumns");
+        double xMm = indent;
+        for (int i = 0; i < detailColumns.size(); i++) {
+            Map<String, Object> item = detailColumns.get(i);
+            Map<String, Object> column = byKey.get(
+                    str(item.get("key")));
+            double widthMm = item.get("widthMm") instanceof Number n
+                    ? n.doubleValue() : 30;
+            if (column != null) {
+                boolean masked = ctx.tainted().contains("column:"
+                        + str(element.get("key")) + "."
+                        + str(item.get("key")))
+                        || ctx.tainted().contains("field:"
+                                + str(item.get("key")));
+                CellGeom cell = geom(originX, 0, xMm, widthMm);
+                JRDesignTextField field = textField(
+                        masked ? "\"***\""
+                                : compileExpr(map(column.get(
+                                        "expression"))),
+                        cell.x(), y, cell.width(), height,
+                        detailStyle,
+                        masked ? null : str(column.get("format")),
+                        str(column.get("align")), element);
+                applyWrapMode(field, column);
+                if (!masked) {
+                    applyEvaluationTime(ctx, field,
+                            map(column.get("expression")));
+                }
+                applyTableCell(field, style, CellRole.DETAIL, i == 0,
+                        i == detailColumns.size() - 1,
+                        str(column.get("verticalAlign")), column);
+                field.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
+                        + str(item.get("key")));
+                group.accept(field);
+            }
+            xMm += widthMm;
+        }
+    }
+
     private JRDesignBand tableHeaderBand(Ctx ctx,
                                          Map<String, Object> tableElement) {
+        Map<String, Object> nestedGroup = nestedGroupOf(ctx);
+        if (nestedGroup != null) {
+            return nestedSummaryHeaderBand(ctx, tableElement,
+                    nestedGroup);
+        }
         ReportTableLayout.Parsed parsed = tableLayout(ctx, tableElement);
         Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
         TableStyle style = tableStyle(tableElement);
@@ -3984,6 +4365,16 @@ public final class JasperDesignCompiler {
                                          Map<String, Object> tableElement,
                                          boolean groupFooter,
                                          String resetGroupKey) {
+        Map<String, Object> nestedGroup = nestedGroupOf(ctx);
+        if (nestedGroup != null && !groupFooter) {
+            int height = rowHeightPt(tableElement, "footer");
+            JRDesignBand band = new JRDesignBand();
+            band.setSplitType(SplitTypeEnum.PREVENT);
+            band.setHeight(height);
+            addNestedGrandRow(ctx, tableElement, nestedGroup, band,
+                    0, height);
+            return band;
+        }
         ReportTableLayout.Parsed parsed = tableLayout(ctx, tableElement);
         Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
         TableStyle style = tableStyle(tableElement);

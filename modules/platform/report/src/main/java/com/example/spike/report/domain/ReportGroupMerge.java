@@ -62,6 +62,7 @@ public final class ReportGroupMerge {
 
     public static final String MASTER_DETAIL = "MASTER_DETAIL";
     public static final String MERGE_ROWS = "MERGE_ROWS";
+    public static final String NESTED_SUMMARY = "NESTED_SUMMARY";
     public static final String MERGE_KEY_PREFIX = "merge:";
     public static final String DETAIL_KEY_PREFIX = "detail:";
     public static final String CONTINUATION_SUFFIX = " (tiếp)";
@@ -76,6 +77,51 @@ public final class ReportGroupMerge {
 
     public static boolean isMergeGroup(Map<String, Object> group) {
         return MERGE_ROWS.equals(displayMode(group));
+    }
+
+    /** NESTED_SUMMARY: summary table (group value + aggregate
+     *  columns, grand total TOP/BOTTOM) with an indented detail
+     *  sub-table (own columns/header) under each group summary
+     *  row. Single group level, FLATTEN lowering only. */
+    public static boolean isNestedGroup(Map<String, Object> group) {
+        return NESTED_SUMMARY.equals(displayMode(group));
+    }
+
+    public static boolean hasNestedGroup(
+            Map<String, Object> definition) {
+        return groups(definition).stream()
+                .anyMatch(ReportGroupMerge::isNestedGroup);
+    }
+
+    /** The single nested group, or null. */
+    public static Map<String, Object> nestedGroup(
+            Map<String, Object> definition) {
+        return groups(definition).stream()
+                .filter(ReportGroupMerge::isNestedGroup)
+                .findFirst().orElse(null);
+    }
+
+    public static Map<String, Object> nestedConfig(
+            Map<String, Object> group) {
+        return group == null ? Map.of() : map(group.get("nested"));
+    }
+
+    /** Nested sub-table columns [{key,widthMm}] in authored order. */
+    public static List<Map<String, Object>> nestedColumns(
+            Map<String, Object> group, String prop) {
+        return list(nestedConfig(group).get(prop));
+    }
+
+    public static double nestedNumber(Map<String, Object> group,
+            String prop, double fallback) {
+        Object raw = nestedConfig(group).get(prop);
+        return raw instanceof Number n ? n.doubleValue() : fallback;
+    }
+
+    public static String nestedString(Map<String, Object> group,
+            String prop) {
+        Object raw = nestedConfig(group).get(prop);
+        return raw instanceof String text ? text : null;
     }
 
     public static boolean hasMergeGroup(Map<String, Object> definition) {
@@ -174,6 +220,9 @@ public final class ReportGroupMerge {
             meta.put("displayMode", displayMode(group));
             meta.put("mergeColumnKeys",
                     mergeColumnKeys(definition, group));
+            if (isNestedGroup(group)) {
+                meta.put("nested", nestedConfig(group));
+            }
             out.add(meta);
         }
         return out;

@@ -1,5 +1,6 @@
 import type {
-  GroupDisplayMode, ReportDefinition, ReportGroup, TableColumn,
+  GroupDisplayMode, NestedGroupConfig, ReportDefinition,
+  ReportGroup, TableColumn,
 } from "./reportTypes";
 import { aggregateDecimal } from "./decimal";
 
@@ -34,7 +35,70 @@ export function displayModeOf(
   // Unknown/future modes never merge: the validator rejects them
   // (fail-closed) and rendering falls back to the legacy shape.
   return group?.displayMode === "MERGE_ROWS"
-    ? "MERGE_ROWS" : "MASTER_DETAIL";
+    ? "MERGE_ROWS"
+    : group?.displayMode === "NESTED_SUMMARY"
+      ? "NESTED_SUMMARY" : "MASTER_DETAIL";
+}
+
+/** NESTED_SUMMARY: summary table (group value + aggregates,
+ *  grand total TOP/BOTTOM) with an indented detail sub-table
+ *  (own columns/header) under each group summary row. Single
+ *  group level; authored GROUP_HEADER/GROUP_FOOTER bands are
+ *  replaced by the synthesized summary/detail rows. */
+export function nestedConfigOf(
+  group: ReportGroup | undefined,
+): NestedGroupConfig | undefined {
+  return displayModeOf(group) === "NESTED_SUMMARY"
+    ? group?.nested : undefined;
+}
+
+export function isNestedGroup(
+  group: ReportGroup | undefined,
+): boolean {
+  return displayModeOf(group) === "NESTED_SUMMARY";
+}
+
+/** Default nested config from the flat table: summary columns
+ *  are the aggregate columns (group+grand totals), detail
+ *  columns are the remaining visible columns, widths authored
+ *  (detail scaled into the indent). The designer panel then
+ *  lets the author reorder/resize; nothing is case-specific. */
+export function defaultNestedConfig(
+  group: ReportGroup,
+  columns: readonly TableColumn[],
+  tableWidthMm: number,
+): NestedGroupConfig {
+  const visible = columns.filter((c) => c.visible !== false
+    && !c.dynamic && c.contentType !== "IMAGE");
+  const widthOf = (c: TableColumn) => Math.max(8,
+    c.width?.unit === "pt" ? c.width.value * 25.4 / 72
+      : c.width?.value ?? 30);
+  const summary = visible.filter((c) =>
+    c.groupFooterExpression && c.footerExpression);
+  const summaryKeys = new Set(summary.map((c) => c.key));
+  const detail = visible.filter((c) => !summaryKeys.has(c.key)
+    || c.expression?.ref !== group.field);
+  const detailCols = (detail.length ? detail : visible)
+    .filter((c) => c.expression?.ref !== group.field);
+  const indent = 6;
+  const detailTotal = detailCols.reduce(
+    (sum, c) => sum + widthOf(c), 0) || 1;
+  const detailAvail = Math.max(20, tableWidthMm - indent);
+  const summaryTotal = summary.reduce(
+    (sum, c) => sum + widthOf(c), 0);
+  return {
+    summaryLabel: group.label ?? "",
+    summaryLabelWidthMm: Math.max(20,
+      tableWidthMm - summaryTotal),
+    summaryColumns: summary.map((c) => ({
+      key: c.key, widthMm: Math.round(widthOf(c) * 10) / 10 })),
+    detailColumns: detailCols.map((c) => ({
+      key: c.key,
+      widthMm: Math.round(
+        widthOf(c) * detailAvail / detailTotal * 10) / 10 })),
+    detailIndentMm: indent,
+    grandTotalPosition: "BOTTOM",
+  };
 }
 
 export function groupValueKey(value: unknown): string {
@@ -468,7 +532,8 @@ export function sanitizeDisplayText(text: string): string {
 export type GroupDisplayIssue = {
   code:
     | "GROUP_DISPLAY_MODE" | "GROUP_MASKED" | "GROUP_MERGE_POSITION"
-    | "GROUP_MERGE_EMPTY" | "GROUP_MERGE_STALE" | "GROUP_MERGE_COLUMN";
+    | "GROUP_MERGE_EMPTY" | "GROUP_MERGE_STALE" | "GROUP_MERGE_COLUMN"
+    | "GROUP_NESTED";
   groupIndex: number;
   columnKey?: string;
 };
@@ -502,7 +567,8 @@ export function validateGroupDisplay(
   groups.forEach((group, groupIndex) => {
     if (group.displayMode !== undefined
       && group.displayMode !== "MASTER_DETAIL"
-      && group.displayMode !== "MERGE_ROWS") {
+      && group.displayMode !== "MERGE_ROWS"
+      && group.displayMode !== "NESTED_SUMMARY") {
       issues.push({ code: "GROUP_DISPLAY_MODE", groupIndex });
     }
     if (fields.find((f) => f.key === group.field)?.sensitive) {
@@ -513,6 +579,17 @@ export function validateGroupDisplay(
         && def.bands.some((b) => b.type === "GROUP_HEADER"
           && b.groupKey === group.key)) {
       issues.push({ code: "GROUP_MERGE_COLUMN", groupIndex });
+    }
+    if (displayModeOf(group) === "NESTED_SUMMARY") {
+      if (mergeKeys.length > 0) {
+        issues.push({ code: "GROUP_MERGE_STALE", groupIndex });
+      }
+      validateNestedGroup(def, group, groupIndex, columns,
+        fields, groups.length, issues);
+      return;
+    }
+    if (group.nested !== undefined) {
+      issues.push({ code: "GROUP_NESTED", groupIndex });
     }
     if (displayModeOf(group) !== "MERGE_ROWS") {
       if (mergeKeys.length > 0) {
@@ -570,6 +647,13 @@ export function validateGroupDisplay(
         issues.push({ code: "GROUP_MASKED", groupIndex });
       }
       const mergeKeys = group.mergeColumnKeys ?? [];
+      if (displayModeOf(group) === "NESTED_SUMMARY"
+          || group.nested !== undefined) {
+        // Own-group (multi-table) nested is not lowered yet:
+        // fail closed instead of silently flattening it wrong.
+        issues.push({ code: "GROUP_NESTED", groupIndex });
+        return;
+      }
       if (displayModeOf(group) !== "MERGE_ROWS") {
         if (mergeKeys.length > 0) {
           issues.push({ code: "GROUP_MERGE_STALE", groupIndex });
@@ -597,4 +681,100 @@ export function validateGroupDisplay(
     });
   }
   return issues;
+}
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** Fail-closed NESTED_SUMMARY contract (BE mirror): exactly one
+ *  group level, a detail table, summary columns carrying both
+ *  group and grand aggregate expressions, detail columns a
+ *  non-empty subset, positive widths fitting the table, no
+ *  authored group bands, no column groups / row numbers /
+ *  dynamic / image / span columns in either sub-table. */
+function validateNestedGroup(
+  def: ReportDefinition,
+  group: ReportGroup,
+  groupIndex: number,
+  columns: readonly TableColumn[],
+  fields: readonly { key: string; sensitive?: boolean }[],
+  groupCount: number,
+  issues: GroupDisplayIssue[],
+): void {
+  const bad = (columnKey?: string) => issues.push(
+    { code: "GROUP_NESTED", groupIndex, columnKey });
+  const nested = group.nested;
+  if (groupCount !== 1 || !nested) { bad(); return; }
+  if (fields.find((f) => f.key === group.field)?.sensitive) {
+    issues.push({ code: "GROUP_MASKED", groupIndex });
+  }
+  if (def.bands.some((b) =>
+    (b.type === "GROUP_HEADER" || b.type === "GROUP_FOOTER")
+    && b.groupKey === group.key && b.elements.length > 0)) {
+    bad();
+  }
+  const table = def.bands.flatMap((b) => b.elements)
+    .find((e) => e.type === "TABLE" && e.table?.groups == null);
+  if (!table?.table) { bad(); return; }
+  if ((table.table.columnGroups ?? []).length > 0
+      || table.table.rowNumber?.enabled
+      || table.table.carryForward?.pageTotal
+      || table.table.carryForward?.broughtForward
+      || table.table.headerMode === "NONE"
+      || (table.table.footerMode !== undefined
+        && table.table.footerMode !== "SUMMARY")) {
+    bad();
+  }
+  const tableWidthMm = table.width?.unit === "pt"
+    ? table.width.value * 25.4 / 72 : table.width?.value ?? 0;
+  const byKey = new Map(columns.map((c) => [c.key, c]));
+  const checkList = (
+    list: { key: string; widthMm: number }[] | undefined,
+    summary: boolean,
+  ): number => {
+    if (!list?.length) { bad(); return 0; }
+    const seen = new Set<string>();
+    let total = 0;
+    for (const item of list) {
+      const column = byKey.get(item.key);
+      const field = column?.expression?.kind === "FIELD"
+        ? fields.find((f) => f.key === column.expression.ref)
+        : undefined;
+      if (seen.has(item.key) || !column
+          || column.visible === false || column.dynamic
+          || column.contentType === "IMAGE"
+          || (column.colSpan ?? 1) !== 1
+          || (column.rowSpan ?? 1) !== 1
+          || field?.sensitive
+          || !(item.widthMm >= 5 && item.widthMm <= 400)
+          || (summary && (!column.groupFooterExpression
+              || !column.footerExpression))) {
+        bad(item.key);
+      }
+      seen.add(item.key);
+      total += item.widthMm || 0;
+    }
+    return total;
+  };
+  const summaryTotal = checkList(nested.summaryColumns, true);
+  const detailTotal = checkList(nested.detailColumns, false);
+  if (!(nested.summaryLabelWidthMm >= 10
+        && nested.summaryLabelWidthMm <= 400)
+      || !(nested.detailIndentMm >= 0
+        && nested.detailIndentMm <= 40)
+      || (nested.grandTotalPosition !== undefined
+        && nested.grandTotalPosition !== "TOP"
+        && nested.grandTotalPosition !== "BOTTOM")
+      || (nested.summaryLabel !== undefined
+        && nested.summaryLabel.length > 200)
+      || [nested.detailHeaderBackgroundColor,
+          nested.detailHeaderColor, nested.groupValueColor]
+        .some((c) => c !== undefined && !HEX_COLOR.test(c))) {
+    bad();
+  }
+  if (tableWidthMm > 0) {
+    if (nested.summaryLabelWidthMm + summaryTotal
+        > tableWidthMm + 0.6) bad();
+    if (nested.detailIndentMm + detailTotal
+        > tableWidthMm + 0.6) bad();
+  }
 }

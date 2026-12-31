@@ -831,7 +831,36 @@ export type ReportParameter = {
 export type GroupPageBreakPolicy =
   | "CONTINUOUS" | "NEW_PAGE_PER_GROUP" | "KEEP_TOGETHER";
 
-export type GroupDisplayMode = "MASTER_DETAIL" | "MERGE_ROWS";
+export type GroupDisplayMode = "MASTER_DETAIL" | "MERGE_ROWS"
+  | "NESTED_SUMMARY";
+
+/** One column of a NESTED_SUMMARY summary/detail sub-table:
+ *  a table column key plus its own authored width (mm), because
+ *  the summary grid and the indented detail grid do not share
+ *  the flat table geometry. */
+export type NestedGroupColumn = {
+  key: string;
+  widthMm: number;
+};
+
+/** NESTED_SUMMARY group config (displayMode NESTED_SUMMARY):
+ *  the group renders as a summary table (group value + aggregate
+ *  columns, grand total at TOP or BOTTOM) and, under each group
+ *  summary row, an indented detail sub-table with its own
+ *  columns/header. Single group level only; the validator
+ *  fail-closes multilevel/mixed/unsupported shapes. */
+export type NestedGroupConfig = {
+  /** Header label of the group-value summary column. */
+  summaryLabel?: string;
+  summaryLabelWidthMm: number;
+  summaryColumns: NestedGroupColumn[];
+  detailColumns: NestedGroupColumn[];
+  detailIndentMm: number;
+  detailHeaderBackgroundColor?: string;
+  detailHeaderColor?: string;
+  groupValueColor?: string;
+  grandTotalPosition?: "TOP" | "BOTTOM";
+};
 
 export type ReportGroup = {
   key: string;
@@ -848,6 +877,8 @@ export type ReportGroup = {
   /** Table column keys merged in MERGE_ROWS; must be absent/empty
    * in MASTER_DETAIL (validator fail-closed both ways). */
   mergeColumnKeys?: string[];
+  /** NESTED_SUMMARY only; must be absent in other modes. */
+  nested?: NestedGroupConfig;
 };
 
 export type VariableCalculation =

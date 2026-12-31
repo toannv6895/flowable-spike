@@ -134,6 +134,12 @@ public enum ReportTableEngine {
         boolean mergeRows = list(definition.get("groups")).stream()
                 .anyMatch(group -> "MERGE_ROWS".equals(
                         str(group.get("displayMode"))));
+        // NESTED_SUMMARY likewise only exists in FLATTEN: the
+        // summary/detail sub-tables are synthesized bands, the
+        // native table component has one column grid.
+        boolean nestedSummary = list(definition.get("groups"))
+                .stream().anyMatch(group -> "NESTED_SUMMARY".equals(
+                        str(group.get("displayMode"))));
         // PARITY28-B: when every table carries its own groups
         // (multi-table), a MERGE_ROWS table is foreign-lowered
         // as a FLATTEN subreport and must not flatten the whole
@@ -144,6 +150,22 @@ public enum ReportTableEngine {
                         .allMatch(ReportTableSemantics
                                 ::hasOwnGroups)) {
             mergeRows = false;
+        }
+        if (nestedSummary) {
+            for (TableRef table : tables) {
+                if (table.explicit() != null
+                        && table.explicit() != FLATTEN) {
+                    findings.add(new ReportValidationError(
+                            "REPORT_ENGINE_NESTED_FLATTEN",
+                            table.path() + ".table.engine",
+                            "Bảng tổng + chi tiết lồng nhau"
+                                    + " (NESTED_SUMMARY) chỉ dựng được"
+                                    + " bằng Dự phòng; cả báo cáo dùng"
+                                    + " một cách dựng Dự phòng"));
+                }
+            }
+            return new Resolution(FLATTEN, List.copyOf(findings),
+                    Set.copyOf(explicit));
         }
         if (mergeRows) {
             for (TableRef table : tables) {
@@ -483,6 +505,11 @@ public enum ReportTableEngine {
                 if ("MERGE_ROWS".equals(
                         str(group.get("displayMode")))) {
                     reasons.add("MERGE_ROWS_GROUP");
+                    break;
+                }
+                if ("NESTED_SUMMARY".equals(
+                        str(group.get("displayMode")))) {
+                    reasons.add("NESTED_SUMMARY_GROUP");
                     break;
                 }
             }
