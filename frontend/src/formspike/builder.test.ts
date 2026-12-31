@@ -563,6 +563,8 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');
     expect(searchPalette('bảng').length).toBeGreaterThan(2);
     expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard', 'importWizard']);
+    expect(searchPalette('dropdown').map((i) => i.type)).toContain('select');
+    expect(searchPalette('upload').map((i) => i.type)).toContain('file');
     expect(searchPalette('')).toHaveLength(96);
     expect(searchPalette('', 'page')).toHaveLength(98);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });

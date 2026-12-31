@@ -307,11 +307,42 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
-/** Tìm palette theo tên vi/en/type, không phân biệt dấu. */
+/** Từ người dùng hay gõ khác tên chính thức (dropdown, upload...). */
+const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
+  select:'dropdown combobox o chon danh sach chon',
+  multiSelect:'dropdown combobox chon nhieu',
+  text:'textbox input o nhap chu',
+  textarea:'textbox o nhap dai ghi chu',
+  number:'input so',
+  currency:'tien vnd money',
+  date:'lich ngay thang calendar',
+  file:'upload tai len dinh kem attachment',
+  attachmentList:'upload tai len dinh kem attachment',
+  checkbox:'o tich tick',
+  switch:'cong tac bat tat toggle',
+  radio:'chon mot',
+  datatable:'bang table luoi grid',
+  gridData:'bang table luoi grid',
+  queryTable:'bang table truy van',
+  chart:'bieu do do thi',
+  kpi:'chi so thong ke',
+  heading:'tieu de title',
+  button:'nut bam',
+  image:'anh hinh picture',
+  signature:'ky ten chu ky',
+  panel:'khung nhom group card the',
+  tabs:'tab the',
+  subform:'bang con danh sach con',
+  person:'nguoi dung nhan vien user',
+  userPicker:'nguoi dung nhan vien user',
+};
+/** Tìm palette theo tên vi/en/type + từ đồng nghĩa, không dấu. */
 export function searchPalette(query:string, modelType:'form'|'page'='form'): PaletteItem[] {
   const items=paletteFor(modelType);
   const q=foldText(query.trim()); if(!q) return items;
-  return items.filter(i=>foldText(`${i.label.vi} ${i.label.en} ${i.type}`).includes(q));
+  return items.filter(i=>foldText(
+    `${i.label.vi} ${i.label.en} ${i.type} ${PALETTE_SYNONYMS[i.type] ?? ''}`,
+  ).includes(q));
 }
 export function paletteGroupOf(type:ComponentType):PaletteGroupId{
   return PALETTE_GROUPS.find(g=>g.types.includes(type))?.id ?? 'display';
