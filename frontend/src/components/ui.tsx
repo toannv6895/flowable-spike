@@ -314,21 +314,23 @@ export function BuilderPanelRail({ label, onExpand }: {
 
 /** Toggle Kéo-thả | JSON: icon segmented, tooltip thay text.
  * Mode sửa cùng model, không phải chuyển type form/page. */
-export function BuilderModeToggle({ mode, onMode }: {
+export function BuilderModeToggle({ mode, onMode, disabled = false }: {
   mode: 'drag' | 'json';
   onMode: (mode: 'drag' | 'json') => void;
+  /** Đơn giản khoá JSON nhưng giữ nguyên bề rộng toolbar (không nhảy). */
+  disabled?: boolean;
 }) {
   return (
     <span className="builder-mode-toggle" role="group" aria-label={tr('common.editMode')}>
       <Tooltip title={tr('common.dragAndDrop')}>
-        <button type="button" aria-label={tr('common.dragAndDrop')} aria-pressed={mode === 'drag'}
+        <button type="button" disabled={disabled} aria-label={tr('common.dragAndDrop')} aria-pressed={mode === 'drag'}
           className={mode === 'drag' ? 'active' : ''}
           onClick={() => onMode('drag')}>
           <DragOutlined aria-hidden />
         </button>
       </Tooltip>
       <Tooltip title="JSON">
-        <button type="button" aria-label="JSON" aria-pressed={mode === 'json'}
+        <button type="button" disabled={disabled} aria-label="JSON" aria-pressed={mode === 'json'}
           className={mode === 'json' ? 'active' : ''}
           onClick={() => onMode('json')}>
           <CodeOutlined aria-hidden />

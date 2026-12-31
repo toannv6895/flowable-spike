@@ -68,7 +68,7 @@ interface Submission {
 }
 
 export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_FORM_KEY,
-  pageKey = SAMPLE_PAGE_KEY, onDirtyChange, saveTabId }: {
+  pageKey = SAMPLE_PAGE_KEY, onDirtyChange, saveTabId, onSwitchModelType }: {
   identity: Identity;
   initialMode?: 'run' | 'builder' | 'page';
   formKey?: string;
@@ -76,6 +76,8 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   onDirtyChange?: (dirty: boolean) => void;
   /** Tab id ở Design shell (type/modelKey) cho save-all. */
   saveTabId?: string;
+  /** Chuyển Trang/Biểu mẫu do shell cha điều hướng tạo/mở loại kia. */
+  onSwitchModelType?: () => void;
 }) {
   const locale = useLocale();
   const [mode] = useState<'run' | 'builder' | 'page'>(initialMode);
@@ -263,6 +265,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setPageBuilderSchema(next as UnifiedPageSchema);
               }}
               handlers={handlers}
+              onSwitchModelType={onSwitchModelType}
               onDeployBlockedChange={(reason) => {
                 deployBlocked.current = reason;
               }}
@@ -295,6 +298,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setBuilderSchema(next);
               }}
               handlers={handlers}
+              onSwitchModelType={onSwitchModelType}
               onDeployBlockedChange={(reason) => {
                 deployBlocked.current = reason;
               }}
