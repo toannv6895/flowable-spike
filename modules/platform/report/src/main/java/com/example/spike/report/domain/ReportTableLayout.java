@@ -489,7 +489,8 @@ public final class ReportTableLayout {
                 shrinkPriority,
                 content == null ? 0 : content.headerMm(),
                 content == null ? 0 : content.headerFloorMm(),
-                leaf.headerAllowWrap(), leaf.headerFontPt());
+                leaf.headerAllowWrap(), leaf.headerFontPt(),
+                content == null ? 0 : content.headerFitMm());
     }
 
     private static ReportColumnLayout.Column spec(
@@ -569,7 +570,8 @@ public final class ReportTableLayout {
                         instanceof Number n
                         && Double.isFinite(n.doubleValue())
                         ? Math.max(6, Math.min(24, n.doubleValue()))
-                        : 0);
+                        : 0,
+                content == null ? 0 : content.headerFitMm());
     }
 
     /** Total horizontal cell padding (mm) from table style; the
@@ -596,7 +598,8 @@ public final class ReportTableLayout {
                     Math.min(c.headerMm(), 45));
             out.put(key, new ReportContentProfile.ColumnContent(
                     desired, Math.min(c.floorMm(), authored),
-                    c.numeric(), c.headerMm(), c.headerFloorMm()));
+                    c.numeric(), c.headerMm(), c.headerFloorMm(),
+                    c.headerFitMm()));
         }
         return out;
     }

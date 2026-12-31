@@ -78,7 +78,14 @@ public final class ReportContentProfile {
      *  already including cell padding. */
     public record ColumnContent(double desiredMm, double floorMm,
                                 boolean numeric, double headerMm,
-                                double headerFloorMm) {
+                                double headerFloorMm,
+                                double headerFitMm) {
+        public ColumnContent(double desiredMm, double floorMm,
+                             boolean numeric, double headerMm,
+                             double headerFloorMm) {
+            this(desiredMm, floorMm, numeric, headerMm,
+                    headerFloorMm, 0);
+        }
         public ColumnContent(double desiredMm, double floorMm,
                              boolean numeric) {
             this(desiredMm, floorMm, numeric, 0, 0);
@@ -564,7 +571,8 @@ public final class ReportContentProfile {
                     Math.min(intrinsic.desiredMm(), 45));
             return new ColumnContent(round1(floor), round1(floor),
                     numeric, intrinsic.headerMm(),
-                    intrinsic.headerFloorMm());
+                    intrinsic.headerFloorMm(),
+                    intrinsic.headerFitMm());
         }
         double desired = intrinsic.desiredMm();
         // Footer/group totals print bold in the same column: the
@@ -617,7 +625,8 @@ public final class ReportContentProfile {
                 : Math.min(intrinsic.floorMm(), desired);
         return new ColumnContent(round1(desired), round1(floor),
                 numeric || dated, intrinsic.headerMm(),
-                intrinsic.headerFloorMm());
+                intrinsic.headerFloorMm(),
+                intrinsic.headerFitMm());
     }
 
     /** Contiguous runs per group level: Jasper breaks a group

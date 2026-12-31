@@ -85,7 +85,17 @@ public final class ReportIntrinsicSizing {
                                   double desiredMm,
                                   boolean oneLine,
                                   double headerMm,
-                                  double headerFloorMm) {
+                                  double headerFloorMm,
+                                  double headerFitMm) {
+        public ColumnIntrinsic(double minContentMm,
+                               double maxContentMm, double p95Mm,
+                               double floorMm, double desiredMm,
+                               boolean oneLine,
+                               double headerMm,
+                               double headerFloorMm) {
+            this(minContentMm, maxContentMm, p95Mm, floorMm,
+                    desiredMm, oneLine, headerMm, headerFloorMm, 0);
+        }
         public ColumnIntrinsic(double minContentMm,
                                double maxContentMm, double p95Mm,
                                double floorMm, double desiredMm,
@@ -249,12 +259,26 @@ public final class ReportIntrinsicSizing {
         // DEV-C: header widths ceil to 0.1mm: rounding down
         // funded an exact-fit header 0.04mm short and print
         // wrapped it (Thanh tien 23.5mm, headerLines=2).
+        // One-line header width at the 7.5pt shrink floor:
+        // donor keep-bound so content redistribution cannot
+        // starve a text column below a printable one-line
+        // header (G2 case02). 0 when even the shrunk header
+        // exceeds the 45mm feasible cap (wrap by design).
+        double headerFull = header.maxContentMm()
+                + headerSafetyMm(headerFontPt);
+        double fitPt = Math.min(headerFontPt, 7.5);
+        double headerFit = headerFull <= MAX_HEADER_DESIRED_MM
+                ? measure(headerLabel, boldHeader, fitPt,
+                        paddingMm, false).maxContentMm()
+                        + headerSafetyMm(fitPt)
+                : 0;
         return new ColumnIntrinsic(round1(minContent),
                 round1(maxContent), round1(p95), round1(floor),
                 ceil1(desired), oneLine,
                 ceil1(headerDesired),
                 ceil1(header.minContentMm()
-                        + headerSafetyMm(headerFontPt)));
+                        + headerSafetyMm(headerFontPt)),
+                ceil1(headerFit));
     }
 
     /** Sum of column floors: when this exceeds the usable width

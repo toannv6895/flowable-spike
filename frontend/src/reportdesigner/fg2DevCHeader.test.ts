@@ -99,3 +99,46 @@ describe("G2 next header font + authored min", () => {
     expect(out[0].minWidth.value).toBe(11);
   });
 });
+
+describe("G2 geometry case02 donor keep-bound", () => {
+  it("text header not starved by content profile", () => {
+    const def = createEmptyReport("fg2geo02", "FG2 GEO 02");
+    const spec: [string, string, number, string][] = [
+      ["stt", "STT", 10, "STRING"],
+      ["tenhang", "Tên hàng hóa, dịch vụ", 38, "STRING"],
+      ["dvt", "Đơn vị tính", 16, "STRING"],
+      ["soluong", "Số lượng", 14, "NUMBER"],
+      ["dongia", "Đơn giá", 20, "MONEY"],
+      ["thuesuat", "Thuế suất", 14, "STRING"],
+      ["chua", "Thành tiền chưa có thuế GTGT", 34, "MONEY"],
+      ["thue", "Tiền thuế GTGT", 18, "MONEY"],
+      ["co", "Thành tiền có thuế GTGT", 22, "MONEY"]];
+    def.dataset.fields = spec.map(([key, label, , type]) =>
+      ({ key, label, type })) as never;
+    const table = { key: "t", type: "TABLE", x: mm(0), y: mm(0),
+      width: mm(186), height: mm(60),
+      table: { style: { fontSizePt: 9, cellPaddingPt: 2 },
+        columns: spec.map(([key, label, w]) => ({ key, label,
+          width: mm(w), preferredWidth: mm(w),
+          expression: { kind: "FIELD", ref: key } })) } } as never;
+    const rows = [
+      { stt: "1", tenhang: "Hàng hóa A", dvt: "Cái", soluong: 2,
+        dongia: 1000000, thuesuat: "10%", chua: 2000000,
+        thue: 200000, co: 2200000 },
+      { stt: "2", tenhang: "Hàng hóa B", dvt: "Cái", soluong: 1,
+        dongia: 500000, thuesuat: "10%", chua: 500000,
+        thue: 50000, co: 550000 }];
+    const profile = contentProfileFromRows(table,
+      def.dataset.fields, rows);
+    const layout = solveTableLayout(table, def.dataset.fields,
+      273, 0, profile);
+    console.log("C02 PROFILE", [...profile.entries()].map(
+      ([k, v]) => [k, v.desiredMm, v.floorMm, v.headerMm,
+        v.headerFloorMm, v.numeric]));
+    console.log("C02 LEAVES", layout.leaves.map(
+      (l) => [l.key, l.widthMm, l.headerLines, l.headerFontPt]));
+    const ten = layout.leaves.find((l) => l.key === "tenhang")!;
+    expect(ten.headerLines, "tenhang w=" + ten.widthMm).toBe(1);
+    expect(ten.widthMm).toBeGreaterThanOrEqual(30);
+  });
+});

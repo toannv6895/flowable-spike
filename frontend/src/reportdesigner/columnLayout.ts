@@ -566,6 +566,9 @@ export type ColumnContent = {
   floorMm: number;
   numeric: boolean;
   headerMm?: number;
+  /** One-line header width at the 7.5pt shrink floor;
+   *  0/absent when even that exceeds the 45mm feasible cap. */
+  headerFitMm?: number;
   headerFloorMm?: number;
 };
 
@@ -812,6 +815,11 @@ export function contentProfileFromRows(
       : Math.max(...(column.label ?? "").split(/\s+/)
           .map((w) => measureTextMm(w, true, colHeaderFontPt)
             + paddingMm), 5);
+    const fitPt = Math.min(colHeaderFontPt, 7.5);
+    const headerFitMm = headerFull <= 45
+      ? measureTextMm(column.label ?? "", true, fitPt)
+        + paddingMm + headerSafetyMm(fitPt)
+      : 0;
     const headerFloor = Math.max(0,
       ...intrinsicSegments(column.label ?? "")
         .map((seg) => measureTextMm(seg, true, colHeaderFontPt)
@@ -819,7 +827,7 @@ export function contentProfileFromRows(
     if (widths.length === 0) {
       const floor = Math.max(5, Math.min(headerMm, 45));
       out.set(column.key, { desiredMm: floor, floorMm: floor, numeric,
-        headerMm, headerFloorMm: headerFloor });
+        headerMm, headerFloorMm: headerFloor, headerFitMm });
       continue;
     }
     widths.sort((a, b) => a - b);
@@ -873,9 +881,24 @@ export function contentProfileFromRows(
       numeric,
       headerMm: Math.ceil(headerMm * 10) / 10,
       headerFloorMm: Math.ceil(headerFloor * 10) / 10,
+      headerFitMm: Math.ceil(headerFitMm * 10) / 10,
     });
   }
   return out;
+}
+
+/** Donor keep-bound for a feasible one-line header: never
+ *  steal below the width that still prints the header on one
+ *  line at the 7.5pt shrink floor; when the full-size header
+ *  already exceeds authored, authored itself is the bound
+ *  (content profile must not starve a text column to fund
+ *  numeric columns, G2 case02). BE mirror headerKeepMm. */
+export function headerKeepMm(
+  content: ColumnContent | undefined, authored: number,
+): number {
+  if (!content?.headerFitMm || content.headerFitMm <= 0) return 0;
+  return (content.headerMm ?? 0) > authored
+    ? authored : Math.min(authored, content.headerFitMm);
 }
 
 export function solveTableLayout(
@@ -1057,17 +1080,21 @@ export function solveTableLayout(
             usableLeaves * (wrap ? 0.5 : 0.8));
       const max = spec.column.maxWidth?.value ?? 0;
       if (max > 0) cap = Math.min(cap, max);
+      const headerKeep = Math.min(
+        headerKeepMm(content, authoredWidth),
+        max > 0 ? max : Number.POSITIVE_INFINITY);
       const floorBound = Math.max(
         Math.min(Math.max(content.floorMm,
           content.headerFloorMm ?? 0), cap),
-        Math.min(authoredWidth * 0.6, cap));
+        Math.min(authoredWidth * 0.6, cap), headerKeep);
       target[i] = Math.max(floorBound,
         Math.min(content.desiredMm, cap));
       spec.min = Math.min(target[i], Math.max(
         Math.min(Math.max(content.floorMm,
           content.headerFloorMm ?? 0), cap),
         spec.column.minWidth !== undefined
-          ? Math.min(spec.column.minWidth.value, cap) : 0));
+          ? Math.min(spec.column.minWidth.value, cap) : 0,
+        headerKeep));
       spec.base = target[i];
       if (target[i] < authoredWidth) width[i] = target[i];
     });
@@ -1097,7 +1124,8 @@ export function solveTableLayout(
         const keepBound = Math.max(spec.min,
           content?.floorMm ?? 0, content?.headerFloorMm ?? 0,
           spec.column.minWidth?.value ?? 0,
-          Math.min(authoredWidths[i] * 0.55, 40));
+          Math.min(authoredWidths[i] * 0.55, 40),
+          headerKeepMm(content, authoredWidths[i]));
         return Math.max(0, width[i] - keepBound);
       });
       const capacity = donorRoom.reduce((a, b) => a + b, 0);

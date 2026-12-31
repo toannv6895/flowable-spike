@@ -161,6 +161,62 @@ class ReportFg2DevCHeaderTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void case02TextHeaderNotStarvedByContentProfile() {
+        Map<String, Object> def = def(new String[][] {
+            {"stt", "STT", "10", "STRING"},
+            {"tenhang", "Tên hàng hóa, dịch vụ", "38", "STRING"},
+            {"dvt", "Đơn vị tính", "16", "STRING"},
+            {"soluong", "Số lượng", "14", "NUMBER"},
+            {"dongia", "Đơn giá", "20", "MONEY"},
+            {"thuesuat", "Thuế suất", "14", "STRING"},
+            {"chua", "Thành tiền chưa có thuế GTGT", "34", "MONEY"},
+            {"thue", "Tiền thuế GTGT", "18", "MONEY"},
+            {"co", "Thành tiền có thuế GTGT", "22", "MONEY"}});
+        Map<String, Object> element = (Map<String, Object>) ((List<?>)
+                ((Map<?, ?>) ((List<?>) def.get("bands")).get(0))
+                        .get("elements")).get(0);
+        ((Map<String, Object>) element.get("table")).put("style",
+                Map.of("fontSizePt", 9, "cellPaddingPt", 2));
+        List<Map<String, Object>> rows = List.of(
+                Map.of("stt", "1", "tenhang", "Hàng hóa A",
+                        "dvt", "Cái", "soluong", 2,
+                        "dongia", 1000000, "thuesuat", "10%",
+                        "chua", 2000000, "thue", 200000,
+                        "co", 2200000),
+                Map.of("stt", "2", "tenhang", "Hàng hóa B",
+                        "dvt", "Cái", "soluong", 1,
+                        "dongia", 500000, "thuesuat", "10%",
+                        "chua", 500000, "thue", 50000,
+                        "co", 550000));
+        Map<String, ReportContentProfile.ColumnContent> profile =
+                ReportContentProfile.profile(def, rows, java.util.Set.of())
+                        .getOrDefault("t", Map.of());
+        profile.forEach((k, v) -> System.out.println("C02 PROFILE "
+                + k + " desired=" + v.desiredMm()
+                + " floor=" + v.floorMm()
+                + " header=" + v.headerMm()
+                + " headerFloor=" + v.headerFloorMm()
+                + " numeric=" + v.numeric()));
+        List<Map<String, Object>> fields = (List<Map<String, Object>>)
+                ((Map<String, Object>) def.get("dataset"))
+                        .get("fields");
+        var parsed = ReportTableLayout.parse(
+                element, fields, 273, 0, 0, profile);
+        parsed.result().leaves().forEach(leaf -> System.out.println(
+                "C02 LEAF " + leaf.key() + " w=" + leaf.widthMm()
+                + " headerLines=" + leaf.headerLines()
+                + " headerFontPt=" + leaf.headerFontPt()));
+        var ten = parsed.result().leaves().stream()
+                .filter(l -> l.key().equals("tenhang")).findFirst()
+                .orElseThrow();
+        assertEquals(1, ten.headerLines(),
+                "tenhang one line, w=" + ten.widthMm());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                ten.widthMm() >= 30, "tenhang w=" + ten.widthMm());
+    }
+
+    @Test
     void fitHeaderFontShrinksAboveReadableFloor() {
         double fitted = ReportColumnLayout.fitHeaderFontPt(
                 "Mã hóa đơn", 28, 1.41, 14.4);

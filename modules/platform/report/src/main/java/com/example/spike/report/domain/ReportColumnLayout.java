@@ -60,7 +60,24 @@ public final class ReportColumnLayout {
                          int shrinkPriority, double headerMm,
                          double headerFloorMm,
                          boolean headerAllowWrap,
-                         double headerFontPt) {
+                         double headerFontPt,
+                         double headerFitMm) {
+        public Column(String key, String label, double minMm,
+                      double preferredMm, boolean fixed,
+                      double flexWeight, boolean allowWrap,
+                      boolean allowShrink, boolean visible,
+                      boolean sensitive, double maxMm,
+                      boolean explicitMin, double contentMm,
+                      double contentFloorMm, int shrinkPriority,
+                      double headerMm, double headerFloorMm,
+                      boolean headerAllowWrap,
+                      double headerFontPt) {
+            this(key, label, minMm, preferredMm, fixed, flexWeight,
+                    allowWrap, allowShrink, visible, sensitive, maxMm,
+                    explicitMin, contentMm, contentFloorMm,
+                    shrinkPriority, headerMm, headerFloorMm,
+                    headerAllowWrap, headerFontPt, 0);
+        }
         public Column(String key, String label, double minMm,
                       double preferredMm, boolean fixed,
                       double flexWeight, boolean allowWrap,
@@ -497,17 +514,23 @@ public final class ReportColumnLayout {
                 if (column.maxMm() > 0) {
                     cap = Math.min(cap, column.maxMm());
                 }
-                double floorBound = Math.max(
+                double headerKeep = Math.min(
+                        headerKeepMm(column, authoredWidth),
+                        column.maxMm() > 0 ? column.maxMm()
+                                : Double.POSITIVE_INFINITY);
+                double floorBound = Math.max(Math.max(
                         Math.min(Math.max(column.contentFloorMm(),
                                 column.headerFloorMm()), cap),
-                        Math.min(authoredWidth * 0.6, cap));
+                        Math.min(authoredWidth * 0.6, cap)),
+                        headerKeep);
                 target[i] = Math.max(floorBound,
                         Math.min(column.contentMm(), cap));
-                min[i] = Math.min(target[i], Math.max(
+                min[i] = Math.min(target[i], Math.max(Math.max(
                         Math.min(Math.max(column.contentFloorMm(),
                                 column.headerFloorMm()), cap),
                         column.explicitMin()
-                                ? Math.min(column.minMm(), cap) : 0));
+                                ? Math.min(column.minMm(), cap) : 0),
+                        headerKeep));
                 if (target[i] < authoredWidth) {
                     // Release surplus immediately; deficit columns
                     // are funded from the pool below.
@@ -849,6 +872,20 @@ public final class ReportColumnLayout {
      * so header/detail/group-footer/grand-footer geometry and
      * the header row height stay shared.
      */
+    /** Donor keep-bound for a feasible one-line header
+     *  (FE mirror headerKeepMm): never steal below the width
+     *  that prints the header on one line at the 7.5pt shrink
+     *  floor; authored itself when the full-size header
+     *  already exceeds authored (G2 case02 text starvation). */
+    static double headerKeepMm(Column column, double authored) {
+        if (column.headerFitMm() <= 0) {
+            return 0;
+        }
+        return column.headerMm() > authored
+                ? authored
+                : Math.min(authored, column.headerFitMm());
+    }
+
     private static void reclaimForNumeric(List<Column> visible,
                                           double[] base,
                                           double[] target,
@@ -922,9 +959,11 @@ public final class ReportColumnLayout {
                 // 55% of authored, capped: a very wide text
                 // column (102mm Tên hàng on A4) can give more
                 // than 45% and still stay the widest column.
-                keep[i] = Math.max(min[i],
-                        Math.max(column.headerFloorMm(),
-                                Math.min(40, authored[i] * 0.55)));
+                keep[i] = Math.max(min[i], Math.max(
+                        column.headerFloorMm(), Math.max(
+                                Math.min(40, authored[i] * 0.55),
+                                headerKeepMm(column,
+                                        authored[i]))));
                 if (column.explicitMin()) {
                     keep[i] = Math.max(keep[i], column.minMm());
                 }
