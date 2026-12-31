@@ -188,6 +188,9 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-prop-tab { background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
 .builder-prop-tab:hover { color: var(--text); }
 .builder-prop-tab.active { background: var(--accent); color: var(--ds-surface); }
+/* UI loop R17: chấm tab inspector đã có cấu hình */
+.builder-prop-tab-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 5px; vertical-align: 2px; }
+.builder-prop-tab.active .builder-prop-tab-dot { background: var(--ds-surface); }
 .builder-preview-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .builder-tool-active { border-color: var(--accent) !important; color: var(--accent) !important; font-weight: 700; }
 .builder-preview-frame { margin: 0 auto; transition: max-width .2s; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--bg); }

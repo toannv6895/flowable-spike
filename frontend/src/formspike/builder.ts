@@ -192,6 +192,50 @@ export function advancedPaletteItems(
     .map((type) => byType.get(type))
     .filter((item): item is PaletteItem => Boolean(item));
 }
+/**
+ * Tab inspector đã có cấu hình hay chưa (UI loop R17): chấm nhỏ
+ * trên nhãn tab để người dùng thấy ngay tab nào đang chứa thiết
+ * lập, không phải mở từng tab kiểm tra. Chỉ tính giá trị người
+ * dùng thật sự đặt; tab Cơ bản không chấm vì luôn có nội dung.
+ */
+export type InspectorTabId = 'basic' | 'advanced' | 'condition'
+  | 'datasource' | 'style' | 'validation' | 'event';
+export function inspectorTabConfigured(
+  component: FormComponent,
+  tab: InspectorTabId,
+): boolean {
+  switch (tab) {
+    case 'condition':
+      return Boolean(component.visibleWhen || component.enabledWhen
+        || component.requiredWhen);
+    case 'validation':
+      return Boolean(component.required
+        || component.validations?.length);
+    case 'datasource':
+      return Boolean(component.datasource || component.recordBinding
+        || component.assignmentTarget);
+    case 'event':
+      return Boolean(component.onChange?.length || component.onBlur?.length
+        || component.onFocus?.length || component.onClick?.length
+        || component.confirm
+        || component.navigationUrl || component.actions?.length
+        || component.events?.onRowSelect?.length
+        || component.events?.onActionDone?.length
+        || component.events?.onRecordSaved?.length
+        || (component.responseMapping
+          && Object.keys(component.responseMapping).length > 0));
+    case 'style':
+      return Boolean(component.style
+        && Object.values(component.style).some(
+          (value) => value !== undefined && value !== ''));
+    case 'advanced':
+      return Boolean(component.tooltip || component.description
+        || component.labelPosition || component.tabIndex !== undefined
+        || component.disabled || component.ignored);
+    default:
+      return false;
+  }
+}
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
   text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Đoạn dài', en: 'Textarea' },

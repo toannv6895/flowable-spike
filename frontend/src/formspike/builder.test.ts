@@ -11,6 +11,7 @@ import {
   insertComponent,
   isComplexCondition,
   localizedValue,
+  inspectorTabConfigured,
   isAdvancedPaletteType,
   moveComponent,
   patchSection,
@@ -681,5 +682,28 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
     expect(advancedPaletteItems('page')).toHaveLength(7);
     expect(advancedPaletteItems('form').map((item) => item.type))
       .toContain('codeEditor');
+  });
+});
+
+describe('builder: chấm tab inspector đã cấu hình (UI loop R17)', () => {
+  it('component trống không chấm tab nào', () => {
+    const c = text('a', 'a');
+    for (const tab of ['basic', 'condition', 'validation', 'datasource',
+      'event', 'style', 'advanced'] as const) {
+      expect(inspectorTabConfigured(c, tab)).toBe(false);
+    }
+  });
+  it('chấm đúng tab có cấu hình', () => {
+    const c: FormComponent = {
+      ...text('a', 'a'), required: true, disabled: true,
+      style: { align: 'center' },
+      visibleWhen: 'b == 1',
+    };
+    expect(inspectorTabConfigured(c, 'validation')).toBe(true);
+    expect(inspectorTabConfigured(c, 'advanced')).toBe(true);
+    expect(inspectorTabConfigured(c, 'style')).toBe(true);
+    expect(inspectorTabConfigured(c, 'condition')).toBe(true);
+    expect(inspectorTabConfigured(c, 'event')).toBe(false);
+    expect(inspectorTabConfigured(c, 'datasource')).toBe(false);
   });
 });

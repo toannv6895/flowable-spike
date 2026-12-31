@@ -75,6 +75,7 @@ import {
   removeOutcome,
   advancedPaletteItems,
   canvasDisplayText,
+  inspectorTabConfigured,
   isAdvancedPaletteType,
   PaletteMode,
   popularPaletteItems,
@@ -3220,9 +3221,17 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
           ['event', tr('formBuilder.event')],
           ['style', tr('formBuilder.display')],
           ['advanced', tr('common.advanced')],
-        ] as Array<[typeof propTab, string]>).map(([id, label]) => (
-          <Btn variant="ghost" key={id} role="tab" aria-selected={propTab === id} className={`builder-prop-tab${propTab === id ? ' active' : ''}`} onClick={() => setPropTab(id)}>{label}</Btn>
-        ))}
+        ] as Array<[typeof propTab, string]>).map(([id, label]) => {
+          const configured = inspectorTabConfigured(component, id);
+          return (
+          <Btn variant="ghost" key={id} role="tab" aria-selected={propTab === id}
+            aria-label={configured ? `${label} (${tr('formBuilder.configured')})` : label}
+            className={`builder-prop-tab${propTab === id ? ' active' : ''}`} onClick={() => setPropTab(id)}>
+            {label}
+            {configured && <span className="builder-prop-tab-dot" aria-hidden="true" />}
+          </Btn>
+          );
+        })}
       </div>
       {propTab === 'basic' && (<>
       {(!display || component.type === 'progress'
