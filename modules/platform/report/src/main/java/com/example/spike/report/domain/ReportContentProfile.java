@@ -79,7 +79,15 @@ public final class ReportContentProfile {
     public record ColumnContent(double desiredMm, double floorMm,
                                 boolean numeric, double headerMm,
                                 double headerFloorMm,
-                                double headerFitMm) {
+                                double headerFitMm,
+                                boolean headerOnly) {
+        public ColumnContent(double desiredMm, double floorMm,
+                             boolean numeric, double headerMm,
+                             double headerFloorMm,
+                             double headerFitMm) {
+            this(desiredMm, floorMm, numeric, headerMm,
+                    headerFloorMm, headerFitMm, false);
+        }
         public ColumnContent(double desiredMm, double floorMm,
                              boolean numeric, double headerMm,
                              double headerFloorMm) {
@@ -121,13 +129,15 @@ public final class ReportContentProfile {
             Map<String, Set<String>> tableMasked) {
         Map<String, Map<String, ColumnContent>> out =
                 new LinkedHashMap<>();
-        if ((rows == null || rows.isEmpty())
-                && (tableRows == null || tableRows.isEmpty())) {
-            return out;
-        }
+        // No rows is a header-only profile, not an empty one
+        // (FE mirror, S8): an empty dataset still prints its
+        // headers, and the solver funds a feasible one-line
+        // header the same way it does with data rows, instead
+        // of falling back to authored widths that wrap it.
         Set<String> masked = maskedFieldKeys == null
                 ? Set.of() : maskedFieldKeys;
-        List<Map<String, Object>> sample = strideSample(rows);
+        List<Map<String, Object>> sample = rows == null
+                ? List.of() : strideSample(rows);
         Map<String, Map<String, Object>> fieldByKey =
                 new LinkedHashMap<>();
         for (Map<String, Object> field : allFields(definition)) {
@@ -437,6 +447,19 @@ public final class ReportContentProfile {
                 round1(Math.max(5, Math.min(28, desired))), false);
     }
 
+    /** Authored column width (preferredWidth wins), mm. */
+    private static double authoredMm(Map<String, Object> column) {
+        Object raw = column.get("preferredWidth") != null
+                ? column.get("preferredWidth")
+                : column.get("width");
+        if (raw instanceof Map<?, ?> map
+                && map.get("value") instanceof Number n
+                && Double.isFinite(n.doubleValue())) {
+            return n.doubleValue();
+        }
+        return 0;
+    }
+
     private static List<Map<String, Object>> strideSample(
             List<Map<String, Object>> rows) {
         if (rows.size() <= MAX_PROFILE_ROWS) {
@@ -567,12 +590,30 @@ public final class ReportContentProfile {
                         str(column.get("label")), true, fontPt,
                         headerFontPt, columnPadding, oneLine);
         if (widths.isEmpty()) {
-            double floor = Math.max(5,
-                    Math.min(intrinsic.desiredMm(), 45));
-            return new ColumnContent(round1(floor), round1(floor),
-                    numeric, intrinsic.headerMm(),
+            // Header-only column (FE mirror, S8): desired is
+            // the header term print would fund, formatted
+            // columns also keep their format-sample width (a
+            // short header must not shrink a date column),
+            // wrapping text keeps authored width on unknown
+            // content. Floor mirrors the rows-present formula
+            // without the unknown content term.
+            double authored = authoredMm(column);
+            double desired = numeric || dated
+                    ? Math.max(intrinsic.desiredMm(),
+                            ReportColumnLayout.contentMinMm(
+                                    str(column.get("label")),
+                                    authored, format,
+                                    columnPadding, type))
+                    : Math.max(authored, intrinsic.desiredMm());
+            double floor = numeric || dated
+                    ? Math.max(Math.max(10, desired * 0.45),
+                            intrinsic.headerFloorMm())
+                    : Math.min(intrinsic.floorMm(), desired);
+            return new ColumnContent(round1(desired),
+                    round1(floor), numeric || dated,
+                    intrinsic.headerMm(),
                     intrinsic.headerFloorMm(),
-                    intrinsic.headerFitMm());
+                    intrinsic.headerFitMm(), true);
         }
         double desired = intrinsic.desiredMm();
         // Footer/group totals print bold in the same column: the

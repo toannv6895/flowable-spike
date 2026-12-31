@@ -573,6 +573,10 @@ export type ColumnContent = {
    *  a 54mm@9pt header fits one line at 7.5pt in 47.5mm). */
   headerFitMm?: number;
   headerFloorMm?: number;
+  /** Desired/floor come from the header alone (no measured
+   *  rows): funds header geometry like print, but must never
+   *  earn CONTENT_UNDERFUNDED, which is about measured values. */
+  headerOnly?: boolean;
 };
 
 export function shrinkPriorityOf(
@@ -792,7 +796,12 @@ export function contentProfileFromRows(
   const table = element.table;
   // AUTHORED still profiles: geometry stays authored, but the
   // CONTENT_UNDERFUNDED warning must fire there too (BE mirror).
-  if (!table || rows.length === 0) {
+  // No rows is a header-only profile, not an empty one: print
+  // profiles real rows and funds a feasible one-line header, so
+  // the designer without sample rows must solve the same header
+  // funding instead of warning TABLE_HEADER_WRAP for columns
+  // print puts on one line (S8).
+  if (!table) {
     return out;
   }
   const paddingMm = 2
@@ -847,9 +856,35 @@ export function contentProfileFromRows(
         .map((seg) => measureTextMm(seg, true, colHeaderFontPt)
           + paddingMm + headerSafetyMm(colHeaderFontPt)));
     if (widths.length === 0) {
-      const floor = Math.max(5, Math.min(headerMm, 45));
-      out.set(column.key, { desiredMm: floor, floorMm: floor, numeric,
-        headerMm, headerFloorMm: headerFloor, headerFitMm });
+      // Header-only column (no sample rows, or every value
+      // null): desired is the header term print would fund,
+      // formatted columns also keep their format-sample width
+      // (a short date header must not shrink a date column),
+      // wrapping text keeps authored width on unknown content.
+      // Floor mirrors the rows-present formula without the
+      // unknown content term, so funding a header never earns
+      // a false FLOOR_OVERFLOW / CONTENT_UNDERFUNDED.
+      const authoredMm = column.preferredWidth?.value
+        ?? column.width.value;
+      const headerDesired = Math.max(
+        Math.min(headerMm, 45), headerFitMm);
+      const desiredMm = numeric
+        ? Math.max(headerDesired,
+            columnContentMinMm(column, field, paddingMm))
+        : Math.max(authoredMm, headerDesired);
+      const floorMm = numeric
+        ? Math.max(10, headerFloor)
+        : Math.max(5, Math.min(28,
+            Math.min(headerFloor, desiredMm)));
+      out.set(column.key, {
+        desiredMm: Math.ceil(desiredMm * 10) / 10,
+        floorMm: Math.round(floorMm * 10) / 10,
+        numeric,
+        headerMm: Math.ceil(headerMm * 10) / 10,
+        headerFloorMm: Math.ceil(headerFloor * 10) / 10,
+        headerFitMm: Math.ceil(headerFitMm * 10) / 10,
+        headerOnly: true,
+      });
       continue;
     }
     widths.sort((a, b) => a - b);
@@ -1541,7 +1576,7 @@ export function solveTableLayout(
       const content = contentProfile.get(spec.column.key);
       // Fixed/AUTHORED geometry stands still, but the warning
       // still fires (BE CONTENT_UNDERFUNDED contract).
-      if (!content || !content.numeric
+      if (!content || !content.numeric || content.headerOnly
           || wrapModeOf(spec.column) === "SCALE_FONT") return;
       if (width[i] < content.desiredMm - 0.05) {
         diagnostics.push({ code: "CONTENT_UNDERFUNDED",

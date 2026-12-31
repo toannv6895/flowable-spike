@@ -61,7 +61,26 @@ public final class ReportColumnLayout {
                          double headerFloorMm,
                          boolean headerAllowWrap,
                          double headerFontPt,
-                         double headerFitMm) {
+                         double headerFitMm,
+                         boolean headerOnly) {
+        public Column(String key, String label, double minMm,
+                      double preferredMm, boolean fixed,
+                      double flexWeight, boolean allowWrap,
+                      boolean allowShrink, boolean visible,
+                      boolean sensitive, double maxMm,
+                      boolean explicitMin, double contentMm,
+                      double contentFloorMm, int shrinkPriority,
+                      double headerMm, double headerFloorMm,
+                      boolean headerAllowWrap,
+                      double headerFontPt,
+                      double headerFitMm) {
+            this(key, label, minMm, preferredMm, fixed, flexWeight,
+                    allowWrap, allowShrink, visible, sensitive, maxMm,
+                    explicitMin, contentMm, contentFloorMm,
+                    shrinkPriority, headerMm, headerFloorMm,
+                    headerAllowWrap, headerFontPt, headerFitMm,
+                    false);
+        }
         public Column(String key, String label, double minMm,
                       double preferredMm, boolean fixed,
                       double flexWeight, boolean allowWrap,
@@ -707,7 +726,10 @@ public final class ReportColumnLayout {
             // is the designer's signal to widen or unfix.
             for (int i = 0; i < n; i++) {
                 Column column = visible.get(i);
+                // Header-only desired is not measured content:
+                // it funds header geometry, never this warning.
                 if (column.shrinkPriority() == 0
+                        && !column.headerOnly()
                         && column.contentMm() > 0
                         && width[i] < column.contentMm() - 0.05) {
                     diagnostics.add(new Diagnostic(

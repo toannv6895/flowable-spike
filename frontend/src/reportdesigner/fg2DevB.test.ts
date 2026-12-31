@@ -19,19 +19,27 @@ describe("devB group scope label + header wrap warning", () => {
 
   it("warns TABLE_HEADER_WRAP for long header in narrow column", () => {
     const def = createEmptyReport("devb", "DevB");
+    // S8: a feasible one-line header is funded by the solver
+    // (header-only profile, like print), so the warning case is
+    // a header too long to fund at the 7.5pt floor, in a table
+    // with no surplus width to grant.
     def.dataset.fields = [
-      { key: "sl", label: "Số lượng theo chứng từ", type: "NUMBER" },
+      { key: "sl",
+        label: "Số lượng theo chứng từ gốc đã đối chiếu với kho",
+        type: "NUMBER" },
       { key: "tt", label: "Thành tiền", type: "MONEY" },
     ];
     const table = buildTableElement(def, ["sl", "tt"]);
     table.table!.columns[0].width = mm(22);
     table.table!.columns[1].width = mm(40);
+    table.width = mm(62);
     def.bands.find((b) => b.type === "DETAIL")!.elements.push(table);
     const warned = validateLocal(def)
       .filter((i) => i.code === "TABLE_HEADER_WRAP");
     expect(warned.length).toBe(1);
     expect(warned[0].severity).toBe("warning");
-    expect(warned[0].message).toContain("Số lượng theo chứng từ");
+    expect(warned[0].message).toContain(
+      "Số lượng theo chứng từ gốc đã đối chiếu với kho");
     expect(warned[0].message).not.toContain("TABLE_HEADER_WRAP");
   });
 

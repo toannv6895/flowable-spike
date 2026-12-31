@@ -357,4 +357,70 @@ class ReportFg2DevCHeaderTest {
         assertEquals(9, ReportColumnLayout.fitHeaderFontPt(
                 "Đơn vị tính", 14.2, 1.41, 9), 1e-9);
     }
+
+    @Test
+    void emptyRowsProfileFundsFeasibleHeader() {
+        // S8 mirror: no rows is a header-only profile, so an
+        // empty dataset prints "Số lượng" on one line like a
+        // populated one; the genuinely long header still wraps.
+        String[][] spec = {
+            {"ten", "Tên hàng hoá dịch vụ rất dài để kiểm tra xuống dòng tiêu đề và ô", "30", "STRING"},
+            {"nhom", "Nhóm", "32", "STRING"},
+            {"so_luong", "Số lượng", "16", "NUMBER"},
+            {"don_gia", "Đơn giá", "16", "NUMBER"},
+            {"so_tien", "Số tiền", "16", "NUMBER"},
+            {"ty_le", "Tỷ lệ", "16", "NUMBER"},
+            {"ngay", "Ngày", "22", "DATE"},
+            {"trang_thai", "Trạng thái", "32", "STRING"}};
+        Map<String, Object> def = def(spec);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> element = (Map<String, Object>) ((List<?>)
+                ((Map<?, ?>) ((List<?>) def.get("bands")).get(0))
+                        .get("elements")).get(0);
+        element.put("width", mm(180));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> table = (Map<String, Object>)
+                element.get("table");
+        table.put("widthMode", "CONTENT");
+        table.put("overflowPolicy", "SHRINK_PROPORTIONAL");
+        table.put("style", Map.of("fontSizePt", 9,
+                "cellPaddingPt", 4));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> columns =
+                (List<Map<String, Object>>) table.get("columns");
+        for (Map<String, Object> col : columns) {
+            boolean text = List.of("ten", "nhom", "trang_thai")
+                    .contains(col.get("key"));
+            col.put("shrinkPriority", text ? 2 : 0);
+            if (text) {
+                col.put("flexWeight", 1);
+            }
+            col.put("cell", Map.of("fontSizePt", 9));
+            col.put("headerCell", Map.of("fontSizePt", 9));
+        }
+        Map<String, ReportContentProfile.ColumnContent> profile =
+                ReportContentProfile.profile(def, List.of(),
+                        java.util.Set.of())
+                        .getOrDefault("t", Map.of());
+        assertEquals(8, profile.size(), "header-only profile");
+        assertTrue(profile.get("so_luong").desiredMm() > 16,
+                "desired=" + profile.get("so_luong").desiredMm());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> fields = (List<Map<String, Object>>)
+                ((Map<String, Object>) def.get("dataset")).get("fields");
+        ReportTableLayout.Parsed parsed = ReportTableLayout.parse(
+                element, fields, 180, 0, 0, profile);
+        var leaf = new java.util.HashMap<String,
+                ReportColumnLayout.Leaf>();
+        parsed.result().leaves().forEach(l -> leaf.put(l.key(), l));
+        assertEquals(1, leaf.get("so_luong").headerLines(),
+                "w=" + leaf.get("so_luong").widthMm());
+        assertEquals(1, leaf.get("don_gia").headerLines(),
+                "w=" + leaf.get("don_gia").widthMm());
+        assertTrue(leaf.get("ten").headerLines() > 1,
+                "long header still wraps");
+        assertTrue(leaf.get("ngay").widthMm() > 20,
+                "date keeps format-sample width, w="
+                        + leaf.get("ngay").widthMm());
+    }
 }
