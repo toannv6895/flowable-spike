@@ -22,7 +22,8 @@ import {
   UnderlineOutlined,
   LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
   PictureOutlined, PlusOutlined, QrcodeOutlined,
-  QuestionCircleOutlined, RedoOutlined,
+  InfoCircleOutlined, PlayCircleOutlined, QuestionCircleOutlined,
+  RedoOutlined, SendOutlined,
   SaveOutlined, ScissorOutlined, SearchOutlined,
   SnippetsOutlined, TableOutlined, UndoOutlined, UploadOutlined, VerticalAlignBottomOutlined,
   VerticalAlignMiddleOutlined, VerticalAlignTopOutlined, WarningOutlined,
@@ -450,8 +451,8 @@ export default function ReportDesigner({
   const [dropBandKey, setDropBandKey] = useState<string | null>(null);
   const [dropElementKey, setDropElementKey] = useState<string | null>(null);
   const [dropStatus, setDropStatus] = useState("");
-  const [designerNotice, setDesignerNotice] =
-    useState<string | null>(null);
+  const [designerNotice, setDesignerNotice] = useState<
+    { text: string; issues?: boolean } | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<
     { version: number; status: string }[] | null>(null);
@@ -619,7 +620,7 @@ export default function ReportDesigner({
             hour: "2-digit", minute: "2-digit" }));
       }
       onChange(draft.definition);
-      setDesignerNotice(t('reportDesigner.draftRestored'));
+      setDesignerNotice({ text: t('reportDesigner.draftRestored') });
     } catch { /* corrupt draft ignored, saved version stands */ }
     // Mount-only restore against the loaded saved definition.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -820,7 +821,7 @@ export default function ReportDesigner({
       ? [baseMessage, t('reportDesigner.bandOverflowNotice')]
           .filter(Boolean).join(" ")
       : baseMessage;
-    setDesignerNotice(message);
+    setDesignerNotice(message ? { text: message } : null);
     setDropStatus(message ?? "");
   };
 
@@ -885,7 +886,7 @@ export default function ReportDesigner({
           ? BAND_LABEL[redirected.fromBandType as never]
           : activeBandKey,
       ]);
-      setDesignerNotice(message);
+      setDesignerNotice(message ? { text: message } : null);
       setDropStatus(message);
     }
   }, [activeBandKey, emit, printable, value]);
@@ -917,11 +918,11 @@ export default function ReportDesigner({
   const groupSelection = () => {
     const result = groupElements(value, selection);
     if (!result.ok) {
-      setDesignerNotice(t(result.reason === "type"
+      setDesignerNotice({ text: t(result.reason === "type"
         ? 'reportDesigner.groupTypeRefused'
         : result.reason === "band"
           ? 'reportDesigner.groupBandRefused'
-          : 'reportDesigner.groupSelectionRefused'));
+          : 'reportDesigner.groupSelectionRefused') });
       return;
     }
     emit(result.def);
@@ -951,15 +952,14 @@ export default function ReportDesigner({
     const blocking = action === "save"
       ? draftBlockingIssues(value) : strictIssues;
     if (blocking.length === 0) return false;
-    setShowErrors(true);
     focusIssue(blocking[0]);
-    setDesignerNotice(t(
+    setDesignerNotice({ issues: true, text: t(
       action === "export"
         ? 'reportDesigner.exportBlockedReason'
         : action === "publish"
           ? 'reportDesigner.publishBlockedReason'
           : 'reportDesigner.saveBlockedReason',
-      [blocking[0].message, blocking.length]));
+      [blocking[0].message, blocking.length]) });
     return true;
   };
 
@@ -2133,6 +2133,15 @@ export default function ReportDesigner({
     </Tooltip>
   );
 
+  const infoTip = (text: string) => (
+    <Tooltip title={text} trigger={["hover", "focus"]}>
+      <Button type="text" size="small" className="rd-info-tip"
+        aria-label={text} title={text}
+        onClick={(e) => e.stopPropagation()}
+        icon={<InfoCircleOutlined aria-hidden />} />
+    </Tooltip>
+  );
+
   const primaryStyle = primary ? elementStyle(value, primary) : undefined;
   // One collapsible-section model for every selection (UX28-14):
   // Basic sections open, Advanced fold, search spans the panel.
@@ -2276,7 +2285,8 @@ export default function ReportDesigner({
       </div>
       {!permissionDenied && (<div className="rd-toolbar-group rd-toolbar-context">
         <Segmented size="small" className="rd-mode-seg" value={mode}
-          aria-label={t('reportDesigner.reportMode')}
+          title={t('reportDesigner.pagelessHint')}
+          aria-label={`${t('reportDesigner.reportMode')}. ${t('reportDesigner.pagelessHint')}`}
           onChange={(v) => switchMode(v as Mode)}
           options={[
             { value: "design", label: t('reportDesigner.modeDesign') },
@@ -2349,14 +2359,7 @@ export default function ReportDesigner({
         ) : <span className="rd-issue-slot" aria-hidden />}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
           disabled={permissionDenied}
-          onClick={() => {
-            if (strictIssues.length > 0) {
-              setDesignerNotice(t(
-                'reportDesigner.exportBlockedReason',
-                [strictIssues[0].message, strictIssues.length]));
-            }
-            setExportOpen(true);
-          }}>
+          onClick={() => setExportOpen(true)}>
           {t('reportDesigner.export')}
         </Button>
         <Dropdown trigger={["click"]} menu={{ items: overflowItems }}>
@@ -2367,6 +2370,7 @@ export default function ReportDesigner({
         </Dropdown>
         {onPublish && (
           <Button size="small" disabled={locked || saving}
+            icon={<SendOutlined aria-hidden />}
             onClick={() => { if (!blockedByErrors("publish")) {
               onPublish(value);
             } }}>
@@ -2445,6 +2449,17 @@ export default function ReportDesigner({
       </div>
       <ScrollCue className="rd-panel-body"
         label={t('reportDesigner.elementsTab')}>
+      {!value.dataset.sourceKey && (
+        <div className="rd-first-run-cta">
+          <span>{t('reportDesigner.noSourceYetHint')}</span>
+          {infoTip(t('reportDesigner.noSourceYetHintDetail'))}
+          <Button size="small" type="primary" disabled={locked}
+            icon={<DatabaseOutlined aria-hidden />}
+            onClick={() => setLeftTab("data")}>
+            {t('reportDesigner.chooseDataSource')}
+          </Button>
+        </div>
+      )}
       {catalogEntries.length === 0 && (
         <div className="rd-empty">
           <SearchOutlined aria-hidden />
@@ -2506,7 +2521,10 @@ export default function ReportDesigner({
   const dataPanel = (
     <ScrollCue className="rd-panel-body"
       label={t('reportDesigner.data')}>
-      <div className="rd-group-title">{t('reportDesigner.realSourceRecordType')}</div>
+      <div className="rd-group-title rd-group-title-row">
+        <span>{t('reportDesigner.realSourceRecordType')}</span>
+        {infoTip(t('reportDesigner.sourceHint'))}
+      </div>
       {dataSources.length > 0 ? (
         <Select size="small" showSearch optionFilterProp="label" className="rd-full"
           aria-label={t('reportDesigner.dataSource')} placeholder={t('reportDesigner.chooseDataSource')}
@@ -2538,8 +2556,9 @@ export default function ReportDesigner({
           </div>
           {!value.dataset.sourceKey && (
             <div className="rd-source-cta">
-              <p className="rd-muted" role="status">
-                {t('reportDesigner.noSourceYetHint')}
+              <p className="rd-muted rd-hint-row" role="status">
+                <span>{t('reportDesigner.noSourceYetHint')}</span>
+                {infoTip(t('reportDesigner.noSourceYetHintDetail'))}
               </p>
               <div className="rd-inline rd-prop-actions">
                 {onCreateDataSource && (
@@ -2571,8 +2590,9 @@ export default function ReportDesigner({
       )}
       {dataSources.length > 0 && !value.dataset.sourceKey && (
         <>
-          <p className="rd-muted" role="status">
-            {t('reportDesigner.chooseSourceOrDraftHint')}
+          <p className="rd-muted rd-hint-row" role="status">
+            <span>{t('reportDesigner.chooseSourceOrDraftHint')}</span>
+            {infoTip(t('reportDesigner.chooseSourceOrDraftHintDetail'))}
           </p>
           <div className="rd-inline rd-prop-actions">
             {onCreateDataSource && (
@@ -2698,7 +2718,9 @@ export default function ReportDesigner({
         </details>
       )}
       <details className="rd-advanced" open={!!value.dataset.detail}>
-        <summary>{t('reportDesigner.detailRows')}</summary>
+        <summary title={t('reportDesigner.detailRowsHint')}>
+          {t('reportDesigner.detailRows')}
+        </summary>
         {value.dataset.detail ? (
           <div className="rd-wizard-single">
             <label className="rd-row">
@@ -3011,6 +3033,10 @@ export default function ReportDesigner({
           <span>{t('reportDesigner.sampleData')}</span>
           <span className="rd-sample-tag">{t('reportDesigner.sampleTag')}</span>
         </div>
+        <p className="rd-muted rd-hint-row">
+          <span>{t('reportPanels.sampleIntro')}</span>
+          {infoTip(t('reportPanels.sampleIntroDetail'))}
+        </p>
         <Input.TextArea size="small" rows={4} disabled={locked}
           className="rd-sample-textarea"
           aria-label={t('reportDesigner.sampleJson')}
@@ -3029,6 +3055,7 @@ export default function ReportDesigner({
         )}
         <div className="rd-inline rd-prop-actions">
           <Button size="small" disabled={locked || !sampleText.trim()}
+            icon={<PlayCircleOutlined aria-hidden />}
             onClick={() => {
               const parsed = parseSampleJson(sampleText);
               if (!parsed.ok) {
@@ -3408,12 +3435,16 @@ export default function ReportDesigner({
             <span className="rd-thumb-row" />
             <span className="rd-thumb-total" />
           </span>
-          <span className="rd-template-name">{TEMPLATE_LABEL[key]}</span>
+          <span className="rd-template-text">
+            <span className="rd-template-name">{TEMPLATE_LABEL[key]}</span>
+            {value.dataset.fields.length === 0 && (
+              <small className="rd-template-reason">
+                {t('reportDesigner.chooseDataSourceInDataPanel')}
+              </small>
+            )}
+          </span>
         </button>
       ))}
-      {value.dataset.fields.length === 0 && (
-        <p className="rd-muted">{t('reportDesigner.chooseDataSourceInDataPanel')}</p>
-      )}
     </ScrollCue>
   );
 
@@ -3914,12 +3945,14 @@ export default function ReportDesigner({
                           {!locked && (
                             <span className="rd-inline">
                               <Button size="small"
+                                icon={<TableOutlined aria-hidden />}
                                 onClick={() => addToBand(
                                   band.key, "TABLE")}>
                                 {t('reportDesigner.addTable')}
                               </Button>
                               {!value.dataset.sourceKey && (
                                 <Button size="small"
+                                  icon={<DatabaseOutlined aria-hidden />}
                                   onClick={() => setLeftTab("data")}>
                                   {t('reportDesigner.chooseDataSource')}
                                 </Button>
@@ -4422,8 +4455,8 @@ export default function ReportDesigner({
                 className={`rd-prop-menu${gate.menu.bound ? " bound" : ""}`}
                 aria-label={`${t('reportDesigner.propMenu')}: ${label}`}
                 title={gate.menu.bound
-                  ? t('reportDesigner.propBound')
-                  : t('reportDesigner.propMenu')}
+                  ? `${t('reportDesigner.propBound')}. ${t('reportDesigner.propMenuHint')}`
+                  : t('reportDesigner.propMenuHint')}
                 data-prop-menu={gate.id}
                 icon={<MoreOutlined aria-hidden />} />
             </Dropdown>
@@ -4436,9 +4469,11 @@ export default function ReportDesigner({
   const fxButton = (title: string, initial: Expression | null | undefined,
     apply: (expr: Expression | undefined) => void,
     allowAggregate = false) => (
-    <Tooltip title={title}>
-      <Button size="small" className="rd-fx-btn" aria-label={title}
-        title={title} data-ui-gate-prop-fx=""
+    <Tooltip title={`${title} — ${t('reportDesigner.fxHint')}`}>
+      <Button size="small" className="rd-fx-btn"
+        aria-label={`${title} — ${t('reportDesigner.fxHint')}`}
+        title={`${title} — ${t('reportDesigner.fxHint')}`}
+        data-ui-gate-prop-fx=""
         disabled={locked} icon={<FunctionOutlined aria-hidden />}
         onClick={() => setExprTarget({
           title, initial, allowAggregate, apply,
@@ -5127,6 +5162,7 @@ export default function ReportDesigner({
                   role="listbox" aria-label={t("reportTable.columns")}>
                   {columns.map((col, i) => (
                     <button key={col.key} type="button" role="option"
+                      aria-label={`${i + 1}. ${col.label}`}
                       aria-selected={i === selectedIndex}
                       disabled={locked}
                       className={`rd-column-chip${i === selectedIndex ? " active" : ""}${col.visible === false ? " hidden-col" : ""}`}
@@ -5173,8 +5209,8 @@ export default function ReportDesigner({
                         value, primaryRef!.bandKey, primary.key,
                         selected?.key);
                       if (!result.ok) {
-                        setDesignerNotice(t(
-                          'reportDesigner.computedColumnRefused'));
+                        setDesignerNotice({ text: t(
+                          'reportDesigner.computedColumnRefused') });
                         return;
                       }
                       // Escape/cancel must not leave the column
@@ -8296,11 +8332,14 @@ export default function ReportDesigner({
           )}
         </div>
         {propRow(t('reportDesigner.fitToPage'), (
-          <Button size="small" disabled={locked}
-            aria-label={t('reportDesigner.fitToPage')}
-            onClick={() => emit(fitContentToPage(value))}>
-            {t('reportDesigner.fitToPage')}
-          </Button>
+          <Tooltip title={t('reportDesigner.fitToPageHint')}>
+            <Button size="small" disabled={locked}
+              title={t('reportDesigner.fitToPageHint')}
+              aria-label={`${t('reportDesigner.fitToPage')}. ${t('reportDesigner.fitToPageHint')}`}
+              onClick={() => emit(fitContentToPage(value))}>
+              {t('reportDesigner.fitToPage')}
+            </Button>
+          </Tooltip>
         ), undefined,
         { id: "layout.fit-to-page", changed: false })}
         {propRow(t('reportDesigner.watermark'), (
@@ -8689,11 +8728,11 @@ export default function ReportDesigner({
         <span className="rd-prop-object" data-ui-gate-prop-identity="">
           <strong title={primary ? elementDisplayName(value, primary)
             : selectedBand ? BAND_LABEL[selectedBand.type]
-              : value.name}>
+              : t('reportDesigner.page')}>
             {selection.length > 1 ? t('reportDesigner.elementCount', [selection.length])
               : primary ? elementDisplayName(value, primary)
                 : selectedBand ? BAND_LABEL[selectedBand.type]
-                  : value.name}
+                  : t('reportDesigner.page')}
           </strong>
         </span>
         {selection.length > 0 && (
@@ -8739,6 +8778,7 @@ export default function ReportDesigner({
             { value: "advanced",
               label: t('reportDesigner.propModeAdvanced') },
           ]} />
+        {infoTip(t('reportDesigner.propModeHint'))}
       </div>
       <div key={propSelectionKey}
         className={`rd-prop-body${searching ? " searching" : ""}`}>
@@ -8746,7 +8786,8 @@ export default function ReportDesigner({
         {elementProps}
         {primary && styleBookmarkApplies(primary.type) && (
           <PropSection id="style-library" searching={searching} query={propQuery} mode={propMode}
-            title={t("reportPanels.gapStyleLibrary")}>
+            title={t("reportPanels.gapStyleLibrary")}
+            extra={infoTip(t('reportPanels.styleLibraryHint'))}>
             <StyleBookmarkPanel value={value} emit={emit}
               primary={primary} patchPrimary={patchPrimary}
               identity={identity}
@@ -8757,7 +8798,8 @@ export default function ReportDesigner({
         {pageProps}
         {!primary && !selectedBand && (
           <PropSection id="style-library" searching={searching} query={propQuery}
-            title={t("reportPanels.gapStyleLibrary")}>
+            title={t("reportPanels.gapStyleLibrary")}
+            extra={infoTip(t('reportPanels.styleLibraryHint'))}>
             <StyleBookmarkPanel value={value} emit={emit}
               identity={identity}
               locked={locked} />
@@ -8771,6 +8813,7 @@ export default function ReportDesigner({
         )}
         <div className="rd-prop-foot">
           <Button type="text" size="small"
+            icon={<QuestionCircleOutlined aria-hidden />}
             onClick={() => setShortcutsOpen(true)}>
             {t('reportDesigner.shortcuts')}
           </Button>
@@ -8832,15 +8875,18 @@ export default function ReportDesigner({
       </span>
       <span className="rd-status-toggles">
         {([
-          [t('reportDesigner.grid5mm'), grid, () => setGrid((v) => !v)],
-          [t('reportDesigner.snap'), snap, () => setSnap((v) => !v)],
+          [t('reportDesigner.grid5mm'), grid,
+            () => setGrid((v) => !v), t('reportDesigner.grid5mm')],
+          [t('reportDesigner.snap'), snap,
+            () => setSnap((v) => !v), t('reportDesigner.snapHint')],
           [t('reportDesigner.rulers'), rulers,
-            () => setRulers((v) => !v)],
-        ] as [string, boolean, () => void][]).map(
-          ([label, on, toggle]) => (
+            () => setRulers((v) => !v), t('reportDesigner.rulersHint')],
+        ] as [string, boolean, () => void, string][]).map(
+          ([label, on, toggle, hint]) => (
           <button key={label} type="button"
             className={`rd-status-toggle${on ? " on" : ""}`}
-            aria-pressed={on} title={label} onClick={toggle}>
+            aria-pressed={on} title={hint} aria-label={hint}
+            onClick={toggle}>
             {label}
           </button>
         ))}
@@ -8899,8 +8945,8 @@ export default function ReportDesigner({
             band.elements.map((element) => ({ band, element })))
             .find(({ element }) => types.includes(element.type));
           if (!owner) {
-            setDesignerNotice(t(
-              'reportDesigner.jumpNoElement', [label]));
+            setDesignerNotice({ text: t(
+              'reportDesigner.jumpNoElement', [label]) });
             setLeftTab("add");
             return;
           }
@@ -8967,7 +9013,16 @@ export default function ReportDesigner({
         <div className="rd-designer-notice" role="status"
           data-designer-notice>
           <WarningOutlined aria-hidden />
-          <span>{designerNotice}</span>
+          <span>{designerNotice.text}</span>
+          {designerNotice.issues && (
+            <Button type="link" size="small" className="rd-notice-action"
+              onClick={() => {
+                setShowErrors(true);
+                setDesignerNotice(null);
+              }}>
+              {t('reportDesigner.viewIssues')}
+            </Button>
+          )}
           <button type="button" className="rd-notice-close"
             aria-label={t('reportDesigner.noticeDismiss')}
             title={t('reportDesigner.noticeDismiss')}
@@ -9204,6 +9259,14 @@ export default function ReportDesigner({
               <WarningOutlined aria-hidden /> {t(
                 'reportDesigner.exportBlockedReason',
                 [strictIssues[0].message, strictIssues.length])}
+              {" "}
+              <Button type="link" size="small"
+                onClick={() => {
+                  setExportOpen(false);
+                  setShowErrors(true);
+                }}>
+                {t('reportDesigner.viewIssues')}
+              </Button>
             </p>
           )}
           {strictIssues.length === 0 && dirty && (
@@ -9457,6 +9520,7 @@ export default function ReportDesigner({
       </Modal>
       <Modal open={templatePending != null} title={t('reportDesigner.applyTemplate')}
         okText={t('reportDesigner.apply')} cancelText={t('reportDesigner.cancel')}
+        okButtonProps={{ icon: <PlayCircleOutlined aria-hidden /> }}
         onCancel={() => setTemplatePending(null)}
         onOk={() => {
           if (templatePending) {

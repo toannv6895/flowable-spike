@@ -2346,3 +2346,18 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 }
 .rd-composite { max-width: 100%; overflow: hidden; }
 .rd-row .rd-prop-menu, .rd-row .rd-fx-btn { z-index: 3; }
+
+/* chrome/text slice: hint rows, first-run CTA, template reason */
+.rd-info-tip { width: 22px; min-width: 22px; height: 22px; padding: 0;
+  color: var(--ds-text-muted); flex: none; }
+.rd-info-tip:hover, .rd-info-tip:focus-visible { color: var(--ds-primary); }
+.rd-hint-row { display: flex; align-items: center; gap: 2px; }
+.rd-first-run-cta { display: flex; align-items: center; gap: 6px;
+  flex-wrap: wrap; padding: 8px 10px; margin-bottom: 8px;
+  border: 1px dashed var(--ds-border-mid); border-radius: var(--ds-radius);
+  font-size: 12px; }
+.rd-template-text { display: flex; flex-direction: column; gap: 2px;
+  min-width: 0; }
+.rd-template-reason { color: var(--ds-text-muted); font-size: 11px;
+  font-weight: 400; }
+.rd-notice-action { padding: 0 4px; height: auto; }
