@@ -575,6 +575,9 @@ public final class DynamicJasperReportCompiler {
                 && !String.valueOf(page.get("watermark")).isBlank()) {
             throw unsupported("hình mờ trang");
         }
+        if (ReportPageBackground.isGuilloche(page)) {
+            throw unsupported("nền hoa văn trang");
+        }
         if (ReportTableLayout.lengthMm(map(tableElement.get("x")))
                 > 0.5) {
             throw unsupported("bảng lệch khỏi lề trái");
