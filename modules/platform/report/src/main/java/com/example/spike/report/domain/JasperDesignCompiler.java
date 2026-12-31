@@ -9068,6 +9068,17 @@ public final class JasperDesignCompiler {
         activateNativeTable(nativeTableElements(definition).get(0));
         for (Map<String, Object> band : bands) {
             String type = str(band.get("type"));
+            // L34 native equivalents, same as FLATTEN applyBands:
+            // band break switches must not be dead on the native
+            // table path.
+            if ("SUMMARY".equals(type)
+                    && Boolean.TRUE.equals(band.get("breakBefore"))) {
+                design.setSummaryNewPage(true);
+            }
+            if ("TITLE".equals(type)
+                    && Boolean.TRUE.equals(band.get("breakAfter"))) {
+                design.setTitleNewPage(true);
+            }
             switch (type == null ? "" : type) {
                 case "TITLE" -> design.setTitle(
                         nativeBand(ctx, band));

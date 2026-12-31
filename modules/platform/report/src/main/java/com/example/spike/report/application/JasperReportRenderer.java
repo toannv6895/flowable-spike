@@ -1086,10 +1086,19 @@ public final class JasperReportRenderer {
         // Authored summaryNewPage: the closing alone on the
         // last page is the design, not an orphan; the reserve
         // refill must not pull detail rows onto that page.
-        boolean orphan = summaryOrphaned(definition, filled.print())
-                && !Boolean.TRUE.equals(
+        // Authored breakBefore on the SUMMARY band is the same
+        // design intent as page.summaryNewPage (L34 lowering);
+        // the orphan refill must not defeat either.
+        boolean authoredSummaryPage = Boolean.TRUE.equals(
                         asMap(definition.get("page"))
-                                .get("summaryNewPage"));
+                                .get("summaryNewPage"))
+                || (definition.get("bands") instanceof java.util.List<?> bl
+                        && bl.stream().anyMatch(b -> b instanceof Map<?, ?> bm
+                                && "SUMMARY".equals(bm.get("type"))
+                                && Boolean.TRUE.equals(
+                                        bm.get("breakBefore"))));
+        boolean orphan = summaryOrphaned(definition, filled.print())
+                && !authoredSummaryPage;
         // QA28-B-1 boundary: when exactly one detail row
         // spills to the last page, Jasper has already counted
         // it at column-header evaluation, so the summary-only
