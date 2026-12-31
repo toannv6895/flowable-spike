@@ -46,9 +46,13 @@ import {
   previewSubmitBlocked, previewUserEventBlocked,
 } from '../formspike/previewDryRun';
 import {
-  extractProblems, identityItemsToOptions, isRecord,
+  extractProblems, FormProblem, identityItemsToOptions, isRecord,
   normalizeInitialVariables,
 } from '../formspike/normalize';
+import {
+  apiErrorShowsInline, staleBlocksSubmit, submitShowsInlineProblems,
+} from '../formspike/runtimeFeedback';
+import { FormProblems } from './FormProblems';
 import {
   FormAction, FormComponent, FormOutcome, FormSchema, RefreshTrigger,
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
@@ -224,6 +228,10 @@ interface Ctx {
   recordCallbacks: RecordBindingCallbacks;
   /** Nút Lưu template grid: nộp outcome chính của biểu mẫu. */
   submitForm?: () => void;
+  /** P0-6: trường báo danh sách chọn lỗi/stale để chặn submit. */
+  reportOptionsState: (componentId: string, hasError: boolean) => void;
+  /** Số trường danh sách chọn đang lỗi/stale (write-surface). */
+  staleFieldCount: number;
 }
 
 export interface DatasourceOption {
@@ -248,13 +256,17 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
     ? { ...rawDs, parameters } : rawDs;
   const [options, setOptions] = useState<DatasourceOption[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // P0-6: lỗi tải danh sách chọn là trạng thái riêng, không giả rỗng.
+  const [optionsError, setOptionsError] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const seq = useRef(0);
+  const lastQueryRef = useRef('');
   const selectedRef = useRef<DatasourceOption[]>([]);
   const fetchOptions = useCallback(async (query: string) => {
     const mine = ++seq.current;
+    lastQueryRef.current = query;
     if (!ds || !isDatasourceComplete(ds)) {
-      setOptions([]); setLoaded(true); return;
+      setOptions([]); setLoaded(true); setOptionsError(false); return;
     }
     try {
       let found: DatasourceOption[];
@@ -281,8 +293,14 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
       const kept = selectedRef.current.filter(
         (o) => !found.some((f) => f.value === o.value));
       setOptions([...kept, ...found]);
+      setOptionsError(false);
     } catch {
-      if (seq.current === mine) setOptions(selectedRef.current);
+      // Giữ nhãn đã chọn nhưng đánh dấu lỗi/stale rõ ràng + retry,
+      // không trông như danh sách rỗng hợp lệ.
+      if (seq.current === mine) {
+        setOptions(selectedRef.current);
+        setOptionsError(true);
+      }
     } finally {
       if (seq.current === mine) setLoaded(true);
     }
@@ -305,12 +323,16 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void fetchOptions(query); }, 300);
   }, [fetchOptions]);
-  return { options, loaded, onSearch };
+  const retryOptions = useCallback(() => {
+    void fetchOptions(lastQueryRef.current);
+  }, [fetchOptions]);
+  return { options, loaded, onSearch, optionsError, retryOptions };
 }
 
 function PickerField(props: {
   ctx: Ctx; kind: string; multiple?: boolean; disabled?: boolean;
   tabIndex?: number;
+  componentId?: string;
   assignmentTarget?: string;
   value?: string | string[]; onChange?: (v: string | string[]) => void;
 }) {
@@ -319,14 +341,25 @@ function PickerField(props: {
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [query, setQuery] = useState('');
+  // P0-6: lỗi tải danh sách người/nhóm hiện rõ + retry, không giả rỗng.
+  const [pickerError, setPickerError] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const reportOptionsState = ctx.reportOptionsState;
+  const pickerComponentId = props.componentId;
+  useEffect(() => {
+    if (!pickerComponentId) return undefined;
+    reportOptionsState(pickerComponentId, pickerError);
+    return () => reportOptionsState(pickerComponentId, false);
+  }, [pickerComponentId, pickerError, reportOptionsState]);
 
   const fetchPage = useCallback(async (q: string, pageNo: number,
     append: boolean) => {
     const target = parseAssignmentTarget(props.assignmentTarget);
     if (target && KEY_TARGET_TYPES.includes(target.type)) {
+      let failed = false;
       const found = await assignmentApi.options(ctx.identity, target.type)
-        .catch(() => []);
+        .catch(() => { failed = true; return []; });
+      setPickerError(failed);
       const scoped = target.key
         ? found.filter((option) => option.key === target.key) : found;
       const list = scoped.length ? scoped
@@ -343,6 +376,7 @@ function PickerField(props: {
       : props.kind === 'user' ? ['user'] : ['user', 'group'];
     const all: { label: string; value: string }[] = [];
     let more = false;
+    let failedKinds = 0;
     for (const kind of kinds) {
       const params = new URLSearchParams({
         q, page: String(pageNo), size: '20',
@@ -352,6 +386,7 @@ function PickerField(props: {
         ctx.identity,
         `${kind === 'user' ? '/api/identity/users' : '/api/identity/groups'}?${params}`)
         .catch(() => null);
+      if (body === null) failedKinds += 1;
       if (body?.hasMore) more = true;
       const opts = identityItemsToOptions(body, kind);
       all.push(...(props.multiple
@@ -359,6 +394,7 @@ function PickerField(props: {
         : opts));
     }
     setHasMore(more);
+    setPickerError(failedKinds === kinds.length);
     setOptions((prev) => {
       if (!append) return all;
       const seen = new Set(prev.map((o) => o.value));
@@ -418,7 +454,7 @@ function PickerField(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [valueKey, ctx.identity, props.kind, props.multiple]);
 
-  return (
+  const pickerSelect = (
     <Select
       showSearch allowClear disabled={props.disabled} tabIndex={props.tabIndex}
       mode={props.multiple ? 'multiple' : undefined}
@@ -450,6 +486,21 @@ function PickerField(props: {
       placeholder={tr('form.pleaseSelect')}
       data-testid="antd-user-picker"
     />
+  );
+  if (!pickerError) return pickerSelect;
+  return (
+    <div>
+      {pickerSelect}
+      <div data-options-error="true" role="alert" style={{ marginTop: 4 }}>
+        <Typography.Text type="danger">
+          {tr('form.optionsLoadFailed')}
+        </Typography.Text>{' '}
+        <Button size="small" type="link"
+          onClick={() => { setPage(0); void fetchPage(query, 0, false); }}>
+          {tr('common.retry')}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -664,6 +715,11 @@ function ActionButtonView(props: {
   };
 
   const validateFirst = async (): Promise<boolean> => {
+    if (c.type === 'userEventListenerButton'
+      && staleBlocksSubmit(ctx.staleFieldCount, ctx.dryRun)) {
+      setStatus({ type: 'error', text: tr('form.staleSubmitBlocked') });
+      return false;
+    }
     // Page: validate toàn bộ required/validations trước confirm/API.
     const callsApi = c.type === 'userEventListenerButton'
       || actions.some((action) => API_ACTION_KINDS.has(action.kind));
@@ -1142,7 +1198,8 @@ function FieldControl(props: {
   id?: string;
 }) {
   const { ctx, component: c } = props;
-  const { options, loaded, onSearch } = datasourceOptions(ctx, c, props.value);
+  const { options, loaded, onSearch, optionsError, retryOptions } =
+    datasourceOptions(ctx, c, props.value);
   // Đổi trường cha -> options nạp lại: giá trị con không còn trong danh
   // sách mới bị xoá (không nộp giá trị cũ lặng lẽ). Lần nạp đầu giữ
   // nguyên giá trị có sẵn để không mất dữ liệu khi mở form.
@@ -1152,6 +1209,9 @@ function FieldControl(props: {
     // Chỉ element chọn-một từ datasource mới xoá giá trị khi danh sách
     // đổi; tagbox tag tự nhập / tree tĩnh / masked / currency /
     // dateRange giữ nguyên giá trị.
+    // Danh sách lỗi/stale: không xoá giá trị đang có theo danh sách
+    // dở dang; submit bị chặn ở cấp form tới khi tải lại được.
+    if (optionsError) return;
     if (!loaded || !['select', 'radio', 'dataObjectSelect',
       'serviceModelSelect', 'lookup'].includes(c.type)) return;
     const prev = prevOptionsRef.current;
@@ -1166,7 +1226,34 @@ function FieldControl(props: {
       props.onChange?.(undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [optionsKey, loaded]);
+  }, [optionsKey, loaded, optionsError]);
+  const reportOptionsState = ctx.reportOptionsState;
+  const usesOptions = [
+    'select', 'multiSelect', 'radio', 'checkboxGroup',
+    'dataObjectSelect', 'serviceModelSelect', 'lookup', 'tagbox',
+    'treeSelect', 'cardList', 'smartInput', 'barcode', 'mapPicker',
+    'unitDuration', 'codeEditor',
+  ].includes(c.type);
+  useEffect(() => {
+    reportOptionsState(c.id, usesOptions && optionsError);
+    return () => reportOptionsState(c.id, false);
+  }, [c.id, optionsError, reportOptionsState, usesOptions]);
+  const withOptionsError = (node: React.ReactNode): React.ReactNode => (
+    !optionsError ? node : (
+      <div>
+        {node}
+        <div data-options-error="true" role="alert"
+          style={{ marginTop: 4 }}>
+          <Typography.Text type="danger">
+            {tr('form.optionsLoadFailed')}
+          </Typography.Text>{' '}
+          <Button size="small" type="link" onClick={retryOptions}>
+            {tr('common.retry')}
+          </Button>
+        </div>
+      </div>
+    )
+  );
   const placeholder = c.placeholder === undefined
     ? undefined : resolveLabel(c.placeholder, ctx.locale);
   const common = {
@@ -1215,16 +1302,17 @@ function FieldControl(props: {
         />
       );
     case 'select':
-      return <Select {...common} {...selectProps} />;
+      return withOptionsError(<Select {...common} {...selectProps} />);
     case 'multiSelect':
-      return <Select {...common} {...selectProps} mode="multiple" />;
+      return withOptionsError(
+        <Select {...common} {...selectProps} mode="multiple" />);
     case 'radio':
       // Nhiều option: Select có search thay vì render toàn bộ radio.
-      return options.length > 12
+      return withOptionsError(options.length > 12
         ? <Select {...common} {...selectProps} placeholder={tr('form.search')} />
-        : <Radio.Group id={props.id} aria-label={resolveLabel(c.label, ctx.locale)} options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
+        : <Radio.Group id={props.id} aria-label={resolveLabel(c.label, ctx.locale)} options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />);
     case 'checkboxGroup':
-      return options.length > 12
+      return withOptionsError(options.length > 12
         ? <Select {...common} {...selectProps} mode="multiple" placeholder={tr('form.search')} />
         // Checkbox.Group không nhận id: div bọc mang id để label
         // của Form.Item nối đúng + role group cho screen reader.
@@ -1232,7 +1320,7 @@ function FieldControl(props: {
           <div id={props.id} role="group" aria-label={resolveLabel(c.label, ctx.locale)}>
             <Checkbox.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />
           </div>
-        );
+        ));
     case 'checkbox':
       return (
         <Checkbox disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(e) => props.onChange?.(e.target.checked)}>
@@ -1252,22 +1340,22 @@ function FieldControl(props: {
     case 'file':
       return <FileField ctx={ctx} component={c} disabled={props.disabled} value={props.value} onChange={props.onChange} />;
     case 'userPicker':
-      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
+      return <PickerField ctx={ctx} componentId={c.id} kind={c.pickerKind ?? 'userGroup'} assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
     case 'person':
       // Một user duy nhất; Select hiển thị nhãn của user đã chọn.
-      return <PickerField ctx={ctx} kind="user" assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
+      return <PickerField ctx={ctx} componentId={c.id} kind="user" assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
     case 'dataObjectSelect':
     case 'serviceModelSelect':
-      return <Select {...common} {...selectProps} />;
+      return withOptionsError(<Select {...common} {...selectProps} />);
     case 'groupOfPeople':
-      return <PickerField ctx={ctx} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
+      return <PickerField ctx={ctx} componentId={c.id} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
     case 'lookup':
     case 'tagbox':
     case 'treeSelect':
     case 'masked':
     case 'currency':
     case 'dateRange':
-      return (
+      return withOptionsError((
         <Suspense fallback={<Input disabled placeholder={placeholder} />}>
           <P0ElementField
             component={c}
@@ -1287,7 +1375,7 @@ function FieldControl(props: {
             }}
           />
         </Suspense>
-      );
+      ));
     case 'savedView':
     case 'approvalChecklist':
     case 'importWizard':
@@ -1304,7 +1392,7 @@ function FieldControl(props: {
     case 'mapPicker':
     case 'unitDuration':
     case 'codeEditor':
-      return (
+      return withOptionsError((
         <Suspense fallback={<Input disabled placeholder={placeholder} />}>
           <P1bElementField
             component={c}
@@ -1316,7 +1404,7 @@ function FieldControl(props: {
             options={options}
           />
         </Suspense>
-      );
+      ));
     case 'navigationBar':
     case 'mediaViewer':
     case 'operationsPanel':
@@ -2481,6 +2569,29 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   }>({ tick: 0, kind: null });
   const handlersRef = useRef(props.handlers);
   handlersRef.current = props.handlers;
+  // P0-6 kênh mặc định: host thiếu handler thì lỗi hiện inline tại
+  // form này, không im lặng; host có handler giữ kênh riêng.
+  const [inlineProblems, setInlineProblems] = useState<FormProblem[]>([]);
+  const [inlineApiError, setInlineApiError] = useState('');
+  const [staleOptions, setStaleOptions] =
+    useState<ReadonlySet<string>>(new Set());
+  const reportOptionsState = useCallback(
+    (componentId: string, hasError: boolean) => {
+      setStaleOptions((prev) => {
+        if (hasError === prev.has(componentId)) return prev;
+        const next = new Set(prev);
+        if (hasError) next.add(componentId); else next.delete(componentId);
+        return next;
+      });
+    }, []);
+  const reportApiError = useCallback((message: string) => {
+    if (apiErrorShowsInline(
+      Boolean(handlersRef.current?.onApiError))) {
+      setInlineApiError(message);
+    } else {
+      handlersRef.current?.onApiError?.(message);
+    }
+  }, []);
   const onDataChangeRef = useRef(props.onDataChange);
   onDataChangeRef.current = props.onDataChange;
   const valuesRef = useRef<Values>(initial);
@@ -2600,8 +2711,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           setValues({ ...valuesRef.current, [variable]: next });
         })
         .catch(() => {
-          handlersRef.current?.onApiError?.(
-            tr('formBuilder.recordLoadFailed'));
+          reportApiError(tr('formBuilder.recordLoadFailed'));
         });
     }
     // values chỉ để resolve recordId; khoá ở trên chặn nạp thừa.
@@ -2634,7 +2744,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         const result = await runActionsRef.current(
           target, target.onChange ?? []);
         if (!result.ok && result.error) {
-          handlersRef.current?.onApiError?.(result.error);
+          reportApiError(result.error);
         }
       } finally {
         onChangeGuardRef.current.exit(target.id);
@@ -2674,6 +2784,12 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     if (previewActionBlocked(props.dryRun, action)) {
       setPreviewBlocked(true);
       throw new Error(tr('form.previewDryRunBlocked'));
+    }
+    // Write-surface stale: action API ghi cũng chặn như submit khi
+    // danh sách chọn chưa cập nhật được.
+    if (['service', 'event', 'createInstance'].includes(action.kind)
+      && staleBlocksSubmit(staleOptions.size, props.dryRun)) {
+      throw new Error(tr('form.staleSubmitBlocked'));
     }
     const vals = currentValues();
     // adv-4: tham số/biểu thức action thấy field của dòng đang chọn;
@@ -2800,7 +2916,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         throw new Error(tr('form.unsupportedAction'));
     }
   }, [applyAssignments, componentRefOf, currentValues, exprOptions, navigate,
-    props.dryRun, props.identity, props.locale, props.schema, scopeOf]);
+    props.dryRun, props.identity, props.locale, props.schema, scopeOf,
+    staleOptions]);
 
   const runActions = useCallback<Ctx['runActions']>(
     async (component, actions, extraScope) => {
@@ -2825,7 +2942,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     if (!actions?.length) return;
     void runActionsRef.current(component, actions).then((result) => {
       if (!result.ok && result.error) {
-        handlersRef.current?.onApiError?.(result.error);
+        reportApiError(result.error);
       }
     });
   }, []);
@@ -2901,7 +3018,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     exprOptions,
     values,
     form,
-    handlers: props.handlers,
+    handlers: { ...props.handlers, onApiError: reportApiError },
     errors,
     submitAttempt,
     setValues: (updater) => setValues(updater(valuesRef.current)),
@@ -2914,6 +3031,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     registerPendingUploader,
     recordCallbacks,
     dryRun: props.dryRun === true,
+    reportOptionsState,
+    staleFieldCount: staleOptions.size,
   };
   const rootScope: Values = {
     ...values,
@@ -2932,6 +3051,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     if (submittingRef.current) return;
     submittingRef.current = true;
     try {
+    setInlineProblems([]);
+    setInlineApiError('');
     const url = props.submitUrl ?? formSubmitUrl(props.schema.key);
     if (!outcome.ignoreValidation) {
       // Gate toàn form (subform required, section/container, validation
@@ -2974,8 +3095,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         // Lỗi tại trường (rules) + toast nêu rõ còn thiếu gì:
         // không im lặng sau khi bấm Hoàn thành (wave1b ui-1).
         if (fields.length > 0) {
-          handlersRef.current?.onApiError?.(
-            fields.flatMap((f) => f.errors).join(' '));
+          reportApiError(fields.flatMap((f) => f.errors).join(' '));
         }
         if (fields[0]) {
           form.scrollToField(fields[0].name, { behavior: 'smooth' });
@@ -2988,6 +3108,12 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     }
     if (previewSubmitBlocked(props.dryRun)) {
       setPreviewBlocked(true);
+      return;
+    }
+    // Write-surface stale: danh sách chọn chưa cập nhật được thì
+    // chặn submit, không nộp giá trị có thể đã cũ lặng lẽ.
+    if (staleBlocksSubmit(staleOptions.size, props.dryRun)) {
+      setInlineApiError(tr('form.staleSubmitBlocked'));
       return;
     }
     let current = { ...values, ...form.getFieldsValue(true) };
@@ -3022,7 +3148,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         }
       } catch (error) {
         setSubmitting('');
-        handlersRef.current?.onApiError?.(
+        reportApiError(
           error instanceof Error ? error.message : String(error));
         return;
       }
@@ -3056,26 +3182,37 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       if (response.ok && outcome.navigationUrl) {
         window.location.assign(outcome.navigationUrl);
       }
+      const resultProblems = response.ok ? []
+        : (problems.length > 0 ? problems : [{
+          problemId: `HTTP_${response.status}`,
+          description: isRecord(body) && typeof body.message === 'string'
+            ? body.message : tr('form.requestFailedHTTP', [response.status]),
+        }]);
+      if (submitShowsInlineProblems(response.ok,
+        Boolean(handlersRef.current?.onSubmit))) {
+        setInlineProblems(resultProblems);
+      }
       handlersRef.current?.onSubmit?.({
         kind: classifySubmitUrl(url) ?? 'form',
         url,
         ok: response.ok,
         status: response.status,
         body,
-        problems: response.ok ? [] : (problems.length > 0 ? problems : [{
-          problemId: `HTTP_${response.status}`,
-          description: isRecord(body) && typeof body.message === 'string'
-            ? body.message : tr('form.requestFailedHTTP', [response.status]),
-        }]),
+        problems: resultProblems,
       });
     } catch {
+      const networkProblems = [{
+        problemId: 'NETWORK_ERROR',
+        description: tr('common.cannotConnectToTheBackendCheckThe'),
+      }];
+      if (submitShowsInlineProblems(false,
+        Boolean(handlersRef.current?.onSubmit))) {
+        setInlineProblems(networkProblems);
+      }
       handlersRef.current?.onSubmit?.({
         kind: classifySubmitUrl(url) ?? 'form',
         url, ok: false, status: 0, body: null,
-        problems: [{
-          problemId: 'NETWORK_ERROR',
-          description: tr('common.cannotConnectToTheBackendCheckThe'),
-        }],
+        problems: networkProblems,
       });
     } finally {
       setSubmitting('');
@@ -3084,7 +3221,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       submittingRef.current = false;
     }
   }, [exprOptions, form, props.dryRun, props.identity, props.locale,
-    props.schema, props.submitUrl, values, currentValues]);
+    props.schema, props.submitUrl, values, currentValues,
+    staleOptions, reportApiError]);
 
   ctx.submitForm = () => {
     const outcome = props.schema.outcomes.find((item) => item.primary)
@@ -3201,6 +3339,23 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
             </Col>
           ))}
         </Row>
+        {inlineProblems.length > 0 ? (
+          <div data-runtime-submit-error="true" role="alert"
+            style={{ marginTop: 16 }}>
+            <Alert type="error" showIcon closable
+              title={tr('form.submitFailed')}
+              description={<FormProblems problems={inlineProblems} />}
+              onClose={() => setInlineProblems([])} />
+          </div>
+        ) : null}
+        {inlineApiError ? (
+          <div data-runtime-api-error="true" role="alert"
+            style={{ marginTop: 16 }}>
+            <Alert type="error" showIcon closable
+              title={inlineApiError}
+              onClose={() => setInlineApiError('')} />
+          </div>
+        ) : null}
         {props.schema.enterprise?.showDirty !== false
           && (dirty.isDirty || draftSavedAt) ? (
           <Space style={{ marginTop: 16 }} wrap>

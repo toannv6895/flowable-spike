@@ -37,6 +37,9 @@ import {
 } from '../formspike/datatable';
 import { FormHandlers } from '../formspike/env';
 import {
+  formatStaleStamp, readSurfaceStale,
+} from '../formspike/runtimeFeedback';
+import {
   FileRef, isRecord, normalizeFormDefinition, toFileRef,
 } from '../formspike/normalize';
 import {
@@ -266,17 +269,55 @@ function useRows(load: () => Promise<{ rows: Row[]; total: number }>, deps: unkn
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  // P0-6 read-surface: giờ tải thành công gần nhất để đóng dấu stale
+  // khi lần tải sau lỗi/đang chạy mà rows cũ vẫn đang hiện.
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const loadRef = useRef(load);
   loadRef.current = load;
   const reload = useCallback(() => {
     setLoading(true);
     loadRef.current()
-      .then((r) => { setRows(r.rows); setTotal(r.total); setError(''); })
+      .then((r) => {
+        setRows(r.rows); setTotal(r.total); setError('');
+        setLoadedAt(Date.now());
+      })
       .catch((e) => setError(displayError(e)))
       .finally(() => setLoading(false));
   }, []);
   useEffect(reload, [reload, ...deps]);
-  return { rows, total, error, loading, reload };
+  const stale = readSurfaceStale(
+    { rowCount: rows.length, error, loading, loadedAt });
+  return { rows, total, error, loading, reload, loadedAt, stale };
+}
+
+/** Dấu stale HH:mm + retry cho read-surface giữ dữ liệu cũ. */
+function StaleStamp(props: {
+  loadedAt: number | null; error: string; onRetry: () => void;
+}) {
+  if (props.loadedAt === null) return null;
+  return (
+    <div data-stale-stamp="true" role="status" style={{ marginBottom: 8 }}>
+      <Alert type="warning" showIcon
+        title={tr('form.staleDataAt', [formatStaleStamp(props.loadedAt)])}
+        action={props.error ? (
+          <Button size="small" onClick={props.onRetry}>
+            {tr('common.retry')}
+          </Button>
+        ) : undefined} />
+    </div>
+  );
+}
+
+/** Lỗi tải lần đầu (chưa có rows cũ): lỗi rõ + retry, khác rỗng. */
+function RowsError(props: { error: string; onRetry: () => void }) {
+  return (
+    <Alert type="error" showIcon title={props.error}
+      action={(
+        <Button size="small" onClick={props.onRetry}>
+          {tr('common.retry')}
+        </Button>
+      )} />
+  );
 }
 
 function rowsFromPayload(payload: unknown): { rows: Row[]; total: number } {
@@ -305,7 +346,8 @@ export function WorkListView(props: {
   const url = kind === 'task' ? workTasksUrl(Boolean(c.mineOnly))
     : kind === 'process' ? WORK_PROCESS_INSTANCES_URL : WORK_CASE_INSTANCES_URL;
   const [keyword, setKeyword] = useState('');
-  const { rows, total, error, loading } = useRows(async () => {
+  const { rows, total, error, loading, reload, loadedAt, stale } =
+    useRows(async () => {
     const payload = await requestJson<unknown>(props.identity, url);
     return rowsFromPayload(payload);
   }, [url, props.identity]);
@@ -353,9 +395,14 @@ export function WorkListView(props: {
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
-      {error ? <Alert type="error" message={error} />
+      {error && rows.length === 0
+        ? <RowsError error={error} onRetry={reload} />
         : (
           <Space orientation="vertical" style={{ width: '100%' }}>
+            {stale ? (
+              <StaleStamp loadedAt={loadedAt} error={error}
+                onRetry={reload} />
+            ) : null}
             <Input.Search
               placeholder={tr('form.search')} allowClear
               style={{ maxWidth: 280 }}
@@ -403,7 +450,8 @@ export function QueryTableView(props: {
   const source = c.type === 'dataObjectTable'
     ? 'dataObject' : (c.query?.source ?? 'dataObject');
   const notConfigured = source === 'dataObject' && !definitionKey;
-  const { rows, total, error, loading } = useRows(async () => {
+  const { rows, total, error, loading, reload, loadedAt, stale } =
+    useRows(async () => {
     if (notConfigured) {
       return { rows: [], total: 0 };
     }
@@ -431,9 +479,14 @@ export function QueryTableView(props: {
       {notConfigured ? (
         <Alert type="warning" showIcon
           message={tr('form.thisButtonIsNotFullyConfigured')} />
-      ) : error ? <Alert type="error" message={error} />
+      ) : error && rows.length === 0
+        ? <RowsError error={error} onRetry={reload} />
         : (
           <Space orientation="vertical" style={{ width: '100%' }}>
+            {stale ? (
+              <StaleStamp loadedAt={loadedAt} error={error}
+                onRetry={reload} />
+            ) : null}
             <Input.Search
               placeholder={tr('form.search')} allowClear
               style={{ maxWidth: 280 }}
@@ -558,7 +611,8 @@ export function MasterDetailView(props: {
   const [keyword, setKeyword] = useState('');
   const ds = effectiveDatasource(c);
   const notConfigured = !ds || !isDatasourceComplete(ds);
-  const { rows, total, error, loading } = useRows(async () => {
+  const { rows, total, error, loading, reload, loadedAt, stale } =
+    useRows(async () => {
     if (!ds || !isDatasourceComplete(ds)) return { rows: [], total: 0 };
     if (ds.type === 'static') {
       const staticRows = ds.options.map((o) => ({
@@ -589,8 +643,13 @@ export function MasterDetailView(props: {
       {notConfigured ? (
         <Alert type="warning" showIcon
           message={tr('form.thisButtonIsNotFullyConfigured')} />
-      ) : error ? <Alert type="error" message={error} /> : (
+      ) : error && rows.length === 0
+        ? <RowsError error={error} onRetry={reload} /> : (
         <Space orientation="vertical" style={{ width: '100%' }}>
+          {stale ? (
+            <StaleStamp loadedAt={loadedAt} error={error}
+              onRetry={reload} />
+          ) : null}
           <Input.Search
             placeholder={tr('form.search')} allowClear
             style={{ maxWidth: 280 }}
@@ -1339,7 +1398,7 @@ export function ListView(props: {
 }) {
   const c = props.component;
   const ds = effectiveDatasource(c);
-  const { rows, error, loading } = useRows(
+  const { rows, error, loading, reload, loadedAt, stale } = useRows(
     () => fetchDatasourceRows(props.identity, ds, props.locale),
     [props.identity, props.locale, JSON.stringify(c.datasource ?? {})]);
   const variableValue = c.variable ? props.values[c.variable] : undefined;
@@ -1390,7 +1449,11 @@ export function ListView(props: {
           </Typography.Text>
         ) : null}
       </Space>
-      {error && ds ? <Alert type="error" message={error} /> : null}
+      {stale ? (
+        <StaleStamp loadedAt={loadedAt} error={error} onRetry={reload} />
+      ) : error && ds ? (
+        <RowsError error={error} onRetry={reload} />
+      ) : null}
       <DisplayDescription component={c} locale={props.locale} />
     </AntdLocale>
   );
@@ -1404,7 +1467,8 @@ export function ServiceModelTableView(props: {
   const c = props.component;
   const ds = effectiveDatasource(c);
   const [keyword, setKeyword] = useState('');
-  const { rows, total, error, loading } = useRows(
+  const { rows, total, error, loading, reload, loadedAt, stale } =
+    useRows(
     () => fetchDatasourceRows(props.identity, ds, props.locale),
     [props.identity, props.locale, JSON.stringify(c.datasource ?? {}),
       c.serviceKey, c.operationKey]);
@@ -1422,8 +1486,13 @@ export function ServiceModelTableView(props: {
         {notConfigured ? (
           <Alert type="warning" showIcon
             message={tr('form.thisButtonIsNotFullyConfigured')} />
-        ) : error ? <Alert type="error" message={error} /> : (
+        ) : error && rows.length === 0
+          ? <RowsError error={error} onRetry={reload} /> : (
           <Space orientation="vertical" style={{ width: '100%' }}>
+            {stale ? (
+              <StaleStamp loadedAt={loadedAt} error={error}
+                onRetry={reload} />
+            ) : null}
             <Input.Search
               placeholder={tr('form.search')} allowClear
               style={{ maxWidth: 280 }}
@@ -1936,6 +2005,7 @@ export function UnifiedPageDataView(props: {
   const [aggregate, setAggregate] = useState<{ value?: number; points?: { label: string; value: number }[] }>({});
   const [listRows, setListRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [aggregateLoading, setAggregateLoading] = useState(true);
   const [pollTick, setPollTick] = useState(0);
   useEffect(() => {
@@ -1961,6 +2031,7 @@ export function UnifiedPageDataView(props: {
       .then((body) => {
         if (!alive) return;
         setError('');
+        setLoadedAt(Date.now());
         setAggregateLoading(false);
         if (needsAggregate) {
           setAggregate({
@@ -1986,13 +2057,24 @@ export function UnifiedPageDataView(props: {
   if (c.type === 'kpi') {
     return (
       <Card size="small" data-testid={`page-kpi-${c.id}`}>
-        {error ? <Alert type="error" message={error} />
+        {error && aggregate.value === undefined
+          ? <RowsError error={error}
+              onRetry={() => setPollTick((tick) => tick + 1)} />
           : aggregateLoading && aggregate.value === undefined ? (
             <Skeleton active paragraph={{ rows: 1 }} title={false} />
           ) : (
-            <Statistic title={resolveLabel(c.label, props.locale)}
-              value={aggregate.value ?? 0}
-              precision={c.aggregate === 'avg' ? 2 : 0} />
+            <>
+              {readSurfaceStale({
+                rowCount: aggregate.value === undefined ? 0 : 1,
+                error, loading: aggregateLoading, loadedAt,
+              }) ? (
+                <StaleStamp loadedAt={loadedAt} error={error}
+                  onRetry={() => setPollTick((tick) => tick + 1)} />
+              ) : null}
+              <Statistic title={resolveLabel(c.label, props.locale)}
+                value={aggregate.value ?? 0}
+                precision={c.aggregate === 'avg' ? 2 : 0} />
+            </>
           )}
       </Card>
     );
@@ -2004,14 +2086,37 @@ export function UnifiedPageDataView(props: {
         label: point.label, value: point.value,
       })),
     };
-    return error
-      ? <Alert type="error" message={error} />
-      : <ChartView component={chartComponent} locale={props.locale} />;
+    if (error && !(aggregate.points?.length)) {
+      return <RowsError error={error}
+        onRetry={() => setPollTick((tick) => tick + 1)} />;
+    }
+    return (
+      <div>
+        {readSurfaceStale({
+          rowCount: aggregate.points?.length ?? 0,
+          error, loading: aggregateLoading, loadedAt,
+        }) ? (
+          <StaleStamp loadedAt={loadedAt} error={error}
+            onRetry={() => setPollTick((tick) => tick + 1)} />
+        ) : null}
+        <ChartView component={chartComponent} locale={props.locale} />
+      </div>
+    );
   }
   if (c.type === 'list' && c.pageDatasource) {
     return (
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
-        {error ? <Alert type="error" message={error} /> : (
+        {error && listRows.length === 0
+          ? <RowsError error={error}
+              onRetry={() => setPollTick((tick) => tick + 1)} /> : (
+          <>
+          {readSurfaceStale({
+            rowCount: listRows.length,
+            error, loading: aggregateLoading, loadedAt,
+          }) ? (
+            <StaleStamp loadedAt={loadedAt} error={error}
+              onRetry={() => setPollTick((tick) => tick + 1)} />
+          ) : null}
           <List size="small" dataSource={listRows}
             loading={aggregateLoading}
             pagination={listRows.length > 10 ? {
@@ -2026,6 +2131,7 @@ export function UnifiedPageDataView(props: {
                   .filter(Boolean).join(' · ')}
               </List.Item>
             )} />
+          </>
         )}
       </Card>
     );
@@ -2060,6 +2166,8 @@ function RichDataTable(props: {
   const [pageSize, setPageSize] = useState(clampMaxRows(c.pageSize, 5));
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
+  const [tableError, setTableError] = useState('');
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [serverGroups, setServerGroups] = useState<{ value: string; count: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
@@ -2121,11 +2229,12 @@ function RichDataTable(props: {
         const result = rowsFromPayload(body);
         setRows(result.rows);
         setTotal(result.total);
+        setTableError('');
+        setLoadedAt(Date.now());
         setServerGroups(Array.isArray(body.groups)
           ? body.groups as { value: string; count: number }[] : []);
       })
-      .catch((e) => props.handlers?.onApiError?.(
-        displayError(e)))
+      .catch((e) => { if (alive) setTableError(displayError(e)); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2277,6 +2386,15 @@ function RichDataTable(props: {
 
   return (
     <AntdLocale locale={locale}>
+      {tableError && rows.length === 0 ? (
+        <RowsError error={tableError}
+          onRetry={() => setReloadTick((tick) => tick + 1)} />
+      ) : readSurfaceStale({
+        rowCount: rows.length, error: tableError, loading, loadedAt,
+      }) ? (
+        <StaleStamp loadedAt={loadedAt} error={tableError}
+          onRetry={() => setReloadTick((tick) => tick + 1)} />
+      ) : null}
       <ProTable<Row>
         headerTitle={resolveLabel(c.label, locale)}
         rowKey={tableRowKey(displayRows)}

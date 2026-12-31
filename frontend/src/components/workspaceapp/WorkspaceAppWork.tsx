@@ -2205,7 +2205,13 @@ export function WorkspaceAppWork(props: {
               </div>
             )}
             {page && !pageError && (
-              <div style={{ marginTop: 12 }}>
+              // P0-6: đang tải trang mới thì trang cũ không bấm được
+              // (fieldset disabled + aria-busy), tránh nộp nhầm dữ
+              // liệu của trang trước dưới route mới.
+              <fieldset disabled={loadingPage} aria-busy={loadingPage}
+                style={{
+                  marginTop: 12, border: 0, padding: 0, minWidth: 0,
+                }}>
                 <AntdFormView
                   key={`${route.appUrl}/${route.pageUrl}/${locale}/`
                     + `${identity.tenant}/${identity.user}/${identity.groups}`}
@@ -2223,7 +2229,7 @@ export function WorkspaceAppWork(props: {
                     route: { appUrl: route.appUrl, pageUrl: route.pageUrl },
                   }}
                 />
-              </div>
+              </fieldset>
             )}
           </section>
         )}
