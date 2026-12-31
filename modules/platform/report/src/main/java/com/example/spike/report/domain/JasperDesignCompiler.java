@@ -2014,7 +2014,12 @@ public final class JasperDesignCompiler {
                                 Math.max(1, width - (level - 1) * 18),
                                 lineHeight, style, null, null,
                                 element);
-                        line.setBold(level == 1);
+                        // Only force bold on (F31 devA): an
+                        // element-level false would override an
+                        // authored bold style.
+                        if (level == 1) {
+                            line.setBold(true);
+                        }
                         // Clickable TOC: local anchor named by
                         // the entry label, set as bookmark on
                         // the anchored element (see wrapper).
@@ -2723,9 +2728,25 @@ public final class JasperDesignCompiler {
                                           String style, String align,
                                           Map<String, Object> source,
                                           boolean bold) {
-        JRDesignTextField field = textField(literal(text == null ? "" : text),
+        // F31 devA (verdict f31-c12 C1): a trailing newline in
+        // authored literal text (the designer text editor leaves
+        // one) measured as a second empty line; the element
+        // stretched and Jasper grows the whole band by the
+        // stretch delta, pushing the detail band +5.4mm below
+        // the authored geometry. Interior newlines are authored
+        // line breaks and stay; trailing ones print nothing.
+        String literalText = text == null ? ""
+                : text.replaceFirst("[\\r\\n]+$", "");
+        JRDesignTextField field = textField(literal(literalText),
                 x, y, width, height, style, null, align, source);
-        field.setBold(bold);
+        // F31 devA: element-level bold=false overrides the named
+        // style in JasperReports, so authored TEXT with
+        // style bold=true printed Arimo-Regular (no Arimo-Bold
+        // in the PDF). Only force bold on; never force it off
+        // over an authored style.
+        if (bold) {
+            field.setBold(true);
+        }
         return field;
     }
 
