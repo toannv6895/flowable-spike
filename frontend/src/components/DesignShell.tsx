@@ -853,6 +853,31 @@ export function DesignShell({ identity, utility, onUtilityChange,
     }
   };
 
+
+  // P1-A chuyển Trang/Biểu mẫu: mở định nghĩa loại kia cùng mã nếu
+  // đã có, chưa có thì tạo trong cùng workspace/app; định nghĩa hiện
+  // tại không bị biến đổi tại chỗ (xác nhận dirty ở builder).
+  const switchFormPageKind = async (model: DesignModel) => {
+    const otherType = model.type === 'page' ? 'form' : 'page';
+    const existing = openTabs.find(
+      (m) => m.type === otherType && m.key === model.key)
+      ?? models.find((m) => m.type === otherType && m.key === model.key);
+    if (existing) { openModel(existing); return; }
+    try {
+      const created = await designApi.createModel(identity, {
+        key: model.key, name: model.name, type: otherType,
+        workspaceKey: model.workspaceKey, appKey: model.appKey,
+      });
+      const warning = await createUnderlyingDefinition(
+        identity, otherType, model.key, model.name);
+      await reloadModels(model.workspaceKey, model.appKey);
+      openModel(created);
+      if (warning) toastWarning(`${model.key} · ${warning}`);
+    } catch (e) {
+      toastApiError(e);
+    }
+  };
+
   const createModel = async () => {
     const key = newKey.trim();
     const name = newName.trim() || key;
@@ -1636,6 +1661,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <ModelEditor identity={identity} model={model} models={models}
                   active={Boolean(selected && tabId(selected) === tabId(model))}
                   onOpenModel={openModel}
+                  onSwitchFormPageKind={switchFormPageKind}
                   onCreateDataSource={() => setUtility('records')}
                   onDirtyChange={(dirty) => setDirtyTabs((current) => (
                     current[tabId(model)] === dirty ? current
@@ -1933,12 +1959,13 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
   );
 }
 
-function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, active, onCreateDataSource }: {
+function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, active, onCreateDataSource, onSwitchFormPageKind }: {
   identity: Identity; model: DesignModel;
   onDirtyChange?: (dirty: boolean) => void;
   models?: DesignModel[];
   onOpenModel?: (model: DesignModel) => void;
   onCreateDataSource?: () => void;
+  onSwitchFormPageKind?: (model: DesignModel) => void;
   /** Tab đang hiển thị; editor tab ẩn không được deploy/save (ui-1). */
   active?: boolean;
 }) {
@@ -1946,13 +1973,13 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, acti
     case 'form':
       return (
         <Suspense fallback={<EditorLoading centered />}>
-          <FormSpikePanel identity={identity} initialMode="builder" formKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
+          <FormSpikePanel identity={identity} initialMode="builder" formKey={model.refKey} onDirtyChange={onDirtyChange} onSwitchModelType={() => onSwitchFormPageKind?.(model)} saveTabId={`${model.type}/${model.key}`} />
         </Suspense>
       );
     case 'page':
       return (
         <Suspense fallback={<EditorLoading centered />}>
-          <FormSpikePanel identity={identity} initialMode="page" pageKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
+          <FormSpikePanel identity={identity} initialMode="page" pageKey={model.refKey} onDirtyChange={onDirtyChange} onSwitchModelType={() => onSwitchFormPageKind?.(model)} saveTabId={`${model.type}/${model.key}`} />
         </Suspense>
       );
     case 'service':
