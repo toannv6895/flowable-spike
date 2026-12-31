@@ -35,7 +35,7 @@ class ChartInstanceReportTest {
             AbstractMockHttpServletRequestBuilder<?> builder) {
         return builder.header("X-Tenant", TENANT)
                 .header("X-User", "olivia")
-                .header("X-Groups", "access-forms");
+                .header("X-Groups", "access-forms,access-modeling-write");
     }
 
     @Test

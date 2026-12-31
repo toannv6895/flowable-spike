@@ -38,7 +38,7 @@ class RobertFormPageIdempotencyTest {
         String tenant = "rbfp-idem";
         mockMvc.perform(put("/api/forms/idemForm")
                         .header("X-User", "qa").header("X-Tenant", tenant)
-                        .header("X-Groups", "access-forms")
+                        .header("X-Groups", "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"idemForm","name":"Idem","expectedVersion":0,
@@ -78,6 +78,53 @@ class RobertFormPageIdempotencyTest {
                         .content("{\"outcome\":\"submit\","
                                 + "\"variables\":{\"amount\":99}}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void replayStripsPermissionGroupVariablesAfterRevocation()
+            throws Exception {
+        // Integrator combo L11 (assurance) x L58 (formpage):
+        // replay must not leak a permissionGroups variable to a
+        // caller whose group was revoked after the first submit.
+        String tenant = "rbfp-idem-perm";
+        mockMvc.perform(put("/api/forms/idemPermForm")
+                        .header("X-User", "qa").header("X-Tenant", tenant)
+                        .header("X-Groups",
+                                "access-forms,access-modeling-write")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"idemPermForm","name":"IdemPerm",
+                                 "expectedVersion":0,
+                                 "components":[
+                                   {"id":"a","type":"number",
+                                    "variable":"amount","label":"Amount"},
+                                   {"id":"b","type":"number",
+                                    "variable":"salary","label":"Salary",
+                                    "permissionGroups":["managers"]}],
+                                 "outcomes":[{"value":"submit",
+                                              "primary":true}]}
+                                """))
+                .andExpect(status().isOk());
+        String payload = "{\"outcome\":\"submit\","
+                + "\"variables\":{\"amount\":21,\"salary\":900}}";
+        mockMvc.perform(post("/api/forms/idemPermForm/submit")
+                        .header("X-User", "qa").header("X-Tenant", tenant)
+                        .header("X-Groups", "access-forms,managers")
+                        .header("Idempotency-Key", "key-perm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variables.salary").value(900));
+        mockMvc.perform(post("/api/forms/idemPermForm/submit")
+                        .header("X-User", "qa").header("X-Tenant", tenant)
+                        .header("X-Groups", "access-forms")
+                        .header("Idempotency-Key", "key-perm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variables.amount").value(21))
+                .andExpect(jsonPath("$.variables.salary")
+                        .doesNotExist());
     }
 
     private static int submissionId(String json) {

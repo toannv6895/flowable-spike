@@ -56,7 +56,7 @@ class P0MediaElementsTest {
             AbstractMockHttpServletRequestBuilder builder, String tenantId) {
         return builder.header("X-User", "uploader")
                 .header("X-Tenant", tenantId)
-                .header("X-Groups", "access-forms");
+                .header("X-Groups", "access-forms,access-modeling-write");
     }
 
     private void uploadExpect(String name, String mime, byte[] bytes,

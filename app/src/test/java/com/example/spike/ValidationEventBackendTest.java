@@ -435,7 +435,7 @@ class ValidationEventBackendTest {
     void componentPermissionGroupsEnforcedOnActionEndpoints() throws Exception {
         deployValidationProcess("validationEventProcess");
         // Deploy a form whose button requires loan-approvers.
-        mockMvc.perform(asGroups(post("/api/forms"), "access-forms")
+        mockMvc.perform(asGroups(post("/api/forms"), "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"permissionDemoForm","name":"Perm","components":[

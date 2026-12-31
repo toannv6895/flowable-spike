@@ -50,7 +50,7 @@ class FormActionComponentsTest {
     private static final String USER = "X-User";
     private static final String TENANT = "X-Tenant";
     private static final String GROUPS = "X-Groups";
-    private static final String ACCESS_FORMS = "access-forms";
+    private static final String ACCESS_FORMS = "access-forms,access-modeling-write";
 
     @Autowired private WebApplicationContext context;
     @Autowired private RepositoryService repositoryService;

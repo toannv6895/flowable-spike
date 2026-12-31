@@ -245,7 +245,7 @@ class DesignMustBatchTest {
         String formKey = "compForm" + suffix;
         mockMvc.perform(post("/api/forms")
                         .header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, "access-forms")
+                        .header(GROUPS, "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"key\":\"" + formKey
                                 + "\",\"name\":\"Comp Form\","

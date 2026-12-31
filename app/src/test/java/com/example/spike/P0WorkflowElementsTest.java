@@ -72,12 +72,12 @@ class P0WorkflowElementsTest {
     }
 
     private void deploy() throws Exception {
-        mockMvc.perform(as(delete("/api/forms/p0eForm"), "access-forms"));
-        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms")
+        mockMvc.perform(as(delete("/api/forms/p0eForm"), "access-forms,access-modeling-write"));
+        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON).content(FORM))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus").value("valid"));
-        mockMvc.perform(as(post("/api/forms"), "access-forms")
+        mockMvc.perform(as(post("/api/forms"), "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON).content(FORM))
                 .andExpect(status().isOk());
     }
@@ -200,20 +200,20 @@ class P0WorkflowElementsTest {
     void invalidConfigsAreRejectedAtValidate() throws Exception {
         String bad = FORM.replace("\"bold\",\"heading2\"",
                 "\"bold\",\"fontSize\"");
-        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms")
+        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON).content(bad))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus")
                         .value(org.hamcrest.Matchers.not("valid")));
         String badQuery = FORM.replace("\"type\":\"number\"",
                 "\"type\":\"number\",\"operators\":[\"contains\"]");
-        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms")
+        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON).content(badQuery))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus")
                         .value(org.hamcrest.Matchers.not("valid")));
         String badWizard = FORM.replace("\"horizontal\"", "\"diagonal\"");
-        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms")
+        mockMvc.perform(as(post("/api/forms/p0eForm/validate"), "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON).content(badWizard))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus")

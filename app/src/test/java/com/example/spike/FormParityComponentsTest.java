@@ -50,7 +50,7 @@ import org.springframework.web.context.WebApplicationContext;
 class FormParityComponentsTest {
 
     private static final String TENANT = "parity-components-tenant";
-    private static final String ACCESS_FORMS = "access-forms";
+    private static final String ACCESS_FORMS = "access-forms,access-modeling-write";
 
     @Autowired private WebApplicationContext context;
     @Autowired private DataObjectDefinitionService dataObjectDefinitionService;

@@ -114,6 +114,27 @@ public class FormSubmissionService {
                         + "different payload");
             }
             JsonNode stored = fromJson(prior.getVariablesJson());
+            // Integrator combo L11xL58: a replay is a read-back, so
+            // it gets the same permission-group strip + password
+            // mask as the submissions view (groups may have been
+            // revoked since the original submit).
+            if (stored.isObject()) {
+                JsonNode pinned = definition;
+                try {
+                    pinned = definitionService.getRequired(tenant,
+                            formKey, prior.getDefinitionVersion());
+                } catch (RuntimeException ignored) {
+                    // Pinned version gone: latest definition.
+                }
+                stripPermissionGroupVariables(
+                        pinned.get(FormFields.COMPONENTS),
+                        (ObjectNode) stored, groups);
+                maskPasswords(pinned.get(FormFields.COMPONENTS),
+                        (ObjectNode) stored);
+                FormP0GridValidator.maskSensitiveProperties(
+                        pinned.get(FormFields.COMPONENTS),
+                        (ObjectNode) stored, PASSWORD_MASK);
+            }
             return new Submission(prior.getId(), prior.getFormKey(),
                     prior.getDefinitionVersion(), prior.getOutcome(),
                     stored.isObject() ? (ObjectNode) stored

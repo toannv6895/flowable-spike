@@ -252,6 +252,6 @@ class GridFormulaBackendTest {
             B builder) {
         return builder.header("X-User", "grid-user")
                 .header("X-Tenant", TENANT)
-                .header("X-Groups", "access-forms");
+                .header("X-Groups", "access-forms,access-modeling-write");
     }
 }

@@ -188,6 +188,6 @@ class PageDataPaginationTest {
     private <B extends AbstractMockHttpServletRequestBuilder<B>> B as(B builder) {
         return builder.header("X-User", "olivia")
                 .header("X-Tenant", TENANT)
-                .header("X-Groups", "access-forms");
+                .header("X-Groups", "access-forms,access-modeling-write");
     }
 }

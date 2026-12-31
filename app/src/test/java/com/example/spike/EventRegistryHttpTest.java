@@ -276,7 +276,7 @@ class EventRegistryHttpTest {
         // actionButton kind=event (Channel/Event) needs channelKey only.
         mockMvc.perform(post("/api/forms/eventActionForm/validate")
                         .header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, "access-forms")
+                        .header(GROUPS, "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"eventActionForm","name":"Event action",
@@ -292,7 +292,7 @@ class EventRegistryHttpTest {
                         .isEmpty());
         mockMvc.perform(post("/api/forms/eventActionForm/validate")
                         .header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, "access-forms")
+                        .header(GROUPS, "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"eventActionForm","name":"Event action",

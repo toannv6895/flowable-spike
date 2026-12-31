@@ -81,7 +81,7 @@ class FormAttachmentDepthTest {
             AbstractMockHttpServletRequestBuilder builder, String user,
             String tenantId) {
         return builder.header("X-User", user).header("X-Tenant", tenantId)
-                .header("X-Groups", "access-forms");
+                .header("X-Groups", "access-forms,access-modeling-write");
     }
 
     private void deploy(String formJson) throws Exception {

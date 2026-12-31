@@ -163,13 +163,13 @@ class FormPageMatrixPartialsTest {
                    "repeat":true,"formKey":"noSuchForm"}],
                  "outcomes":[{"value":"save","primary":true}]}""";
         mockMvc.perform(as(post("/api/forms/matrixPartialsGhost/validate"),
-                        "olivia", "access-forms")
+                        "olivia", "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(ghost))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus").value("error"));
         // Deploy gives the same verdict (validate⇔deploy, §7.1).
-        mockMvc.perform(as(post("/api/forms"), "olivia", "access-forms")
+        mockMvc.perform(as(post("/api/forms"), "olivia", "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(ghost))
                 .andExpect(status().isBadRequest());
@@ -182,7 +182,7 @@ class FormPageMatrixPartialsTest {
                  "outcomes":[{"value":"save","primary":true}]}
                 """.formatted(CHILD_KEY);
         mockMvc.perform(as(post("/api/forms/matrixPartialsParent/validate"),
-                        "olivia", "access-forms")
+                        "olivia", "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON).content(ok))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus").value("valid"));
@@ -200,7 +200,7 @@ class FormPageMatrixPartialsTest {
                    "repeat":true,"formKey":"matrixCycleB"}],
                  "outcomes":[{"value":"save","primary":true}]}""";
         mockMvc.perform(as(post("/api/forms/matrixCycleA/validate"),
-                        "olivia", "access-forms")
+                        "olivia", "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(cycle))
                 .andExpect(status().isOk())
@@ -226,7 +226,7 @@ class FormPageMatrixPartialsTest {
                  "pollingSeconds":1,"components":[
                   {"id":"t","type":"text","variable":"t"}]}""";
         mockMvc.perform(as(post("/api/pages/matrixPartialsPage/validate"),
-                        "olivia", "access-forms")
+                        "olivia", "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(page))
                 .andExpect(status().isOk())
@@ -234,7 +234,7 @@ class FormPageMatrixPartialsTest {
         String okPage = page.replace("\"pollingSeconds\":1",
                 "\"pollingSeconds\":30");
         mockMvc.perform(as(post("/api/pages/matrixPartialsPage/validate"),
-                        "olivia", "access-forms")
+                        "olivia", "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(okPage))
                 .andExpect(status().isOk())
