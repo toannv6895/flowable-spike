@@ -49,6 +49,7 @@ import {
   SYSTEM_FIELD_KEYS,
   nextZoomStep,
   subtotalLabelText, footerLabelSpan,
+  paddingMmToPt, paddingPtToMm, withHeaderFontSize,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
@@ -5248,19 +5249,23 @@ export default function ReportDesigner({
                 </>)}
                 {propRow(t("reportTable.cellPadding"), (
                   <InputNumber size="small" className="rd-grow"
-                    min={0} max={12} step={0.5} disabled={locked}
+                    min={0} max={4.2} step={0.1} disabled={locked}
                     aria-label={t("reportTable.cellPadding")}
-                    value={tStyle.cellPaddingPt} addonAfter="pt"
+                    value={paddingPtToMm(tStyle.cellPaddingPt)}
+                    addonAfter="mm"
                     onChange={(v) => patchTableStyle({
-                      cellPaddingPt: v ?? 4 })} />
+                      cellPaddingPt: paddingMmToPt(v ?? 1.4) })} />
                 ))}
                 {propRow(t("reportTable.cellPaddingVertical"), (
                   <InputNumber size="small" className="rd-grow"
-                    min={0} max={8} step={0.5} disabled={locked}
+                    min={0} max={2.8} step={0.1} disabled={locked}
                     aria-label={t("reportTable.cellPaddingVertical")}
-                    value={tStyle.cellPaddingVerticalPt} addonAfter="pt"
+                    value={paddingPtToMm(
+                      tStyle.cellPaddingVerticalPt)}
+                    addonAfter="mm"
                     onChange={(v) => patchTableStyle({
-                      cellPaddingVerticalPt: v ?? 2 })} />
+                      cellPaddingVerticalPt:
+                        paddingMmToPt(v ?? 0.7) })} />
                 ))}
                 {propRow(t('reportDesigner.fontFamily'), (
                   <Select size="small" className="rd-grow"
@@ -5893,13 +5898,14 @@ export default function ReportDesigner({
                 ))}
                 {propRow(t('reportDesigner.cellPaddingOverride'), (
                   <InputNumber size="small" className="rd-grow"
-                    min={0} max={12} step={1} disabled={locked}
+                    min={0} max={4.2} step={0.1} disabled={locked}
                     aria-label={t('reportDesigner.cellPaddingOverride')}
-                    value={selected.cell?.paddingPt}
-                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    value={paddingPtToMm(selected.cell?.paddingPt)}
+                    placeholder={t("reportTable.auto")} addonAfter="mm"
                     onChange={(v) => patchColumn(selectedIndex, {
                       cell: { ...selected.cell,
-                        paddingPt: v ?? undefined } })} />
+                        paddingPt: v == null ? undefined
+                          : paddingMmToPt(v) } })} />
                 ), undefined, { id: "column.padding-override",
                   changed: selected.cell?.paddingPt != null,
                   menu: { bound: selected.cell?.paddingPt != null,
@@ -5931,9 +5937,8 @@ export default function ReportDesigner({
                     aria-label={t('reportDesigner.headerCellFontSize')}
                     value={selected.headerCell?.fontSizePt}
                     placeholder={t("reportTable.auto")} addonAfter="pt"
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      headerCell: { ...selected.headerCell,
-                        fontSizePt: v ?? undefined } })} />
+                    onChange={(v) => patchTable(withHeaderFontSize(
+                      primary.table!, v ?? undefined))} />
                 ))}
                 {Math.max(selected.cell?.fontSizePt ?? 0, selected.headerCell?.fontSizePt ?? 0, selected.footerCell?.fontSizePt ?? 0, tStyle.fontSizePt ?? 0) >= 12 && (
                   <p className="rd-prop-warning" role="alert">
