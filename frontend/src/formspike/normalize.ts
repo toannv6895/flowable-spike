@@ -32,6 +32,10 @@ export interface FormProblem {
   path?: string;
   message?: string;
   suggestion?: string;
+  /** Gate B: element/field đích của structured error để UI chọn đúng
+   *  thành phần; không hiện thô cho người dùng. */
+  elementId?: string;
+  field?: string;
 }
 
 export interface FileRef {
@@ -800,12 +804,33 @@ export function normalizeInitialVariables(
   return result;
 }
 
+/**
+ * Structured error từ publish/validate (gate B): chấp nhận các vỏ
+ * {problems|validations|errors:[...]} và {error:{problems:[...]}},
+ * chuẩn hoá alias elementId/componentId, field/property về một shape.
+ * Phần tử không phải object bị bỏ, không làm vỡ dock.
+ */
 export function extractProblems(body: unknown): FormProblem[] {
   if (!isRecord(body)) {
     return [];
   }
-  const list = body.problems ?? body.validations;
-  return Array.isArray(list) ? (list as FormProblem[]) : [];
+  const nested = isRecord(body.error) ? body.error : null;
+  const list = body.problems ?? body.validations ?? body.errors
+    ?? nested?.problems ?? nested?.validations ?? nested?.errors;
+  if (!Array.isArray(list)) return [];
+  const str = (v: unknown): string | undefined =>
+    typeof v === 'string' && v ? v : undefined;
+  return list.filter(isRecord).map((raw) => ({
+    problemId: str(raw.problemId) ?? str(raw.code),
+    variable: str(raw.variable),
+    description: str(raw.description),
+    code: str(raw.code) ?? str(raw.problemId),
+    path: str(raw.path),
+    message: str(raw.message),
+    suggestion: str(raw.suggestion),
+    elementId: str(raw.elementId) ?? str(raw.componentId),
+    field: str(raw.field) ?? str(raw.property),
+  }));
 }
 
 // --- Form scope theo process/case instance + danh sách definition ---------
