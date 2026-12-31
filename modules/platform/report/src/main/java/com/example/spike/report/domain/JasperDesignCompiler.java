@@ -4637,6 +4637,16 @@ public final class JasperDesignCompiler {
         JRDesignBand note = deferredFinalNoteBand(ctx, table);
         JRDesignBand closing = note == null ? footer
                 : mergeBelow(footer, note);
+        if (existing.getElements() == null
+                || existing.getElements().length == 0) {
+            // F-remaining C2: seeded empty SUMMARY band (12mm)
+            // merged under the grand total printed a blank gap
+            // and inflated the keep block (mirror of the empty
+            // GROUP_FOOTER handling in mergeGroupFooter).
+            closing.setSplitType(existing.getSplitType());
+            applySummaryKeep(ctx, closing, null);
+            return closing;
+        }
         JRDesignBand merged = mergeAuthoredBelow(closing,
                 existing);
         // S9: footer + deferred note + authored closing keep

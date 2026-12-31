@@ -77,6 +77,21 @@ describe("flow layout IR (designer mirror)", () => {
     expect(print.yByElementKey.get("t2")).toBeLessThan(20);
   });
 
+  it("empty seeded closing bands print zero height (C2)", () => {
+    for (const type of ["SUMMARY", "GROUP_FOOTER"] as const) {
+      const flow = bandFlowRows({
+        key: "b", type, height: mm(12), elements: [],
+      } as never);
+      expect(flow.heightMm).toBe(0);
+    }
+    const authored = bandFlowRows({
+      key: "b", type: "SUMMARY", height: mm(12),
+      elements: [{ key: "a", type: "TEXT", x: mm(0), y: mm(0),
+        width: mm(80), height: mm(6), text: "Ghi chú" }],
+    } as never);
+    expect(authored.heightMm).toBe(12);
+  });
+
   it("migration is idempotent and stamps layout v2", () => {
     const def = {
       bands: [], groups: [{ key: "g", field: "code",

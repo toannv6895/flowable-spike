@@ -239,6 +239,31 @@ class ReportFlowLayoutTest {
     }
 
     @Test
+    void emptySeededClosingBandsPrintZeroHeight() {
+        for (String type : List.of("SUMMARY", "GROUP_FOOTER")) {
+            Map<String, Object> band = new LinkedHashMap<>(Map.of(
+                    "key", "b", "type", type,
+                    "height", Map.of("value", 12, "unit", "mm"),
+                    "elements", List.of()));
+            assertEquals(0.0,
+                    ReportFlowLayout.bandFlow(band).heightMm(),
+                    type);
+        }
+        Map<String, Object> authored = new LinkedHashMap<>(Map.of(
+                "key", "b", "type", "SUMMARY",
+                "height", Map.of("value", 12, "unit", "mm"),
+                "elements", List.of(Map.of(
+                        "key", "a", "type", "TEXT",
+                        "x", Map.of("value", 0, "unit", "mm"),
+                        "y", Map.of("value", 0, "unit", "mm"),
+                        "width", Map.of("value", 80, "unit", "mm"),
+                        "height", Map.of("value", 6, "unit", "mm"),
+                        "text", "Ghi chú"))));
+        assertEquals(12.0,
+                ReportFlowLayout.bandFlow(authored).heightMm());
+    }
+
+    @Test
     void migrationIsIdempotentAndKeepsExpressions() throws Exception {
         Map<String, Object> def =
                 fixture("sales-invoice-master-detail.report.json");

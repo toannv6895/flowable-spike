@@ -3728,7 +3728,14 @@ export function bandFlowRows(band: ReportBand, opts?: {
   });
   const detailTable = band.type === "DETAIL"
     && band.elements.some((e) => e.type === "TABLE");
+  // F-remaining C2: seeded empty SUMMARY (12mm) / GROUP_FOOTER
+  // (8mm) bands are not authored spacing; print height is 0
+  // (canvas keeps the authored height for drop targeting).
+  // Mirror of ReportFlowLayout.bandFlow.
+  const emptyClosing = flow.length === 0
+    && (band.type === "SUMMARY" || band.type === "GROUP_FOOTER");
   const heightMm = detailTable ? cursor
+    : emptyClosing ? 0
     : Math.max(band.height.value, cursor);
   for (const element of band.elements) {
     if (background.has(element.type)) {
