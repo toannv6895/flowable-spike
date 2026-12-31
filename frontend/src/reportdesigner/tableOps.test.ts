@@ -132,6 +132,31 @@ describe("table column operations (slice G)", () => {
     expect(repairTableReferences(table).footerLabel).toBeUndefined();
   });
 
+  it("FMINORD group expands over a re-shown intervening column", () => {
+    const def = fixture();
+    const table = tableOf(def);
+    table.columnGroups = [{ key: "grp", label: "Tầng một",
+      children: ["customer", "qty"] }];
+    const repaired = repairTableReferences(table);
+    expect(repaired.columnGroups).toEqual([
+      { key: "grp", label: "Tầng một",
+        children: ["customer", "item", "qty"] }]);
+  });
+
+  it("FMINORD group expansion never steals another group's leaf", () => {
+    const def = fixture();
+    const table = tableOf(def);
+    table.columnGroups = [
+      { key: "outer", label: "Ngoài", children: ["customer", "qty"] },
+      { key: "inner", label: "Trong", children: ["item", "amount"] },
+    ];
+    const repaired = repairTableReferences(table);
+    expect(repaired.columnGroups?.[0].children)
+      .toEqual(["customer", "qty"]);
+    expect(repaired.columnGroups?.[1].children)
+      .toEqual(["item", "amount"]);
+  });
+
   it("wizard re-run no longer keeps groups/labels of removed columns", () => {
     const def = fixture();
     const { def: next } = applyTableWizard(def, {

@@ -4947,8 +4947,10 @@ export default function ReportDesigner({
                 const columns = primary.table!.columns.map(
                   (c, j) => j === i ? { ...c, ...patch } : c);
                 // Hiding a grouped column prunes it from
-                // columnGroups in the same edit (C7-F5).
-                if (patch.visible === false) {
+                // columnGroups in the same edit (C7-F5); showing
+                // a column between group leaves expands the span
+                // over it instead of hard-blocking export.
+                if (patch.visible !== undefined) {
                   patchTable(repairTableReferences({
                     ...primary.table!, columns }));
                 } else {
