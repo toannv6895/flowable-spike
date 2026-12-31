@@ -169,6 +169,9 @@ export function HubShell({ identity }: { identity: Identity }) {
                 ? { flex: '0 0 auto', whiteSpace: 'nowrap', width: 'auto' }
                 : undefined}
               aria-current={section === value ? 'page' : undefined}
+              aria-label={count != null
+                ? `${HUB_SECTION_LABELS[value]} (${count} ${tr('hub.badgeNeedsAttention')})`
+                : undefined}
               onClick={() => openSection(value)}>
               {SECTION_ICONS[value]}
               <span>{HUB_SECTION_LABELS[value]}</span>
