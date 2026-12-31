@@ -1193,6 +1193,19 @@ export function FormBuilder({
             />
             </div>
             </div>
+            {/* Footer trạng thái ít chữ dưới canvas (combo dock
+                v7.4): số thành phần + vấn đề + phím tắt chính,
+                đáy canvas không còn khoảng chết vô nghĩa. */}
+            <div className="builder-canvas-footer">
+              <span>
+                {countComponents(schema.components)}{' '}
+                {tr('formBuilder.componentCount').toLowerCase()}
+                {problems && problems.length > 0
+                  ? ` · ${problems.length} ${tr('formBuilder.problems')}`
+                  : ''}
+              </span>
+              <span aria-hidden="true">Ctrl+S · Ctrl+D · Alt+↑↓</span>
+            </div>
 
           </div>
 
