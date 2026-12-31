@@ -32,9 +32,13 @@ describe("report designer panel fill", () => {
   it("không còn panel Xuất riêng bên phải; Xuất ở toolbar mở dialog combobox", () => {
     expect(tsx).not.toContain(
       '<div className="rd-group-title">Xuất báo cáo</div>');
-    // Parity A5: export is gated on hard errors before the dialog.
-    expect(tsx).toContain("if (!blockedByErrors())");
-    expect(tsx).toContain("setExportOpen(true);");
+    // Chrome/text dedupe: toolbar opens the dialog directly; the
+    // hard-error warning lives once inside it with a Xem vấn đề
+    // action, and the dialog export button stays disabled while
+    // strict issues exist (no banner behind the dialog).
+    expect(tsx).toContain("onClick={() => setExportOpen(true)}>");
+    expect(tsx).toContain("strictIssues.length > 0");
+    expect(tsx).toContain("reportDesigner.viewIssues");
     // Dialog Xuất căn giữa desktop, không lệch trên (antd mặc định
     // top 100px khi thiếu centered).
     expect(tsx).toContain(
