@@ -27,6 +27,11 @@ export interface FormProblem {
   problemId?: string;
   variable?: string;
   description?: string;
+  /** Structured error (P2): code/path cho máy, message/suggestion cho người. */
+  code?: string;
+  path?: string;
+  message?: string;
+  suggestion?: string;
 }
 
 export interface FileRef {

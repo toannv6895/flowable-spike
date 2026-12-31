@@ -84,8 +84,8 @@ public class PageDefinitionValidator {
             // visibleWhen on a page silently hides the block at runtime.
             List<com.example.spike.form.api.ValidationProblem> graph =
                     formValidator.validateConditionGraph(content, components);
-            graph.forEach(problem -> problems.add(ValidationProblem.of(
-                    problem.problemId(), problem.description())));
+            graph.forEach(problem -> problems.add(
+                    ValidationProblem.from(problem)));
             // Cấp định nghĩa dùng chung Form: trần component, computed
             // graph, outcomes, condition cấp trên, variable bắt buộc/trùng.
             // Chỉ trên bản unified (modelType page/schemaVersion 2): bản
@@ -98,8 +98,8 @@ public class PageDefinitionValidator {
                             && content.get("schemaVersion").asInt() == 2);
             if (unified) {
                 formValidator.sharedDefinitionProblems(content)
-                        .forEach(problem -> problems.add(ValidationProblem.of(
-                                problem.problemId(), problem.description())));
+                        .forEach(problem -> problems.add(
+                                ValidationProblem.from(problem)));
             }
         }
         // PageSchema-level options/columns (the flat frontend shape) are
@@ -119,6 +119,27 @@ public class PageDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_PAGE_OPTION,
                     "scopeType must be one of none, case, process"));
         }
+        return withTopLevelPaths(problems);
+    }
+
+    /** Path cấp định nghĩa cho problem chưa gắn element nào. */
+    private static List<ValidationProblem> withTopLevelPaths(
+            List<ValidationProblem> problems) {
+        for (int i = 0; i < problems.size(); i++) {
+            ValidationProblem problem = problems.get(i);
+            if (problem.path() != null) {
+                continue;
+            }
+            String path = switch (problem.problemId()) {
+                case ProblemIds.MISSING_KEY, ProblemIds.KEY_TOO_LONG,
+                        ProblemIds.KEY_MISMATCH -> "key";
+                case ProblemIds.MISSING_NAME, ProblemIds.NAME_TOO_LONG -> "name";
+                case ProblemIds.INVALID_COLUMNS -> "columns";
+                case ProblemIds.INVALID_PAGE_OPTION -> "options";
+                default -> "components";
+            };
+            problems.set(i, problem.atPath(path));
+        }
         return problems;
     }
 
@@ -131,7 +152,10 @@ public class PageDefinitionValidator {
                     "components are nested too deeply"));
             return;
         }
-        for (JsonNode component : components) {
+        for (int index = 0; index < components.size(); index++) {
+            JsonNode component = components.get(index);
+            int before = problems.size();
+            try {
             if (component == null || !component.isObject()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                         "Each component must be a JSON object"));
@@ -157,8 +181,7 @@ public class PageDefinitionValidator {
                 continue;
             }
             formValidator.layoutProblems(component).forEach(problem ->
-                    problems.add(ValidationProblem.of(
-                            problem.problemId(), problem.description())));
+                    problems.add(ValidationProblem.from(problem)));
             for (String field : List.of(PageFields.LABEL, "text")) {
                 formValidator.bindingProblems(component.get(field), field,
                         semanticsVersion)
@@ -171,29 +194,24 @@ public class PageDefinitionValidator {
                             ProblemIds.INVALID_COMPONENT, message)));
             formValidator.contractProblems(component, semanticsVersion)
                     .forEach(problem ->
-                    problems.add(ValidationProblem.of(
-                            problem.problemId(), problem.description())));
+                    problems.add(ValidationProblem.from(problem)));
             // DOC-06 attachment/gallery config, same contract as forms.
             formValidator.attachmentProblems(component, type)
-                    .forEach(problem -> problems.add(ValidationProblem.of(
-                            problem.problemId(), problem.description())));
+                    .forEach(problem -> problems.add(ValidationProblem.from(problem)));
             // P0 slice B element config, same contract as forms.
             formValidator.p0GridProblems(component, type)
-                    .forEach(problem -> problems.add(ValidationProblem.of(
-                            problem.problemId(), problem.description())));
+                    .forEach(problem -> problems.add(ValidationProblem.from(problem)));
             // Security checks same as forms (URL scheme/script literal/
             // linkTemplate): Page previously accepted javascript: hrefs
             // and free-form scripts that Form rejects (Robert 30/12/2026).
             formValidator.securityProblems(component, type)
-                    .forEach(problem -> problems.add(ValidationProblem.of(
-                            problem.problemId(), problem.description())));
+                    .forEach(problem -> problems.add(ValidationProblem.from(problem)));
             // Nhóm trước đây chỉ Form kiểm (choice/slider/container/
             // display/datasource/element/P1/base-props/condition tree):
             // cùng JSON component phải cùng verdict Page/Form.
             formValidator.sharedComponentProblems(component, type,
                             semanticsVersion)
-                    .forEach(problem -> problems.add(ValidationProblem.of(
-                            problem.problemId(), problem.description())));
+                    .forEach(problem -> problems.add(ValidationProblem.from(problem)));
             validateBlockOptions(component, type, problems);
             validateBindings(component, problems);
             JsonNode datasource = component.get(PageFields.PAGE_DATASOURCE);
@@ -241,6 +259,14 @@ public class PageDefinitionValidator {
                                     componentIds, depth + 1, semanticsVersion);
                         }
                     }
+                }
+            }
+            } finally {
+                // Structured path cho mọi problem của component này, kể cả
+                // cây con (path tương đối) và problem delegate từ Form.
+                for (int j = before; j < problems.size(); j++) {
+                    problems.set(j, problems.get(j)
+                            .prefixedPath("components[" + index + "]"));
                 }
             }
         }

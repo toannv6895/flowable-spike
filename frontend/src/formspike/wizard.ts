@@ -9,7 +9,11 @@ import { normalizeDatasource } from './antdAdapter';
 import {
   ExpressionOptions, evaluateCondition, isEmptyValue,
 } from './expression';
-import { validateValue } from './validation';
+import {
+  validateValueStructured, validationSuggestion,
+  type ValidateComponentsContext, type ValidationErrorCode,
+} from './validation';
+import { hasElementPermission } from './p0Grid';
 import { richTextTooLong, validateQuery } from './p0eElements';
 
 export { evaluateCondition, isEmptyValue };
@@ -21,8 +25,12 @@ export { evaluateCondition, isEmptyValue };
 
 export interface StepValidationError {
   variable?: string;
+  componentId?: string;
   label: string;
   message: string;
+  code: ValidationErrorCode;
+  path: string;
+  suggestion: string;
 }
 
 const MESSAGES = {
@@ -136,17 +144,25 @@ function validateComponents(
   errors: StepValidationError[],
   prefix = '',
   options?: ExpressionOptions,
+  context: ValidateComponentsContext = {},
+  pathPrefix = 'components',
 ): void {
-  for (const component of components) {
-    if (component.ignored) continue;
+  components.forEach((component, index) => {
+    const path = `${pathPrefix}[${index}]`;
+    if (component.ignored) return;
+    // Permission-hidden không chặn Next (cùng precedence validateComponents
+    // dùng chung Page/Form và backend suppressRequired).
+    if (context.userGroups !== undefined
+      && !hasElementPermission(
+        component.permissionGroups, [...context.userGroups])) return;
     // Ẩn theo visibleWhen hoặc disabled (enabledWhen sai) thì không
     // validate — khớp hành vi submit của antd.
     if (!evaluateCondition(component.visibleWhen, values, true, options)) {
-      continue;
+      return;
     }
     if (component.disabled
       || !evaluateCondition(component.enabledWhen, values, true, options)) {
-      continue;
+      return;
     }
     // Container phẳng: đệ quy cùng scope giá trị.
     const sections = component.type === 'tabs' ? component.tabs
@@ -155,21 +171,23 @@ function validateComponents(
           : undefined;
     if (sections) {
       for (const section of sections) {
-        if (!evaluateCondition(section.visibleWhen, values, true, options)) continue;
+        if (!evaluateCondition(section.visibleWhen, values, true, options)) return;
         if (section.disabled
-          || !evaluateCondition(section.enabledWhen, values, true, options)) continue;
-        validateComponents(section.components, values, locale, errors, prefix, options);
+          || !evaluateCondition(section.enabledWhen, values, true, options)) return;
+        validateComponents(section.components, values, locale, errors, prefix,
+          options, context, `${path}.components`);
       }
-      continue;
+      return;
     }
     if ((component.type === 'panel' || component.type === 'modal'
         || component.type === 'sidePanel')
       && component.components) {
-      validateComponents(component.components, values, locale, errors, prefix, options);
-      continue;
+      validateComponents(component.components, values, locale, errors, prefix,
+        options, context, `${path}.components`);
+      return;
     }
     if (isDisplayComponent(component.type) || !component.variable) {
-      continue;
+      return;
     }
     const label = prefix + (resolveLabel(component.label, locale)
       || component.variable);
@@ -187,11 +205,12 @@ function validateComponents(
     if (empty) {
       if (required) {
         errors.push({
-          variable: component.variable, label,
-          message: MESSAGES[locale].required,
+          variable: component.variable, componentId: component.id, label,
+          code: 'required', path, message: MESSAGES[locale].required,
+          suggestion: validationSuggestion('required', label, locale),
         });
       }
-      continue;
+      return;
     }
     if (component.type === 'subform') {
       const rows = component.repeat
@@ -199,10 +218,11 @@ function validateComponents(
         : [value];
       if (!rows || rows.some((r) => typeof r !== 'object' || r === null)) {
         errors.push({
-          variable: component.variable, label,
-          message: MESSAGES[locale].array,
+          variable: component.variable, componentId: component.id, label,
+          code: 'invalidValue', path, message: MESSAGES[locale].array,
+          suggestion: validationSuggestion('invalidValue', label, locale),
         });
-        continue;
+        return;
       }
       rows.forEach((row, index) => {
         validateComponents(
@@ -211,22 +231,30 @@ function validateComponents(
           locale,
           errors,
           component.repeat ? `${label} · ${MESSAGES[locale].row(index)}` : `${label} · `,
-          options,
+          options, context, `${path}.components`,
         );
       });
-      continue;
+      return;
     }
     const error = typeError(component, value, locale);
     if (error) {
-      errors.push({ variable: component.variable, label, message: error });
+      errors.push({
+        variable: component.variable, componentId: component.id, label,
+        code: 'invalidValue', path, message: error,
+        suggestion: validationSuggestion('invalidValue', label, locale),
+      });
     }
     // Rule cấu hình (pattern/min/max/độ dài/email/url/custom); required
     // đã xử lý ở trên nên skipRequired.
-    for (const message of validateValue(component, value, values, locale,
+    for (const structured of validateValueStructured(
+      component, value, values, locale,
       { skipRequired: true, label, expressionOptions: options })) {
-      errors.push({ variable: component.variable, label, message });
+      errors.push({
+        variable: component.variable, componentId: component.id, label,
+        path, ...structured,
+      });
     }
-  }
+  });
 }
 
 /**
@@ -238,8 +266,10 @@ export function validateWizardStep(
   values: Record<string, unknown>,
   locale: Locale = 'vi',
   options?: ExpressionOptions,
+  context: ValidateComponentsContext = {},
 ): StepValidationError[] {
   const errors: StepValidationError[] = [];
-  validateComponents(stepComponents, values ?? {}, locale, errors, '', options);
+  validateComponents(
+    stepComponents, values ?? {}, locale, errors, '', options, context);
   return errors;
 }

@@ -138,6 +138,30 @@ public class FormDefinitionValidator {
         if (condition != null && !condition.isNull()) {
             validateCondition(condition, problems, 0);
         }
+        return withTopLevelPaths(problems);
+    }
+
+    /** Path cấp định nghĩa cho problem chưa gắn element nào. */
+    private static List<ValidationProblem> withTopLevelPaths(
+            List<ValidationProblem> problems) {
+        for (int i = 0; i < problems.size(); i++) {
+            ValidationProblem problem = problems.get(i);
+            if (problem.path() != null) {
+                continue;
+            }
+            String path = switch (problem.problemId()) {
+                case ProblemIds.MISSING_KEY, ProblemIds.KEY_TOO_LONG,
+                        ProblemIds.KEY_MISMATCH -> "key";
+                case ProblemIds.MISSING_NAME, ProblemIds.NAME_TOO_LONG -> "name";
+                case ProblemIds.INVALID_OUTCOMES, ProblemIds.INVALID_OUTCOME,
+                        ProblemIds.MISSING_OUTCOME_VALUE,
+                        ProblemIds.DUPLICATE_OUTCOME_VALUE,
+                        ProblemIds.MULTIPLE_PRIMARY_OUTCOMES -> "outcomes";
+                case ProblemIds.INVALID_CONDITION -> "condition";
+                default -> "components";
+            };
+            problems.set(i, problem.atPath(path));
+        }
         return problems;
     }
 
@@ -153,11 +177,20 @@ public class FormDefinitionValidator {
             JsonNode component = components.get(i);
             if (component == null || !component.isObject()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
-                        "components[" + i + "] must be an object"));
+                        "components[" + i + "] must be an object")
+                        .atPath("components[" + i + "]"));
                 continue;
             }
+            // Structured path: mọi problem sinh trong component này (kể cả
+            // cây con với path tương đối components[j]) được gắn/tiền tố
+            // path của component, không đổi problemId/description.
+            int before = problems.size();
             validateComponent(component, problems, componentIds, variables, depth,
                     semanticsVersion);
+            for (int j = before; j < problems.size(); j++) {
+                problems.set(j, problems.get(j)
+                        .prefixedPath("components[" + i + "]"));
+            }
         }
     }
 
