@@ -88,15 +88,8 @@ public class NotificationTriggerService {
      * triggers drain as the pool frees; nothing is dropped.
      */
     private final java.util.concurrent.ThreadPoolExecutor afterCommitExecutor =
-            new java.util.concurrent.ThreadPoolExecutor(4, 4, 60,
-                    java.util.concurrent.TimeUnit.SECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<>(),
-                    runnable -> {
-                        Thread thread = new Thread(runnable,
-                                "notification-after-commit");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
+            com.example.spike.kernel.concurrent.BoundedExecutors
+                    .afterCommit("notification-after-commit", 4);
 
     @jakarta.annotation.PreDestroy
     void shutdownAfterCommitExecutor() {

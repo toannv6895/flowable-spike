@@ -105,7 +105,10 @@ class AssuranceRobert31Test {
                 "{\"name\":\"An\",\"salary\":900}", "u0", null, null,
                 null, Instant.now());
         when(repo.findByTenantIdAndFormKeyOrderByIdDesc(
-                "tenant-a", "rbass31f")).thenReturn(List.of(entity));
+                org.mockito.ArgumentMatchers.eq("tenant-a"),
+                org.mockito.ArgumentMatchers.eq("rbass31f"),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(entity));
         FormSubmissionService service = new FormSubmissionService(
                 definitions, null, repo, null);
         // No-groups overload is fail-closed.

@@ -122,11 +122,18 @@ public class FormRuntimeController {
             @PathVariable String key,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @org.springframework.web.bind.annotation.RequestParam(
+                    required = false) Integer limit) {
         var identity = requireAccess(user, tenant, groups);
         var passwords = passwordVariables(identity.effectiveTenant(), key);
         return submissionService.submissions(identity.effectiveTenant(), key,
-                        identity.groups())
+                        identity.groups(),
+                        limit == null
+                                ? com.example.spike.form.application
+                                        .FormSubmissionService
+                                        .DEFAULT_SUBMISSIONS_LIMIT
+                                : limit)
                 .stream().map(row -> {
                     if (passwords.isEmpty()
                             || !(row.get("variables") instanceof JsonNode variables)) {

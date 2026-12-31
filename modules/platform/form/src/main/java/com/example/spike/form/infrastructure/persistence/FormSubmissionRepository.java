@@ -13,6 +13,11 @@ public interface FormSubmissionRepository extends JpaRepository<FormSubmissionEn
                     String tenantId, String formKey, String actor,
                     String idempotencyKey);
 
+    // Robert L72: bounded audit-list read (latest first).
+    List<FormSubmissionEntity> findByTenantIdAndFormKeyOrderByIdDesc(
+            String tenantId, String formKey,
+            org.springframework.data.domain.Pageable pageable);
+
     /** Lần nộp gần nhất cùng scope: bản đã lưu cho append-only/stamp. */
     java.util.Optional<FormSubmissionEntity>
             findFirstByTenantIdAndFormKeyAndScopeTypeAndScopeIdOrderByIdDesc(

@@ -23,6 +23,7 @@ import {
 } from './types';
 import { csrfHeaders } from './identitySession';
 import { sanitizeApiErrorMessage } from './errorSanitize';
+import { fetchWithTimeout } from './http';
 
 const BASE = '/api/service-registry';
 const DICTIONARY_BASE = '/api/data-dictionary';
@@ -48,7 +49,7 @@ async function request<T>(
   };
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, { ...init, headers, credentials: 'same-origin' });
+    response = await fetchWithTimeout(`${base}${path}`, { ...init, headers, credentials: 'same-origin' });
   } catch {
     throw new ApiError('NETWORK_ERROR', tr('common.cannotConnectToTheBackendCheckThe'), 0);
   }
