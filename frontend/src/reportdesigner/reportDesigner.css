@@ -2148,6 +2148,14 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-pl-gantt-track i b { display: block; height: 100%; background: var(--ds-primary); }
 .rd-pl-gantt-dates { flex: 0 0 auto; font-size: 12px; color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }
 
+/* UI loop R25: màn >=1360 còn dư hai bên tờ A4, nới panel trái
+   240->280 và thuộc tính 280->300 để nhãn tile/ô tìm không bị cắt
+   ("Trư...", "Tì..."); canvas còn >=760 cho tờ 700 + lề. */
+@media (min-width:1360px) and (max-width:1500px){
+  .rd-workspace{grid-template-columns:min(var(--rd-left-w,312px),280px) 6px minmax(0,1fr) 300px}
+  .rd-workspace.preview{grid-template-columns:minmax(0,1fr) 300px}
+}
+
 /* UI loop v7.4 R1: nhãn tile không gãy giữa âm tiết ("Trườn g");
    tối đa 2 dòng theo khoảng trắng, dài hơn thì ellipsis + tooltip. */
 .rd-tile-label{

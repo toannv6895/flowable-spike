@@ -1568,8 +1568,13 @@ function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
           <dt>{tr('common.status')}</dt>
           <dd>
             <span aria-hidden className={`status-dot ${dirty ? 'dirty' : 'clean'}`} />
-            {' '}{tr(dirty
-              ? 'formBuilder.unsavedChanges' : 'formBuilder.savedState')}
+            {/* Cùng nhãn trung thực với topbar: không "Đã lưu" khi
+                chưa triển khai (R10 còn sót ở panel tổng quan). */}
+            {' '}{dirty
+              ? tr('formBuilder.undeployedChanges')
+              : schema.version
+                ? tr('formBuilder.deployedV', [schema.version])
+                : tr('formBuilder.notDeployedYet')}
           </dd>
         </div>
         <div>
