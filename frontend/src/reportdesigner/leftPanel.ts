@@ -1,13 +1,13 @@
 /**
  * Left panel width preference for the report designer.
- * Width covers rail (68px) + panel; the 6px splitter column and the
+ * Width covers rail (56px) + panel; the 6px splitter column and the
  * 320px properties panel sit outside it. Native pointer/keyboard
  * splitter (WAI-ARIA window splitter pattern, as in
  * react-resizable-panels / allotment) instead of a new dependency:
  * one handle does not justify restructuring the workspace grid.
  */
 export const LEFT_PANEL_MIN_WIDTH = 260;
-export const LEFT_PANEL_DEFAULT_WIDTH = 312;
+export const LEFT_PANEL_DEFAULT_WIDTH = 320;
 export const LEFT_PANEL_MAX_WIDTH = 440;
 export const LEFT_PANEL_STORAGE_KEY =
   "orchestrate-report-left-panel-width";

@@ -47,7 +47,7 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   // Report (no selection): page first — paper/orientation/margins
   // are the frequent task (T5); grouping/permissions/bands fold.
   { id: "page", tier: "basic", defaultOpen: true, contexts: ["report"] },
-  { id: "page-margins", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "page-margins", tier: "basic", defaultOpen: true, contexts: ["report"] },
   { id: "report-info", tier: "advanced", defaultOpen: false, contexts: ["report"] },
   { id: "group-sort", tier: "advanced", defaultOpen: false, contexts: ["report", "table"] },
   { id: "permissions", tier: "advanced", defaultOpen: false, contexts: ["report"] },
