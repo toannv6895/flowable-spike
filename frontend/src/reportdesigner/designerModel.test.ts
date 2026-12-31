@@ -666,14 +666,14 @@ describe("R2 render F34-1/2/3 seeded regression", () => {
     const { def: withTable } = applyTableWizard(def, {
       fieldKeys: def.dataset.fields.map((f) => f.key),
       groupFieldKeys: [], totals: [] });
-    // R10: 20-col wizard table already rotated to A4 landscape
-    // (printable 273), so that is the width being resized from.
+    // G2 slice B: 13-20 col wizard keeps authored orientation
+    // (A4 portrait printable 186); only >20 cols rotate landscape.
     const before = withTable.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
-    expect(before?.width.value).toBe(273);
+    expect(before?.width.value).toBe(186);
     const a3 = resizeTablesForPage({ ...withTable,
       page: { ...withTable.page, size: "A3",
-        orientation: "LANDSCAPE" } }, 273);
+        orientation: "LANDSCAPE" } }, 186);
     const table = a3.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
     expect(table?.width.value).toBe(396);
