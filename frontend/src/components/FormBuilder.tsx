@@ -22,7 +22,7 @@ import {
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
   SwapOutlined, BorderOutlined,
 } from '@ant-design/icons';
-import { Drawer, Tooltip } from 'antd';
+import { Drawer, Modal, Tag, Tooltip } from 'antd';
 import { DataSourcePicker } from './datasource/DataSourcePicker';
 import {
   QueryBuilderPropertyEditor, RichTextPropertyEditor, WizardPropertyEditor,
@@ -307,11 +307,14 @@ export function FormBuilder({
   const [treeDropId, setTreeDropId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
+  const schemaRef = useRef(schema);
+  schemaRef.current = schema;
   // Save-all ở shell deploy thay builder: đồng bộ dirty/version.
   const externalDeployedNonce = externalDeployed?.nonce ?? 0;
   useEffect(() => {
     if (externalDeployedNonce > 0) {
       setDirty(false);
+      deployedSnapshotRef.current = schemaRef.current;
       if (externalDeployed?.version != null) {
         setDeployedVersion(externalDeployed.version);
       }
@@ -322,6 +325,10 @@ export function FormBuilder({
   // Ctrl+S gọi deploy mới nhất mà không cần handler phím phụ thuộc
   // closure deploy (định nghĩa phía dưới).
   const deployRef = useRef<() => Promise<void>>(async () => {});
+  // Snapshot schema lần deploy/mở gần nhất để modal Thay đổi so diff
+  // thành phần thêm/sửa/xoá trước khi triển khai (v7.4).
+  const deployedSnapshotRef = useRef<FormSchema | null>(null);
+  const [diffOpen, setDiffOpen] = useState(false);
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
   const undoStack = useRef<FormSchema[]>([]);
   const redoStack = useRef<FormSchema[]>([]);
@@ -625,6 +632,7 @@ export function FormBuilder({
       }
       undoStack.current = []; redoStack.current = []; syncHistoryCounts();
       setDirty(false);
+      deployedSnapshotRef.current = definition;
       setDeployedVersion((payload as { version?: unknown })?.version ?? null);
       onSchemaChange(definition, { dirty: false });
       resetPreviewData();
@@ -658,6 +666,7 @@ export function FormBuilder({
       ...(isPage ? { modelType: 'page' as const, schemaVersion: 2 } : {}),
     };
     setDeployedVersion(null);
+    deployedSnapshotRef.current = null;
     applySchema(blank);
     resetPreviewData();
     setSelectedId(blank.components[0].id);
@@ -702,6 +711,8 @@ export function FormBuilder({
       const version = (body as { version?: unknown })?.version;
       undoStack.current = []; redoStack.current = []; syncHistoryCounts();
       setDirty(false); setDeployedVersion(version ?? null);
+      deployedSnapshotRef.current = deployed;
+      setDiffOpen(false);
       onSchemaChange(deployed, { dirty: false });
       setProblems([]);
       setMessage(tr('formBuilder.deployedVersion', [deployed.key, version ?? tr('formBuilder.new')]));
@@ -717,7 +728,58 @@ export function FormBuilder({
     }
   };
 
-  deployRef.current = deploy;
+  // Có snapshot + đang dirty: xem Thay đổi trước, xác nhận mới deploy.
+  // Chưa từng deploy/mở từ backend: deploy thẳng như cũ.
+  const requestDeploy = async () => {
+    if (dirty && deployedSnapshotRef.current) {
+      setDiffOpen(true);
+      return;
+    }
+    await deploy();
+  };
+  deployRef.current = requestDeploy;
+
+  // Diff thành phần so với snapshot đã deploy (theo id, đệ quy container).
+  const flattenComponents = (
+    list: FormComponent[],
+    into: Map<string, FormComponent>,
+  ) => {
+    for (const component of list) {
+      into.set(component.id, component);
+      if (component.components) flattenComponents(component.components, into);
+      if (component.detailComponents) {
+        flattenComponents(component.detailComponents, into);
+      }
+      for (const section of sectionListOf(component)) {
+        flattenComponents(section.components, into);
+      }
+    }
+    return into;
+  };
+  const componentDiff = useMemo(() => {
+    // Chỉ tính khi modal mở: tránh stringify toàn bộ cây mỗi render.
+    if (!diffOpen) return null;
+    const snapshot = deployedSnapshotRef.current;
+    if (!snapshot) return null;
+    const before = flattenComponents(snapshot.components, new Map());
+    const after = flattenComponents(schema.components, new Map());
+    const added: FormComponent[] = [];
+    const changed: { before: FormComponent; after: FormComponent }[] = [];
+    const removed: FormComponent[] = [];
+    for (const [id, component] of after) {
+      const old = before.get(id);
+      if (!old) added.push(component);
+      else if (JSON.stringify(old) !== JSON.stringify(component)) {
+        changed.push({ before: old, after: component });
+      }
+    }
+    for (const [id, component] of before) {
+      if (!after.has(id)) removed.push(component);
+    }
+    return { added, changed, removed };
+    // flattenComponents ổn định theo closure hiện tại.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diffOpen, schema]);
 
   const switchMode = (next: 'drag' | 'json') => {
     if (next === 'json') {
@@ -903,7 +965,7 @@ export function FormBuilder({
           <span className="builder-topbar-sep" aria-hidden />
           <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy} aria-label={tr('common.validate')} onClick={() => void validate()}>
             {tr('common.validate')}</Btn>
-          <Btn variant="primary" className="builder-deploy" disabled={busy} title={`${tr('common.deploy')} (Ctrl+S)`} onClick={() => void deploy()}><RocketOutlined aria-hidden /> {tr('common.deploy')}</Btn>
+          <Btn variant="primary" className="builder-deploy" disabled={busy} title={`${tr('common.deploy')} (Ctrl+S)`} onClick={() => void requestDeploy()}><RocketOutlined aria-hidden /> {tr('common.deploy')}</Btn>
           {onClose && (
             <DsIconBtn label={tr('formBuilder.closeEditor')} onClick={onClose} icon={<CloseOutlined />} dataIcon="close" />
           )}
@@ -1329,6 +1391,68 @@ export function FormBuilder({
                 <DsIconBtn label={tr('formBuilder.createNewForm')} onClick={createNew} icon={<FileAddOutlined />} dataIcon="domain:new-file" />
               </div>
       </Drawer>
+
+      <Modal open={diffOpen} onCancel={() => setDiffOpen(false)}
+        title={tr('formBuilder.changesBeforeDeploy')}
+        footer={[
+          <Btn key="cancel" variant="secondary"
+            onClick={() => setDiffOpen(false)}>
+            {tr('common.cancel')}
+          </Btn>,
+          <Btn key="deploy" variant="primary" disabled={busy}
+            onClick={() => void deploy()}>
+            <RocketOutlined aria-hidden /> {tr('common.deploy')}
+          </Btn>,
+        ]}>
+        {componentDiff && (
+          <div>
+            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+              <Tag color="green">
+                +{componentDiff.added.length} {tr('formBuilder.diffAdded')}
+              </Tag>
+              <Tag color="blue">
+                ~{componentDiff.changed.length} {tr('formBuilder.diffChanged')}
+              </Tag>
+              <Tag color="red">
+                −{componentDiff.removed.length} {tr('formBuilder.diffRemoved')}
+              </Tag>
+            </div>
+            <div style={{ maxHeight: 320, overflowY: 'auto', fontSize: 13 }}>
+              {componentDiff.added.map((component) => (
+                <div key={`a-${component.id}`} style={{ padding: '3px 0' }}>
+                  <Tag color="green">+</Tag>
+                  {resolveLabel(component.label, locale) || component.type}
+                </div>
+              ))}
+              {componentDiff.changed.map(({ before, after }) => {
+                const beforeLabel = resolveLabel(before.label, locale);
+                const afterLabel = resolveLabel(after.label, locale);
+                return (
+                  <div key={`c-${after.id}`} style={{ padding: '3px 0' }}>
+                    <Tag color="blue">~</Tag>
+                    {beforeLabel !== afterLabel
+                      ? `${beforeLabel || before.type} → ${afterLabel || after.type}`
+                      : afterLabel || after.type}
+                  </div>
+                );
+              })}
+              {componentDiff.removed.map((component) => (
+                <div key={`r-${component.id}`} style={{ padding: '3px 0' }}>
+                  <Tag color="red">−</Tag>
+                  {resolveLabel(component.label, locale) || component.type}
+                </div>
+              ))}
+              {componentDiff.added.length + componentDiff.changed.length
+                + componentDiff.removed.length === 0 && (
+                <p className="muted" style={{ margin: 0 }}>
+                  {tr('formBuilder.diffNoComponentChanges')}
+                  {' · '}{tr('formBuilder.diffFormLevel')}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {problems !== null && problems.length > 0 && (
         <div className="inline-error" role="alert">
