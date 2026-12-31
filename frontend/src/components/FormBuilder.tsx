@@ -6131,14 +6131,19 @@ function BuilderItem(props: BuilderListProps & {
           event.stopPropagation();
           props.onSelect(component.id);
         } else if (event.altKey && event.key === 'ArrowUp') {
+          // stopPropagation: window handler toàn cục cũng nghe
+          // Alt+mũi tên/Delete, không chặn sẽ di chuyển/xoá hai lần.
           event.preventDefault();
+          event.stopPropagation();
           props.onMoveSibling(component.id, -1);
         } else if (event.altKey && event.key === 'ArrowDown') {
           event.preventDefault();
+          event.stopPropagation();
           props.onMoveSibling(component.id, 1);
         } else if ((event.key === 'Delete' || event.key === 'Backspace')
           && isSelected) {
           event.preventDefault();
+          event.stopPropagation();
           props.onRemove(component.id);
         }
       }}
