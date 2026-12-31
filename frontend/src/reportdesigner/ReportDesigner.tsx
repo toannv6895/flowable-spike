@@ -53,7 +53,7 @@ import {
   subtotalLabelText, footerLabelSpan, hasTableFooter,
   paddingMmToPt, paddingPtToMm, withHeaderFontSize,
   setDynamicColumn, setGroupDisplayMode, setGroups,
-  setPermissionGroups, setStaticImage, snapRect,
+  setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
   chartHasAxisSection, fontSizeOverrideChanged,
   validateLocal, type Aggregate, type ElementRef, type Guide,
@@ -73,6 +73,14 @@ import {
   outlineTreeKey,
 } from "./designerUx";
 import { useModalFocusTrap } from "./modalFocusTrap";
+import {
+  applyPermissionDraft, emptyPermissionDraft,
+  permissionDraftFrom, permissionSummary,
+  PERMISSION_LABEL_KEYS, type PermissionDraft,
+} from "./permissionSummary";
+import type {
+  ReportPermissionAction,
+} from "./reportTypes";
 import {
   elementIssueSeverity, groupElements, mmToPt, ptToMm,
   reorderElement, snapMoveBox, snapResizeDelta, ungroupElement,
@@ -125,7 +133,7 @@ import {
 import {
   BARCODE_SYMBOLOGIES, BARCODE_SYMBOLOGY_LABELS, CHART_TYPES,
   CROSSTAB_AGGREGATIONS,
-  FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
+  FILTER_OPERATORS, MATRIX_AGGREGATIONS,
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
@@ -527,6 +535,12 @@ export default function ReportDesigner({
   const [paramDraft, setParamDraft] = useState<ReportParameter | null>(null);
   const [variableDraft, setVariableDraft] =
     useState<ReportVariable | null>(null);
+  // Draft phân quyền trong dialog (phương án B): sửa trên
+  // draft, Lưu mới emit, Huỷ/Escape bỏ draft không đổi gì.
+  const [permissionDraft, setPermissionDraft] =
+    useState<PermissionDraft | null>(null);
+  const permissionButtonRef =
+    useRef<HTMLButtonElement>(null);
   const [exprTarget, setExprTarget] = useState<{
     title: string; initial?: Expression | null; allowAggregate?: boolean;
     apply: (expr: Expression | undefined) => void;
@@ -1175,7 +1189,8 @@ export default function ReportDesigner({
   }, [leftTab, primaryRef?.bandKey, primaryRef?.elementKey]);
 
   useModalFocusTrap(exportOpen || templatePending != null
-    || paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
+    || permissionDraft != null ||
+    paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
 
   const fieldDisplayLabel = (field: { key: string; label: string }) =>
     isSystemField(field.key)
@@ -8361,6 +8376,43 @@ export default function ReportDesigner({
     });
   };
 
+  // Phương án B (2026-12-31): một hàng tóm tắt Quyền trong
+  // panel, dialog sửa đủ 5 quyền. Tóm tắt nêu hệ quả chặn
+  // bằng ngôn ngữ nghiệp vụ; khác mặc định thì hàng hiện ở
+  // Cơ bản + marker (changed của propRow), mặc định thì chỉ
+  // ở Nâng cao/search như section advanced khác.
+  const permissionState = permissionSummary(value.permissions);
+  const permissionLabel = (action: ReportPermissionAction) =>
+    t(PERMISSION_LABEL_KEYS[action] as never);
+  const permissionSummaryText = !permissionState.changed
+    ? t('reportDesigner.permissionSummaryDefault')
+    : permissionState.denied.length === 0
+      ? t('reportDesigner.permissionSummaryAllRestricted')
+      : t('reportDesigner.permissionSummaryRestricted', [
+          permissionState.restricted
+            .map(permissionLabel).join(", ")]);
+  const permissionNoteText = !permissionState.changed
+    ? t('reportDesigner.permissionNoteDefault')
+    : permissionState.denied.length === 0
+      ? t('reportDesigner.permissionNoteAllRestricted')
+      : t('reportDesigner.permissionNoteRestricted', [
+          permissionState.denied
+            .map(permissionLabel).join(", ")]);
+  const closePermissionDialog = () => {
+    setPermissionDraft(null);
+    // Trả focus về hàng Quyền; sau reset ở Cơ bản hàng ẩn đi
+    // nên rơi về ô tìm thuộc tính thay vì mất focus vào body.
+    requestAnimationFrame(() => {
+      const button = permissionButtonRef.current;
+      if (button && button.offsetParent !== null) {
+        button.focus();
+      } else {
+        rootRef.current?.querySelector<HTMLElement>(
+          ".rd-prop-level input")?.focus();
+      }
+    });
+  };
+
   const pageProps = !primary && !selectedBand && (
     <>
       <PropSection id="page" searching={searching} query={propQuery} mode={propMode}
@@ -8600,33 +8652,35 @@ export default function ReportDesigner({
       </PropSection>
       <PropSection id="permissions" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.permissions')}>
-        {REPORT_PERMISSION_ACTIONS.map((action) => {
-          const label = t(({
-            view: 'reportDesigner.permissionView',
-            design: 'reportDesigner.permissionDesign',
-            publish: 'reportDesigner.permissionPublish',
-            export: 'reportDesigner.permissionExport',
-            print: 'reportDesigner.permissionPrint',
-          } as const)[action]);
-          return propRow(label, (
-            <Select size="small" className="rd-grow" mode="tags"
-              disabled={locked || !canManageReportAcl}
-              aria-label={`${t('reportDesigner.permissions')} ${label}`}
-              placeholder={t('reportDesigner.permissionGroupsPlaceholder')}
-              value={value.permissions?.[PERMISSION_GROUPS_KEY[action]]
-                ?? []}
-              options={[]}
-              onChange={(groups: string[]) => emit(
-                setPermissionGroups(value, action, groups))} />
-          ), undefined, {
-            id: `permissions.${action}`,
-            changed: (value.permissions
-              ?.[PERMISSION_GROUPS_KEY[action]] ?? []).length > 0,
-          });
+        {propRow(t('reportDesigner.permissionRow'), (
+          <Button size="small" className="rd-grow rd-permission-summary"
+            ref={permissionButtonRef}
+            aria-label={t('reportDesigner.permissionEdit')}
+            aria-haspopup="dialog"
+            title={permissionNoteText}
+            onClick={() => setPermissionDraft(
+              permissionDraftFrom(value.permissions))}>
+            <span className="rd-permission-summary-text">
+              {permissionSummaryText}
+            </span>
+            <RightOutlined aria-hidden />
+          </Button>
+        ), undefined, {
+          id: "permissions.summary",
+          changed: permissionState.changed,
+          searchText: REPORT_PERMISSION_ACTIONS
+            .map((action) => permissionLabel(action)).join(" "),
+          menu: permissionState.changed && canManageReportAcl
+            && !locked ? {
+              onReset: () => emit(applyPermissionDraft(
+                value, emptyPermissionDraft())),
+              resetLabel: t(
+                'reportDesigner.permissionResetDefault'),
+            } : undefined,
         })}
         <p className="rd-muted rd-prop-note">
           {canManageReportAcl
-            ? t('reportDesigner.permissionsNote')
+            ? permissionNoteText
             : t('reportDesigner.permissionsAdminOnly')}
         </p>
       </PropSection>
@@ -9965,6 +10019,77 @@ export default function ReportDesigner({
               })}>
               {t('reportDesigner.paramSensitive')}
             </Checkbox>
+          </div>
+        )}
+      </Modal>
+      <Modal open={permissionDraft != null} centered width={520}
+        title={t('reportDesigner.permissions')}
+        onCancel={closePermissionDialog}
+        footer={(
+          <div className="rd-permission-dialog-footer">
+            <Button disabled={locked || !canManageReportAcl}
+              onClick={() => setPermissionDraft(
+                emptyPermissionDraft())}>
+              {t('reportDesigner.permissionResetDefault')}
+            </Button>
+            <span className="rd-permission-dialog-actions">
+              <Button onClick={closePermissionDialog}>
+                {t('reportDesigner.cancel')}
+              </Button>
+              <Button type="primary"
+                disabled={locked || !canManageReportAcl}
+                onClick={() => {
+                  if (!permissionDraft) return;
+                  emit(applyPermissionDraft(
+                    value, permissionDraft));
+                  closePermissionDialog();
+                }}>
+                {t('reportDesigner.save')}
+              </Button>
+            </span>
+          </div>
+        )}>
+        {permissionDraft && (
+          <div className="rd-permission-dialog">
+            <p className="rd-muted">
+              {canManageReportAcl
+                ? t('reportDesigner.permissionDialogHint')
+                : t('reportDesigner.permissionsAdminOnly')}
+            </p>
+            {REPORT_PERMISSION_ACTIONS.map((action) => {
+              const label = permissionLabel(action);
+              const draftState = permissionSummary(
+                applyPermissionDraft(value, permissionDraft)
+                  .permissions);
+              return (
+                <label key={action} className="rd-row">
+                  <span>{label}</span>
+                  <span className="rd-permission-dialog-field">
+                    <Select size="small" className="rd-grow"
+                      mode="tags"
+                      disabled={locked || !canManageReportAcl}
+                      aria-label={`${t(
+                        'reportDesigner.permissions')} ${label}`}
+                      placeholder={t(
+                        'reportDesigner.permissionGroupsPlaceholder')}
+                      value={permissionDraft[action]}
+                      options={[]}
+                      onChange={(groups: string[]) =>
+                        setPermissionDraft({
+                          ...permissionDraft,
+                          [action]: groups,
+                        })} />
+                    <span className="rd-muted rd-permission-caption">
+                      {permissionDraft[action].length > 0
+                        ? ""
+                        : draftState.changed
+                          ? t('reportDesigner.permissionRowDenied')
+                          : t('reportDesigner.permissionRowGeneral')}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
           </div>
         )}
       </Modal>
