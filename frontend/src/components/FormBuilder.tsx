@@ -6105,8 +6105,15 @@ function BuilderList(props: BuilderListProps) {
         + (props.showGrid ? ' grid-on' : '')}
       style={blocked ? { outline: '2px dashed var(--ds-danger-fill)' } : undefined}
       onDragOver={(event) => {
-        event.preventDefault();
         event.stopPropagation();
+        if (blocked) {
+          // Từ chối trước khi thả: không preventDefault để con trỏ
+          // hiện no-drop, xoá chỉ báo chèn, viền đỏ + chữ lý do đã hiện.
+          event.dataTransfer.dropEffect = 'none';
+          props.onDragOverTarget(null);
+          return;
+        }
+        event.preventDefault();
         if (event.target === event.currentTarget) {
           // P1-5b: nền danh sách (khe/cột trống/giấy trống) chèn
           // theo điểm gần nhất của con trỏ, không append cuối âm thầm.
@@ -6323,8 +6330,14 @@ function BuilderItem(props: BuilderListProps & {
       }}
       onDragEnd={props.onDragEnd}
       onDragOver={(event) => {
-        event.preventDefault();
         event.stopPropagation();
+        if (props.dragType !== null
+          && !canInsertInto(props.parentType ?? null, props.dragType)) {
+          event.dataTransfer.dropEffect = 'none';
+          props.onDragOverTarget(null);
+          return;
+        }
+        event.preventDefault();
         props.onDragOverTarget(targetAt(event));
         highlightAt(event.currentTarget as HTMLElement, span, offset);
       }}
