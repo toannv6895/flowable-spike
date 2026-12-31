@@ -120,12 +120,12 @@ describe("S6 changed rows surface in Basic", () => {
     expect(underline).toBeGreaterThan(-1);
     expect(designer.slice(underline, underline + 400))
       .toContain("changed: !!primaryStyle?.underline");
-    const perm = designer.indexOf("id: `permissions.${action}`");
+    // Phương án B (Toàn chốt 2026-12-31): một hàng tóm tắt
+    // Quyền mang changed/marker, dialog sửa đủ 5 quyền.
+    const perm = designer.indexOf('id: "permissions.summary"');
     expect(perm).toBeGreaterThan(-1);
-    expect(designer.slice(perm, perm + 300))
-      .toContain("changed:");
-    // Quyền stays five rows: option A/B/C is Toàn's decision,
-    // this slice must not collapse it to one summary row.
+    expect(designer.slice(perm, perm + 400))
+      .toContain("changed: permissionState.changed");
     expect(designer).toContain(
       "REPORT_PERMISSION_ACTIONS.map((action)");
   });

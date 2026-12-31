@@ -45,6 +45,7 @@ import {
   type TableProps,
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
+import { autoElementStyleKey } from "./propChanged";
 import {
   contentProfileFromRows, measureTextMm, solveTableLayout,
   DEFAULT_CELL_PADDING_MM,
@@ -1461,7 +1462,7 @@ export function patchElementStyle(
     ?.elements.find((e) => e.key === elementKey);
   if (!element) return def;
   const styleKey = element.styleKey
-    ?? `el_${elementKey.replace(/[^A-Za-z0-9_]/g, "_")}`;
+    ?? autoElementStyleKey(elementKey);
   const styles = [...(def.styles ?? [])];
   const index = styles.findIndex((s) => s.key === styleKey);
   const merged: ReportStyle = { ...(index >= 0 ? styles[index] : { key: styleKey }), ...patch, key: styleKey };

@@ -130,6 +130,12 @@ export function ReportModelEditor({ identity, model, saveTabId,
   // the save would refuse.
   const canManageReportAcl = (identity.groups ?? "")
     .split(",").map((g) => g.trim()).includes("admin");
+  // Đã biết sự thật ACL đã lưu chưa: definition có khối
+  // permissions, hoặc đã nạp ACL thành công. Chưa biết thì
+  // không đồng bộ khối trống (tránh xoá nhầm khi nạp lỗi/
+  // chưa xong); đã biết mà khối trống = reset thật, phải
+  // đồng bộ để quyền cũ không hiện lại sau nạp lại.
+  const aclLoadedRef = useRef(false);
   const [dataSources, setDataSources] =
     useState<{ key: string; labels?: Record<string, string> }[]>([]);
   const [subreportOptions, setSubreportOptions] =
@@ -159,9 +165,11 @@ export function ReportModelEditor({ identity, model, saveTabId,
         // allows in the designer when the definition carries no
         // permissions block yet. savedJson moves with it, so
         // opening the report is not itself an unsaved edit.
+        if (parsed.permissions) aclLoadedRef.current = true;
         if (!parsed.permissions) {
           fetchReportAcl(identity, parsed.key)
             .then((entries) => {
+              aclLoadedRef.current = true;
               if (cancelled) return;
               const permissions = permissionsFromAclEntries(entries);
               if (!permissions) return;
@@ -260,9 +268,13 @@ export function ReportModelEditor({ identity, model, saveTabId,
   // per-user entries preserved). A refused sync fails the save
   // loudly instead of leaving a metadata-only illusion.
   const syncAcl = useCallback(async (def: ReportDefinition) => {
-    if (!canManageReportAcl || def.permissions === undefined) return;
-    const existing = await fetchReportAcl(identity, def.key)
-      .catch(() => []);
+    if (!canManageReportAcl) return;
+    if (def.permissions === undefined && !aclLoadedRef.current) {
+      return;
+    }
+    // Nạp ACL lỗi thì lưu phải fail rõ, không thay bằng danh
+    // sách trống làm mất entry deny/theo người dùng đã lưu.
+    const existing = await fetchReportAcl(identity, def.key);
     await replaceReportAcl(identity, def.key,
       mergeAclEntries(existing, def.permissions));
   }, [identity, canManageReportAcl]);

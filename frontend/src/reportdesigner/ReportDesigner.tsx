@@ -27,7 +27,9 @@ import {
   SaveOutlined, ScissorOutlined, SearchOutlined,
   SnippetsOutlined, TableOutlined, UndoOutlined, UploadOutlined, VerticalAlignBottomOutlined,
   VerticalAlignMiddleOutlined, VerticalAlignTopOutlined, WarningOutlined,
-  GroupOutlined, UngroupOutlined,
+  AccountBookOutlined, DashboardOutlined as DashboardIcon,
+  GroupOutlined, TeamOutlined, UngroupOutlined,
+  WalletOutlined,
   ZoomInOutlined, ZoomOutOutlined,
 } from "@ant-design/icons";
 import {
@@ -54,7 +56,7 @@ import {
   paddingMmToPt, paddingPtToMm, withHeaderCellStyle,
   withHeaderFontSize,
   setDynamicColumn, setGroupDisplayMode, setGroups,
-  setPermissionGroups, setStaticImage, snapRect,
+  setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
   chartHasAxisSection, fontSizeOverrideChanged,
   validateLocal, type Aggregate, type ElementRef, type Guide,
@@ -74,6 +76,14 @@ import {
   outlineTreeKey,
 } from "./designerUx";
 import { useModalFocusTrap } from "./modalFocusTrap";
+import {
+  applyPermissionDraft, emptyPermissionDraft,
+  permissionDraftFrom, permissionSummary,
+  PERMISSION_LABEL_KEYS, type PermissionDraft,
+} from "./permissionSummary";
+import type {
+  ReportPermissionAction,
+} from "./reportTypes";
 import {
   elementIssueSeverity, groupElements, mmToPt, ptToMm,
   reorderElement, snapMoveBox, snapResizeDelta, ungroupElement,
@@ -102,6 +112,13 @@ import {
 } from "./reportLimits";
 import { PropRowGate, PropSection } from "./PropSection";
 import {
+  chartAxisScaleChanged, chartAxisTitleChanged,
+  chartDataLabelsChanged, chartGridlinesChanged,
+  chartLegendPositionChanged, chartLegendShowChanged,
+  chartShowLegendDefault, groupDisplayChanged, styleKeyChanged,
+  switchChanged,
+} from "./propChanged";
+import {
   TEXT_BEARING_TYPES, displaySectionApplies, frameSectionApplies,
   isSystemField, propSearchMatches, styleBookmarkApplies,
   type PropMode,
@@ -126,7 +143,7 @@ import {
 import {
   BARCODE_SYMBOLOGIES, BARCODE_SYMBOLOGY_LABELS, CHART_TYPES,
   CROSSTAB_AGGREGATIONS,
-  FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
+  FILTER_OPERATORS, MATRIX_AGGREGATIONS,
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
@@ -528,6 +545,12 @@ export default function ReportDesigner({
   const [paramDraft, setParamDraft] = useState<ReportParameter | null>(null);
   const [variableDraft, setVariableDraft] =
     useState<ReportVariable | null>(null);
+  // Draft phân quyền trong dialog (phương án B): sửa trên
+  // draft, Lưu mới emit, Huỷ/Escape bỏ draft không đổi gì.
+  const [permissionDraft, setPermissionDraft] =
+    useState<PermissionDraft | null>(null);
+  const permissionButtonRef =
+    useRef<HTMLButtonElement>(null);
   const [exprTarget, setExprTarget] = useState<{
     title: string; initial?: Expression | null; allowAggregate?: boolean;
     allowCountIf?: boolean;
@@ -1177,7 +1200,8 @@ export default function ReportDesigner({
   }, [leftTab, primaryRef?.bandKey, primaryRef?.elementKey]);
 
   useModalFocusTrap(exportOpen || templatePending != null
-    || paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
+    || permissionDraft != null ||
+    paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
 
   const fieldDisplayLabel = (field: { key: string; label: string }) =>
     isSystemField(field.key)
@@ -3469,12 +3493,46 @@ export default function ReportDesigner({
           title={value.dataset.fields.length === 0
             ? t('reportDesigner.chooseDataSourceFirst') : t('reportDesigner.applyTemplateNamed', [TEMPLATE_LABEL[key]])}
           onClick={() => setTemplatePending(key)}>
-          <span className="rd-template-thumb" aria-hidden>
-            <span className="rd-thumb-title" />
-            <span className="rd-thumb-row" />
-            <span className="rd-thumb-row short" />
-            <span className="rd-thumb-row" />
-            <span className="rd-thumb-total" />
+          <span className={"rd-template-thumb rd-template-thumb-" + key}
+            aria-hidden data-template-thumb={key}>
+            <span className="rd-thumb-icon">
+              {key === "invoice" ? <FileTextOutlined />
+                : key === "debt" ? <WalletOutlined />
+                : key === "payroll" ? <TeamOutlined />
+                : key === "balance" ? <AccountBookOutlined />
+                : <DashboardIcon />}
+            </span>
+            {key === "dashboard" ? (<>
+              <span className="rd-thumb-kpis">
+                <span /><span /><span />
+              </span>
+              <span className="rd-thumb-bars">
+                <span /><span /><span /><span />
+              </span>
+            </>) : key === "payroll" ? (<>
+              <span className="rd-thumb-row person" />
+              <span className="rd-thumb-row person" />
+              <span className="rd-thumb-row person" />
+              <span className="rd-thumb-total" />
+            </>) : key === "balance" ? (<>
+              <span className="rd-thumb-cols">
+                <span /><span />
+              </span>
+              <span className="rd-thumb-cols">
+                <span /><span />
+              </span>
+              <span className="rd-thumb-total center" />
+            </>) : key === "debt" ? (<>
+              <span className="rd-thumb-row short" />
+              <span className="rd-thumb-row" />
+              <span className="rd-thumb-row short" />
+              <span className="rd-thumb-total" />
+            </>) : (<>
+              <span className="rd-thumb-title" />
+              <span className="rd-thumb-row" />
+              <span className="rd-thumb-row short" />
+              <span className="rd-thumb-total" />
+            </>)}
           </span>
           <span className="rd-template-text">
             <span className="rd-template-name">{TEMPLATE_LABEL[key]}</span>
@@ -4686,7 +4744,16 @@ export default function ReportDesigner({
       { id: "data.sort", changed: (value.dataset.sort ?? []).some(
           (s) => !(value.groups ?? []).some((g) => g.field === s.field)) })}
       {(value.groups ?? []).map((group, groupIndex) => (
-        <div key={group.key} className="rd-checks">
+        <div key={group.key} className="rd-checks"
+          data-ui-gate-prop={`data.group-display-${groupIndex + 1}`}
+          data-ui-gate-prop-changed={groupDisplayChanged(group,
+            value.dataset.detail
+              ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS")
+            ? "" : undefined}
+          data-ui-gate-prop-surface={groupDisplayChanged(group,
+            value.dataset.detail
+              ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS")
+            ? "" : undefined}>
           <Select size="small" disabled={locked}
             aria-label={t('reportDesigner.groupDisplayMode',
               [groupIndex + 1])}
@@ -5119,15 +5186,38 @@ export default function ReportDesigner({
                   setTableColumnKey(result.columnKey ?? null);
                 }
               };
+              // S6: gate.changed (checked vs the row's seeded
+              // default, via switchChanged at the call site)
+              // surfaces the row in Basic with the same marker
+              // propRow rows carry.
               const switchRow = (label: string, checked: boolean,
                 onChange: (next: boolean) => void,
-                searchText?: string) => (
+                opts?: string | { id?: string;
+                  changed?: boolean; searchText?: string }) => {
+                const gate = typeof opts === "string"
+                  ? undefined : opts;
+                const searchText = typeof opts === "string"
+                  ? opts : opts?.searchText;
+                return (
                 <PropRowGate label={label} searchText={searchText}
+                  surfaceChanged={gate?.changed}
                   searching={searching} query={propQuery}>
-                <label className="rd-switch-line">
-                  <span>{label}{searchText && (
-                    <span className="rd-sr-only">{searchText}</span>
-                  )}</span>
+                <label className="rd-switch-line"
+                  data-ui-gate-prop={gate?.id}
+                  data-ui-gate-prop-changed={
+                    gate?.changed ? "" : undefined}
+                  data-ui-gate-prop-surface={
+                    gate?.changed ? "" : undefined}>
+                  <span>
+                    {gate?.changed && (
+                      <i className="rd-prop-marker" aria-hidden
+                        data-ui-gate-prop-marker="" />
+                    )}
+                    {label}{searchText && (
+                      <span className="rd-sr-only">
+                        {searchText}</span>
+                    )}
+                  </span>
                   <span className="rd-inline">
                     <Switch size="small" disabled={locked}
                       aria-label={label} title={label} checked={checked}
@@ -5135,7 +5225,8 @@ export default function ReportDesigner({
                   </span>
                 </label>
                 </PropRowGate>
-              );
+                );
+              };
               const columnGroups = primary.table.columnGroups ?? [];
               const patchGroups = (next: ColumnGroup[]) =>
                 patchTable({ columnGroups: next.length ? next
@@ -5518,7 +5609,9 @@ export default function ReportDesigner({
                       : undefined } })}
                 </details>
                 {switchRow(t("reportTable.zebra"), tStyle.zebra,
-                  (zebra) => patchTableStyle({ zebra }))}
+                  (zebra) => patchTableStyle({ zebra }),
+                  { id: "table.zebra",
+                    changed: switchChanged(tStyle.zebra, false) })}
                 {tStyle.zebra && (<>
                   {colorRow(t("reportTable.oddRow"), tStyle.oddRowColor,
                     (hex) => patchTableStyle({ oddRowColor: hex }),
@@ -5670,22 +5763,37 @@ export default function ReportDesigner({
                 {switchRow(t("reportTable.interactiveFilter"),
                   primary.table.interactive?.filter !== false,
                   (filter) => patchTable({ interactive: {
-                    ...primary.table!.interactive, filter } }))}
+                    ...primary.table!.interactive, filter } }),
+                  { id: "table.interactive-filter",
+                    changed: switchChanged(primary.table.interactive?.filter !== false, true) })}
                 {switchRow(t("reportTable.interactiveToggle"),
                   primary.table.interactive?.toggleGroups !== false,
                   (toggleGroups) => patchTable({ interactive: {
                     ...primary.table!.interactive,
-                    toggleGroups } }))}
+                    toggleGroups } }),
+                  { id: "table.interactive-toggle",
+                    changed: switchChanged(
+                      primary.table.interactive?.toggleGroups
+                        !== false, true) })}
                 {switchRow(t("reportTable.interactiveSortable"),
                   primary.table.interactive?.sortable !== false,
                   (sortable) => patchTable({ interactive: {
-                    ...primary.table!.interactive, sortable } }))}
+                    ...primary.table!.interactive, sortable } }),
+                  { id: "table.interactive-sortable",
+                    changed: switchChanged(
+                      primary.table.interactive?.sortable
+                        !== false, true) })}
                 {switchRow(t("reportTable.interactiveFreezeHeader"),
                   primary.table.interactive?.freezeHeader !== false,
                   (freezeHeader) => patchTable({ interactive: {
                     ...primary.table!.interactive,
                     freezeHeader } }),
-                  "đóng băng freeze frozen sticky")}
+                  { id: "table.interactive-freeze-header",
+                    searchText:
+                      "đóng băng freeze frozen sticky",
+                    changed: switchChanged(
+                      primary.table.interactive?.freezeHeader
+                        !== false, true) })}
                 {propRow(t("reportTable.interactiveFreezeColumns"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={5} step={1} disabled={locked}
@@ -5812,7 +5920,9 @@ export default function ReportDesigner({
                   (enabled) => patchTable({ rowNumber: {
                     scope: "REPORT", label: "STT", widthMm: 12,
                     ...primary.table!.rowNumber, enabled,
-                  } }))}
+                  } }),
+                  { id: "table.row-number",
+                    changed: switchChanged(primary.table.rowNumber?.enabled ?? false, false) })}
                 {primary.table.rowNumber?.enabled && (<>
                   {propRow(t("reportTable.rowNumberScope"), (
                     <Segmented size="small" block disabled={locked}
@@ -6474,12 +6584,16 @@ export default function ReportDesigner({
                     : undefined } })}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
-                  (visible) => patchColumn(selectedIndex, { visible }))}
+                  (visible) => patchColumn(selectedIndex, { visible }),
+                  { id: "column.visible",
+                    changed: switchChanged(selected.visible !== false, true) })}
                 {switchRow(t('reportDesigner.dynamicColumn'),
                   selected.dynamic ?? false,
                   (dynamic) => patchColumn(selectedIndex,
                     setDynamicColumn(selected, dynamic,
-                      value.dataset.fields[0]?.key)))}
+                      value.dataset.fields[0]?.key)),
+                  { id: "column.dynamic",
+                    changed: switchChanged(selected.dynamic ?? false, false) })}
                 {selected.dynamic && (
                   <p className="rd-muted rd-prop-note">
                     {t('reportDesigner.dynamicColumnNote')}
@@ -6526,7 +6640,9 @@ export default function ReportDesigner({
                   "#0f172a")}
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
-                  (headerBold) => patchTableStyle({ headerBold }))}
+                  (headerBold) => patchTableStyle({ headerBold }),
+                  { id: "table.header-bold",
+                    changed: switchChanged(tStyle.headerBold, true) })}
                 {switchRow(t("reportTable.headerItalic"),
                   tStyle.headerItalic,
                   (headerItalic) => patchTableStyle({ headerItalic }),
@@ -6552,7 +6668,9 @@ export default function ReportDesigner({
                   "màu nhóm group color")}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
-                  (footerBold) => patchTableStyle({ footerBold }))}
+                  (footerBold) => patchTableStyle({ footerBold }),
+                  { id: "table.footer-bold",
+                    changed: switchChanged(tStyle.footerBold, true) })}
                 {switchRow(t("reportTable.footerBorder"),
                   tStyle.borderSides?.bottom
                     ?? tStyle.borderPreset !== "NONE",
@@ -8028,18 +8146,16 @@ export default function ReportDesigner({
           <Switch size="small" disabled={locked}
             aria-label={t('reportDesigner.chartShowLegend')}
             checked={primary.chart?.showLegend
-              ?? (primary.chart?.chartType === "PIE"
-                || primary.chart?.chartType === "DOUGHNUT"
-                || !!primary.chart?.seriesExpression)}
+              ?? chartShowLegendDefault(primary.chart)}
             onChange={(showLegend) => patchPrimary({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, showLegend },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.show-legend",
+          changed: chartLegendShowChanged(primary.chart) })}
         {(primary.chart?.showLegend
-          ?? (primary.chart?.chartType === "PIE"
-            || primary.chart?.chartType === "DOUGHNUT"
-            || !!primary.chart?.seriesExpression))
+          ?? chartShowLegendDefault(primary.chart))
           && propRow(t('reportDesigner.chartLegendPosition'), (
           <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.chartLegendPosition')}
@@ -8058,7 +8174,9 @@ export default function ReportDesigner({
               { value: "RIGHT",
                 label: t('reportDesigner.alignRight') },
             ]} />
-        ))}
+        ), undefined,
+        { id: "chart.legend-position",
+          changed: chartLegendPositionChanged(primary.chart) })}
       </PropSection>
       {chartHasAxisSection(primary.chart?.chartType) && (
       <PropSection id="chart-axis" searching={searching} query={propQuery} mode={propMode}
@@ -8071,7 +8189,9 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, showGridlines },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.show-gridlines",
+          changed: chartGridlinesChanged(primary.chart) })}
         {propRow(t('reportDesigner.chartCategoryAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
             maxLength={REPORT_LIMITS.chartAxisTitleMaxLength}
@@ -8082,7 +8202,10 @@ export default function ReportDesigner({
                   ?? "COLUMN", ...primary.chart,
                 categoryAxisTitle: e.target.value || undefined },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.category-axis-title",
+          changed: chartAxisTitleChanged(
+            primary.chart?.categoryAxisTitle) })}
         {propRow(t('reportDesigner.chartCategoryLabelAngle'), (
           <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.chartCategoryLabelAngle')}
@@ -8115,7 +8238,10 @@ export default function ReportDesigner({
                   ?? "COLUMN", ...primary.chart,
                 valueAxisTitle: e.target.value || undefined },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.value-axis-title",
+          changed: chartAxisTitleChanged(
+            primary.chart?.valueAxisTitle) })}
         {([["chartValueAxisStep", "valueAxisStep"],
           ["chartValueAxisMin", "valueAxisMin"],
           ["chartValueAxisMax", "valueAxisMax"]] as const).map(
@@ -8130,7 +8256,10 @@ export default function ReportDesigner({
                     ?? "COLUMN", ...primary.chart,
                   [prop]: v ?? undefined },
               })} />
-          )))}
+          ), undefined,
+          { id: `chart.${prop}`,
+            changed: chartAxisScaleChanged(
+              primary.chart?.[prop]) }))}
       </PropSection>
       )}
       <PropSection id="chart-labels" searching={searching} query={propQuery} mode={propMode}
@@ -8143,7 +8272,9 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, showDataLabels },
             })} />
-        ))}
+        ), undefined,
+        { id: "chart.show-data-labels",
+          changed: chartDataLabelsChanged(primary.chart) })}
         {[0, 1, 2].map((i) => colorRow(
           t('reportDesigner.chartSeriesColor', [i + 1]),
           primary.chart?.seriesColors?.[i]
@@ -8157,7 +8288,7 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, seriesColors },
             });
-          }))}
+          }, CHART_SERIES_COLORS[i]))}
       </PropSection>
       </>)}
       {frameSectionApplies(primary.type) && (
@@ -8504,6 +8635,43 @@ export default function ReportDesigner({
     });
   };
 
+  // Phương án B (2026-12-31): một hàng tóm tắt Quyền trong
+  // panel, dialog sửa đủ 5 quyền. Tóm tắt nêu hệ quả chặn
+  // bằng ngôn ngữ nghiệp vụ; khác mặc định thì hàng hiện ở
+  // Cơ bản + marker (changed của propRow), mặc định thì chỉ
+  // ở Nâng cao/search như section advanced khác.
+  const permissionState = permissionSummary(value.permissions);
+  const permissionLabel = (action: ReportPermissionAction) =>
+    t(PERMISSION_LABEL_KEYS[action] as never);
+  const permissionSummaryText = !permissionState.changed
+    ? t('reportDesigner.permissionSummaryDefault')
+    : permissionState.denied.length === 0
+      ? t('reportDesigner.permissionSummaryAllRestricted')
+      : t('reportDesigner.permissionSummaryRestricted', [
+          permissionState.restricted
+            .map(permissionLabel).join(", ")]);
+  const permissionNoteText = !permissionState.changed
+    ? t('reportDesigner.permissionNoteDefault')
+    : permissionState.denied.length === 0
+      ? t('reportDesigner.permissionNoteAllRestricted')
+      : t('reportDesigner.permissionNoteRestricted', [
+          permissionState.denied
+            .map(permissionLabel).join(", ")]);
+  const closePermissionDialog = () => {
+    setPermissionDraft(null);
+    // Trả focus về hàng Quyền; sau reset ở Cơ bản hàng ẩn đi
+    // nên rơi về ô tìm thuộc tính thay vì mất focus vào body.
+    requestAnimationFrame(() => {
+      const button = permissionButtonRef.current;
+      if (button && button.offsetParent !== null) {
+        button.focus();
+      } else {
+        rootRef.current?.querySelector<HTMLElement>(
+          ".rd-prop-level input")?.focus();
+      }
+    });
+  };
+
   const pageProps = !primary && !selectedBand && (
     <>
       <PropSection id="page" searching={searching} query={propQuery} mode={propMode}
@@ -8743,33 +8911,35 @@ export default function ReportDesigner({
       </PropSection>
       <PropSection id="permissions" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.permissions')}>
-        {REPORT_PERMISSION_ACTIONS.map((action) => {
-          const label = t(({
-            view: 'reportDesigner.permissionView',
-            design: 'reportDesigner.permissionDesign',
-            publish: 'reportDesigner.permissionPublish',
-            export: 'reportDesigner.permissionExport',
-            print: 'reportDesigner.permissionPrint',
-          } as const)[action]);
-          return propRow(label, (
-            <Select size="small" className="rd-grow" mode="tags"
-              disabled={locked || !canManageReportAcl}
-              aria-label={`${t('reportDesigner.permissions')} ${label}`}
-              placeholder={t('reportDesigner.permissionGroupsPlaceholder')}
-              value={value.permissions?.[PERMISSION_GROUPS_KEY[action]]
-                ?? []}
-              options={[]}
-              onChange={(groups: string[]) => emit(
-                setPermissionGroups(value, action, groups))} />
-          ), undefined, {
-            id: `permissions.${action}`,
-            changed: (value.permissions
-              ?.[PERMISSION_GROUPS_KEY[action]] ?? []).length > 0,
-          });
+        {propRow(t('reportDesigner.permissionRow'), (
+          <Button size="small" className="rd-grow rd-permission-summary"
+            ref={permissionButtonRef}
+            aria-label={t('reportDesigner.permissionEdit')}
+            aria-haspopup="dialog"
+            title={permissionNoteText}
+            onClick={() => setPermissionDraft(
+              permissionDraftFrom(value.permissions))}>
+            <span className="rd-permission-summary-text">
+              {permissionSummaryText}
+            </span>
+            <RightOutlined aria-hidden />
+          </Button>
+        ), undefined, {
+          id: "permissions.summary",
+          changed: permissionState.changed,
+          searchText: REPORT_PERMISSION_ACTIONS
+            .map((action) => permissionLabel(action)).join(" "),
+          menu: permissionState.changed && canManageReportAcl
+            && !locked ? {
+              onReset: () => emit(applyPermissionDraft(
+                value, emptyPermissionDraft())),
+              resetLabel: t(
+                'reportDesigner.permissionResetDefault'),
+            } : undefined,
         })}
         <p className="rd-muted rd-prop-note">
           {canManageReportAcl
-            ? t('reportDesigner.permissionsNote')
+            ? permissionNoteText
             : t('reportDesigner.permissionsAdminOnly')}
         </p>
       </PropSection>
@@ -9070,6 +9240,7 @@ export default function ReportDesigner({
             extra={infoTip(t('reportPanels.styleLibraryHint'))}>
             <StyleBookmarkPanel value={value} emit={emit}
               primary={primary} patchPrimary={patchPrimary}
+              surfaceChanged={styleKeyChanged(primary)}
               identity={identity}
               locked={locked} />
           </PropSection>
@@ -10113,6 +10284,77 @@ export default function ReportDesigner({
               })}>
               {t('reportDesigner.paramSensitive')}
             </Checkbox>
+          </div>
+        )}
+      </Modal>
+      <Modal open={permissionDraft != null} centered width={520}
+        title={t('reportDesigner.permissions')}
+        onCancel={closePermissionDialog}
+        footer={(
+          <div className="rd-permission-dialog-footer">
+            <Button disabled={locked || !canManageReportAcl}
+              onClick={() => setPermissionDraft(
+                emptyPermissionDraft())}>
+              {t('reportDesigner.permissionResetDefault')}
+            </Button>
+            <span className="rd-permission-dialog-actions">
+              <Button onClick={closePermissionDialog}>
+                {t('reportDesigner.cancel')}
+              </Button>
+              <Button type="primary"
+                disabled={locked || !canManageReportAcl}
+                onClick={() => {
+                  if (!permissionDraft) return;
+                  emit(applyPermissionDraft(
+                    value, permissionDraft));
+                  closePermissionDialog();
+                }}>
+                {t('reportDesigner.save')}
+              </Button>
+            </span>
+          </div>
+        )}>
+        {permissionDraft && (
+          <div className="rd-permission-dialog">
+            <p className="rd-muted">
+              {canManageReportAcl
+                ? t('reportDesigner.permissionDialogHint')
+                : t('reportDesigner.permissionsAdminOnly')}
+            </p>
+            {REPORT_PERMISSION_ACTIONS.map((action) => {
+              const label = permissionLabel(action);
+              const draftState = permissionSummary(
+                applyPermissionDraft(value, permissionDraft)
+                  .permissions);
+              return (
+                <label key={action} className="rd-row">
+                  <span>{label}</span>
+                  <span className="rd-permission-dialog-field">
+                    <Select size="small" className="rd-grow"
+                      mode="tags"
+                      disabled={locked || !canManageReportAcl}
+                      aria-label={`${t(
+                        'reportDesigner.permissions')} ${label}`}
+                      placeholder={t(
+                        'reportDesigner.permissionGroupsPlaceholder')}
+                      value={permissionDraft[action]}
+                      options={[]}
+                      onChange={(groups: string[]) =>
+                        setPermissionDraft({
+                          ...permissionDraft,
+                          [action]: groups,
+                        })} />
+                    <span className="rd-muted rd-permission-caption">
+                      {permissionDraft[action].length > 0
+                        ? ""
+                        : draftState.changed
+                          ? t('reportDesigner.permissionRowDenied')
+                          : t('reportDesigner.permissionRowGeneral')}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
           </div>
         )}
       </Modal>

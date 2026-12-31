@@ -2484,3 +2484,82 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-properties .rd-row.rd-row-col {
   grid-template-columns: 1fr; gap: 2px;
 }
+
+/* Chrome P2 icon/thumbnail (2026-12-31): section headers carry
+   one 14px meaning icon before the title (icon constitution:
+   group identity for scanning, never per-row decoration). The
+   chevron pseudo keeps order 3 / margin-left auto, so it stays
+   at the right edge of the 320px panel; the title flexes and
+   truncates first. Template cards keep one tile size (thumb
+   52x66 + padding) whether or not the disabled reason shows,
+   and each template thumb is its own layout sketch + icon. */
+.rd-prop-summary-icon {
+  flex: none; width: 14px; height: 14px; font-size: 14px;
+  line-height: 1; color: var(--ds-text-muted);
+  display: inline-flex; align-items: center;
+}
+.rd-prop-summary-icon .anticon { font-size: 14px; }
+.rd-template { min-height: 88px; }
+.rd-template-thumb { position: relative; }
+.rd-thumb-icon {
+  position: absolute; top: 5px; right: 6px; font-size: 14px;
+  line-height: 1; color: var(--ds-primary);
+}
+.rd-thumb-row.person { width: 82%; margin-left: auto; }
+.rd-thumb-cols { display: flex; gap: 4px; }
+.rd-thumb-cols > span {
+  flex: 1 1 0; height: 10px; background: var(--ds-border-mid);
+  border-radius: 2px;
+}
+.rd-thumb-total.center { margin-left: auto; margin-right: auto; }
+.rd-thumb-kpis { display: flex; gap: 3px; margin-top: 14px; }
+.rd-thumb-kpis > span {
+  flex: 1 1 0; height: 12px; border: 1px solid var(--ds-primary);
+  border-radius: 2px; background: var(--ds-primary-tint-solid);
+}
+.rd-thumb-bars {
+  display: flex; gap: 3px; align-items: flex-end;
+  margin-top: auto; height: 20px;
+}
+.rd-thumb-bars > span {
+  flex: 1 1 0; background: var(--ds-primary); border-radius: 2px 2px 0 0;
+}
+.rd-thumb-bars > span:nth-child(1) { height: 40%; }
+.rd-thumb-bars > span:nth-child(2) { height: 75%; }
+.rd-thumb-bars > span:nth-child(3) { height: 55%; }
+.rd-thumb-bars > span:nth-child(4) { height: 100%; }
+/* Phương án B: hàng tóm tắt Quyền — chữ tóm tắt được xuống
+   dòng trong panel 320 thay vì cắt cụt, chevron phải cho
+   biết bấm mở dialog; gutter ⋮ giữ nguyên. */
+.rd-properties .rd-permission-summary.ant-btn {
+  height: auto; min-height: 28px; padding: 4px 8px;
+  justify-content: space-between; text-align: left;
+  white-space: normal;
+}
+.rd-properties .rd-permission-summary > span {
+  overflow: visible; text-overflow: clip;
+}
+.rd-permission-summary-text {
+  flex: 1 1 auto; min-width: 0; line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rd-permission-dialog .rd-row {
+  grid-template-columns: 88px minmax(0, 1fr);
+  min-height: 32px; align-items: start;
+}
+.rd-permission-dialog-field {
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 0;
+}
+.rd-permission-caption { font-size: 12px; min-height: 16px; }
+.rd-permission-dialog-footer {
+  display: flex; justify-content: space-between; gap: 8px;
+}
+.rd-permission-dialog-actions {
+  display: inline-flex; gap: 8px;
+}
+
+/* Hàng Quyền ở cuối panel (Cơ bản khi khác mặc định): section
+   trong cột flex cuộn không được co dưới nội dung, nếu không
+   ghi chú hệ quả bị footer Phím tắt sticky che mất dòng cuối. */
+.rd-prop-body > .rd-prop-section { flex: none; }

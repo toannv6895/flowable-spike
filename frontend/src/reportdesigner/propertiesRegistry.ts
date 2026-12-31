@@ -53,8 +53,25 @@ export function dependentVisible(parentOn: boolean): boolean {
   return parentOn;
 }
 
+/** Section-header icon (chrome P2, icon constitution): one
+ *  meaning icon per section group so the folded panel scans by
+ *  shape as well as text. Never per-row, never decorative: the
+ *  same meaning reuses the same icon (both "advanced" sections,
+ *  both "style" sections) and every other section is distinct.
+ *  PropSection renders it 14px, aria-hidden, before the title;
+ *  the chevron stays right and the title stays the accessible
+ *  name, so search title-match (S1) is untouched. */
+export type PropSectionIcon =
+  | "layout" | "margins" | "report" | "group-sort" | "permissions"
+  | "advanced" | "style" | "band" | "print" | "elements"
+  | "content" | "display" | "frame" | "legend" | "axis" | "labels"
+  | "data" | "position-size" | "structure" | "rows" | "interactive"
+  | "table" | "column" | "header-footer" | "column-detail"
+  | "footer" | "column-groups" | "multi";
+
 export type PropSectionDef = {
   id: string;
+  icon: PropSectionIcon;
   tier: PropTier;
   /** Open without a click when the selection changes. */
   defaultOpen: boolean;
@@ -64,44 +81,44 @@ export type PropSectionDef = {
 export const PROP_SECTIONS: PropSectionDef[] = [
   // Report (no selection): page first — paper/orientation/margins
   // are the frequent task (T5); grouping/permissions/bands fold.
-  { id: "page", tier: "basic", defaultOpen: true, contexts: ["report"] },
-  { id: "page-margins", tier: "basic", defaultOpen: true, contexts: ["report"] },
-  { id: "report-info", tier: "advanced", defaultOpen: false, contexts: ["report"] },
-  { id: "group-sort", tier: "advanced", defaultOpen: false, contexts: ["report", "table"] },
-  { id: "permissions", tier: "advanced", defaultOpen: false, contexts: ["report"] },
-  { id: "report-advanced", tier: "advanced", defaultOpen: false, contexts: ["report"] },
-  { id: "style-library", tier: "advanced", defaultOpen: false, contexts: ["report", "leaf"] },
+  { id: "page", icon: "layout", tier: "basic", defaultOpen: true, contexts: ["report"] },
+  { id: "page-margins", icon: "margins", tier: "basic", defaultOpen: true, contexts: ["report"] },
+  { id: "report-info", icon: "report", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "group-sort", icon: "group-sort", tier: "advanced", defaultOpen: false, contexts: ["report", "table"] },
+  { id: "permissions", icon: "permissions", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "report-advanced", icon: "advanced", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "style-library", icon: "style", tier: "advanced", defaultOpen: false, contexts: ["report", "leaf"] },
   // Band: the internal good example, kept near one screen.
-  { id: "band", tier: "basic", defaultOpen: true, contexts: ["band"] },
-  { id: "band-print", tier: "advanced", defaultOpen: false, contexts: ["band"] },
-  { id: "band-elements", tier: "advanced", defaultOpen: false, contexts: ["band"] },
+  { id: "band", icon: "band", tier: "basic", defaultOpen: true, contexts: ["band"] },
+  { id: "band-print", icon: "print", tier: "advanced", defaultOpen: false, contexts: ["band"] },
+  { id: "band-elements", icon: "elements", tier: "advanced", defaultOpen: false, contexts: ["band"] },
   // Element (leaf + table share the same section model).
-  { id: "content", tier: "basic", defaultOpen: true, contexts: ["leaf", "table"] },
-  { id: "display", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
-  { id: "frame", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
-  { id: "chart-legend", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
-  { id: "chart-axis", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
-  { id: "chart-labels", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
-  { id: "data", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "layout", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
-  { id: "advanced", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
+  { id: "content", icon: "content", tier: "basic", defaultOpen: true, contexts: ["leaf", "table"] },
+  { id: "display", icon: "display", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "frame", icon: "frame", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "chart-legend", icon: "legend", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "chart-axis", icon: "axis", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "chart-labels", icon: "labels", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "data", icon: "data", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "layout", icon: "position-size", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
+  { id: "advanced", icon: "advanced", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
   // Table sub-sections inside Content.
-  { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-structure", tier: "basic", defaultOpen: false, contexts: ["table"] },
-  { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-interactive", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-style", icon: "style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-structure", icon: "structure", tier: "basic", defaultOpen: false, contexts: ["table"] },
+  { id: "table-rows", icon: "rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-interactive", icon: "interactive", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Table levels are sections in the same model (UX28-14):
   // Bảng/Cột/Đầu·chân accordion, one open at a time, instead of
   // the old segmented switch. Column picker and header rows sit
   // directly inside their level section (no second open fold).
-  { id: "table-level-table", tier: "basic", defaultOpen: true, contexts: ["table"] },
-  { id: "table-level-column", tier: "basic", defaultOpen: false, contexts: ["table"] },
-  { id: "table-level-header-footer", tier: "basic", defaultOpen: false, contexts: ["table"] },
-  { id: "table-column-advanced", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-footer", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-groups", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-level-table", icon: "table", tier: "basic", defaultOpen: true, contexts: ["table"] },
+  { id: "table-level-column", icon: "column", tier: "basic", defaultOpen: false, contexts: ["table"] },
+  { id: "table-level-header-footer", icon: "header-footer", tier: "basic", defaultOpen: false, contexts: ["table"] },
+  { id: "table-column-advanced", icon: "column-detail", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-footer", icon: "footer", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-groups", icon: "column-groups", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Multi-select common actions.
-  { id: "multi-actions", tier: "basic", defaultOpen: true, contexts: ["multi"] },
+  { id: "multi-actions", icon: "multi", tier: "basic", defaultOpen: true, contexts: ["multi"] },
 ];
 
 export function propSection(id: string): PropSectionDef {
