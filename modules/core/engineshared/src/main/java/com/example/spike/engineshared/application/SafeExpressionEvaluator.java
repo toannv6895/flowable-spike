@@ -40,12 +40,9 @@ public class SafeExpressionEvaluator implements ExpressionEvaluation {
     static final int MAX_LENGTH = 4000;
     static final long TIMEOUT_MS = 500;
 
-    private final ExecutorService executor = Executors.newCachedThreadPool(
-            runnable -> {
-                Thread thread = new Thread(runnable, "modeling-simulation");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private final ExecutorService executor =
+            com.example.spike.kernel.concurrent.BoundedExecutors
+                    .boundedPool("modeling-simulation", 8, 128);
 
     /** Evaluates one expression ({@code ${...}} wrapper optional). */
     public Object evaluate(String expression, Map<String, Object> variables) {
@@ -121,7 +118,15 @@ public class SafeExpressionEvaluator implements ExpressionEvaluation {
     }
 
     private Object run(java.util.concurrent.Callable<Object> task) {
-        Future<Object> future = executor.submit(task);
+        Future<Object> future;
+        try {
+            future = executor.submit(task);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // Robert L74: bounded pool saturated surfaces as a
+            // simulation warning, not unbounded thread growth.
+            throw new IllegalArgumentException(
+                    "expression executor saturated");
+        }
         try {
             return future.get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {

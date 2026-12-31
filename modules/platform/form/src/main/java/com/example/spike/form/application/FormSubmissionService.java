@@ -172,20 +172,44 @@ public class FormSubmissionService {
         return submissions(tenantId, formKey, java.util.Set.of());
     }
 
+    /** Robert L72: audit list is bounded, latest first. */
+    public static final int DEFAULT_SUBMISSIONS_LIMIT = 200;
+    public static final int MAX_SUBMISSIONS_LIMIT = 1000;
+
     public List<Map<String, Object>> submissions(
             String tenantId, String formKey,
             java.util.Set<String> groups) {
+        return submissions(tenantId, formKey, groups,
+                DEFAULT_SUBMISSIONS_LIMIT);
+    }
+
+    public List<Map<String, Object>> submissions(
+            String tenantId, String formKey,
+            java.util.Set<String> groups, int limit) {
         // 404 when the form does not exist in this tenant (isolation).
         JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
         String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
-        return submissionRepository.findByTenantIdAndFormKeyOrderByIdDesc(tenant, formKey).stream()
-                .map(entity -> toView(entity, definition, groups))
+        int bounded = Math.max(1,
+                Math.min(MAX_SUBMISSIONS_LIMIT, limit));
+        // Pinned-definition lookup memoized per version: the audit
+        // list previously re-fetched the definition per row (N+1).
+        java.util.Map<Integer, JsonNode> pinnedByVersion =
+                new java.util.HashMap<>();
+        return submissionRepository
+                .findByTenantIdAndFormKeyOrderByIdDesc(tenant, formKey,
+                        org.springframework.data.domain.PageRequest
+                                .of(0, bounded))
+                .stream()
+                .map(entity -> toView(entity, definition, groups,
+                        pinnedByVersion))
                 .toList();
     }
 
     private Map<String, Object> toView(FormSubmissionEntity entity,
                                        JsonNode definition,
-                                       java.util.Set<String> groups) {
+                                       java.util.Set<String> groups,
+                                       java.util.Map<Integer, JsonNode>
+                                               pinnedByVersion) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", entity.getId());
         view.put("formKey", entity.getFormKey());
@@ -198,13 +222,17 @@ public class FormSubmissionService {
         // submission was made against. New audit rows are already
         // stored masked; this also covers rows stored before that.
         if (variables.isObject()) {
-            JsonNode pinned = definition;
-            try {
-                pinned = definitionService.getRequired(entity.getTenantId(),
-                        entity.getFormKey(), entity.getDefinitionVersion());
-            } catch (RuntimeException ignored) {
-                // Pinned version gone: fall back to the latest definition.
-            }
+            JsonNode pinned = pinnedByVersion.computeIfAbsent(
+                    entity.getDefinitionVersion(), version -> {
+                        try {
+                            return definitionService.getRequired(
+                                    entity.getTenantId(),
+                                    entity.getFormKey(), version);
+                        } catch (RuntimeException ignored) {
+                            // Pinned version gone: latest definition.
+                            return definition;
+                        }
+                    });
             stripPermissionGroupVariables(
                     pinned.get(FormFields.COMPONENTS),
                     (ObjectNode) variables, groups);

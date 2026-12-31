@@ -1,5 +1,6 @@
 package com.example.spike.sla.engine;
 
+import com.example.spike.kernel.concurrent.BoundedExecutors;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -23,8 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * concurrency on task/process completion (prod-blocker 2026-12-23,
  * same shape as the measured process-start deadlock). The clock
  * therefore closes shortly after the completing request returns.
- * The queue is unbounded and submission never runs inline
- * (ADR-0004): a bounded queue with CallerRuns reintroduces
+ * The queue is large but bounded (Robert L74) and submission
+ * never runs inline (ADR-0004): CallerRuns reintroduces
  * exactly the inline second-connection wait once sustained
  * concurrency fills it, because the executor threads are
  * themselves starved of pool connections by the request
@@ -37,20 +38,12 @@ final class AfterCommit {
     // lock order and deadlock each other when run concurrently
     // (measured 2026-12-24, retry alone did not converge).
     // Completions are short transactions; the queue absorbs
-    // bursts; the queue is unbounded so afterCommit submission
-    // never blocks or runs inline holding the caller connection
-    // (ADR-0004). Cross-node contention still falls to retry +
+    // bursts; bounded with drop+metric on overflow so afterCommit
+    // submission never blocks or runs inline holding the caller
+    // connection (ADR-0004, Robert L74); sweeper recovers drops. Cross-node contention still falls to retry +
     // sweeper.
     private static final java.util.concurrent.ThreadPoolExecutor EXECUTOR =
-            new java.util.concurrent.ThreadPoolExecutor(1, 1, 60,
-                    java.util.concurrent.TimeUnit.SECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<>(),
-                    runnable -> {
-                        Thread thread = new Thread(runnable,
-                                "sla-after-commit");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
+            BoundedExecutors.afterCommit("sla-after-commit", 1);
 
     static {
         // Drain queued clock closures on graceful shutdown instead
