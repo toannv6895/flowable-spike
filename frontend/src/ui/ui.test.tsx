@@ -93,12 +93,12 @@ describe('Btn', () => {
 });
 
 describe('IconBtn', () => {
-  it('label là nguồn duy nhất của aria-label + title, data-icon canonical', () => {
+  it('label là nguồn duy nhất của aria-label + tooltip, data-icon canonical', () => {
     const markup = html(
       <IconBtn label="Làm mới" icon={<svg />} dataIcon="refresh" />,
     );
     expect(attr(markup, 'aria-label')).toBe('Làm mới');
-    expect(attr(markup, 'title')).toBe('Làm mới');
+    expect(attr(markup, 'title')).toBeUndefined();
     expect(attr(markup, 'data-icon')).toBe('refresh');
     expect(markup).toContain('type="button"');
     expect(markup).not.toContain('aria-pressed');

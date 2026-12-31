@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { Tooltip } from 'antd';
 import type { BtnSize, IconName } from './types';
 
 export interface IconBtnProps
@@ -47,19 +48,20 @@ export function IconBtn({
     .filter(Boolean)
     .join(' ');
   return (
-    <button
-      {...rest}
-      ref={ref}
-      type={type}
-      className={classes}
-      aria-label={label}
-      title={label}
-      aria-pressed={active}
-      data-icon={dataIcon}
-    >
-      <span className="ds-icon-btn__icon" aria-hidden="true">
-        {icon}
-      </span>
-    </button>
+    <Tooltip title={label} mouseEnterDelay={0.4}>
+      <button
+        {...rest}
+        ref={ref}
+        type={type}
+        className={classes}
+        aria-label={label}
+        aria-pressed={active}
+        data-icon={dataIcon}
+      >
+        <span className="ds-icon-btn__icon" aria-hidden="true">
+          {icon}
+        </span>
+      </button>
+    </Tooltip>
   );
 }
