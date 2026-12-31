@@ -4511,6 +4511,10 @@ export default function ReportDesigner({
      *  cell font equal to the table font) so a fresh column
      *  does not drag its advanced section into Basic. */
     surfaceInBasic?: boolean;
+    /** R7: value is inherited/default and not overridden, so
+     *  the row shows a hollow dimmed marker (distinct from the
+     *  solid changed marker) instead of no marker at all. */
+    inherited?: boolean;
     fieldType?: string; formatKind?: string;
     /** R6 per-property menu (Bold): expression / reset /
      *  advanced, with bound state shown as a dot. */
@@ -4539,17 +4543,24 @@ export default function ReportDesigner({
       <div className="rd-row"
         data-ui-gate-prop={gate?.id}
         data-ui-gate-prop-changed={gate?.changed ? "" : undefined}
+        data-ui-gate-prop-inherited={
+          gate?.inherited && !gate?.changed ? "" : undefined}
         data-ui-gate-prop-surface={
           (gate?.surfaceInBasic ?? gate?.changed) ? "" : undefined}
         data-ui-gate-prop-expression={gate?.expression ? "" : undefined}
         data-ui-gate-prop-field-type={gate?.fieldType}
         data-ui-gate-prop-format-kind={gate?.formatKind}>
         <span data-ui-gate-prop-label={gate ? "" : undefined}>
-          {gate?.changed && (
+          {gate?.changed ? (
             <i className="rd-prop-marker" aria-hidden
               title={t('reportDesigner.propChanged')}
               data-ui-gate-prop-marker="" />
-          )}
+          ) : gate?.inherited ? (
+            <i className="rd-prop-marker rd-prop-marker-inherited"
+              aria-hidden
+              title={t('reportDesigner.propInherited')}
+              data-ui-gate-prop-marker-inherited="" />
+          ) : null}
           {label}
         </span>
         <span className="rd-inline"
@@ -6225,22 +6236,32 @@ export default function ReportDesigner({
                 {propRow(t('reportDesigner.columnMinMaxFlex'), (
                   <span className="rd-composite">
                   {miniCaption(t('reportDesigner.minShort'), (
-                    <InputNumber size="small" className="rd-mini-num"
+                    <InputNumber size="small"
+                      className={`rd-mini-num${selected.minWidth ? "" : " rd-inherited"}`}
                       min={1} max={Math.max(1, usableMm)} step={1}
                       disabled={locked} value={selected.minWidth?.value}
-                      placeholder={t("reportTable.auto")}
+                      placeholder="—"
                       aria-label={t("reportTable.minWidth")}
-                      title={t("reportTable.minWidth")}
+                      title={selected.minWidth
+                        ? t("reportTable.minWidth")
+                        : `${t("reportTable.minWidth")}: `
+                          + `${t("reportTable.auto")} — `
+                          + t('reportDesigner.propInherited')}
                       onChange={(v) => patchColumn(selectedIndex, {
                         minWidth: v ? mm(v) : undefined })} />
                   ))}
                   {miniCaption(t('reportDesigner.maxShort'), (
-                    <InputNumber size="small" className="rd-mini-num"
+                    <InputNumber size="small"
+                      className={`rd-mini-num${selected.maxWidth ? "" : " rd-inherited"}`}
                       min={1} max={Math.max(1, usableMm)} step={1}
                       disabled={locked} value={selected.maxWidth?.value}
-                      placeholder={t("reportTable.auto")}
+                      placeholder="—"
                       aria-label={t("reportTable.maxWidth")}
-                      title={t("reportTable.maxWidth")}
+                      title={selected.maxWidth
+                        ? t("reportTable.maxWidth")
+                        : `${t("reportTable.maxWidth")}: `
+                          + `${t("reportTable.auto")} — `
+                          + t('reportDesigner.propInherited')}
                       onChange={(v) => patchColumn(selectedIndex, {
                         maxWidth: v ? mm(v) : undefined })} />
                   ))}
@@ -6260,7 +6281,9 @@ export default function ReportDesigner({
                     + `${t("reportTable.maxWidth")} `
                     + t("reportTable.flex"),
                   changed: !!selected.minWidth || !!selected.maxWidth
-                    || !!selected.flexWeight,
+                    || (selected.flexWeight != null
+                      && selected.flexWeight !== 1),
+                  inherited: !selected.minWidth && !selected.maxWidth,
                   // Blank-table seed flexWeight=1 is a default,
                   // not a user change: do not surface for it.
                   surfaceInBasic: !!selected.minWidth
@@ -6399,7 +6422,8 @@ export default function ReportDesigner({
                     ]} />
                 ))}
                 {propRow(t('reportDesigner.cellPaddingOverride'), (
-                  <InputNumber size="small" className="rd-grow"
+                  <InputNumber size="small"
+                    className={`rd-grow${selected.cell?.paddingPt == null ? " rd-inherited" : ""}`}
                     min={0} max={4.2} step={0.1} disabled={locked}
                     aria-label={t('reportDesigner.cellPaddingOverride')}
                     value={paddingPtToMm(selected.cell?.paddingPt)}
@@ -6410,6 +6434,7 @@ export default function ReportDesigner({
                           : paddingMmToPt(v) } })} />
                 ), undefined, { id: "column.padding-override",
                   changed: selected.cell?.paddingPt != null,
+                  inherited: selected.cell?.paddingPt == null,
                   menu: { bound: selected.cell?.paddingPt != null,
                     onReset: selected.cell?.paddingPt != null
                       ? () => patchColumn(selectedIndex, {
@@ -6436,6 +6461,7 @@ export default function ReportDesigner({
                 ), undefined, { id: "column.font-size-override",
                   changed: fontSizeOverrideChanged(
                     selected.cell?.fontSizePt, tStyle.fontSizePt),
+                  inherited: selected.cell?.fontSizePt == null,
                   // Seed cell font equals the table font: only a
                   // value differing from inherited surfaces.
                   surfaceInBasic: selected.cell?.fontSizePt != null
@@ -6470,6 +6496,7 @@ export default function ReportDesigner({
                   changed: fontSizeOverrideChanged(
                     selected.headerCell?.fontSizePt,
                     tStyle.fontSizePt),
+                  inherited: selected.headerCell?.fontSizePt == null,
                   menu: { resetLabel:
                       t('reportDesigner.propResetToInherited'),
                     bound: selected.headerCell?.fontSizePt != null,

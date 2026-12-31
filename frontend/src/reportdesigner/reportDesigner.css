@@ -1347,6 +1347,13 @@
   display: inline-block; width: 6px; height: 6px; border-radius: 50%;
   background: var(--ds-changed-dot); margin-right: 5px; vertical-align: 2px;
 }
+/* R7: inherited row marker — hollow and dimmed so it reads as
+   "not overridden" next to the solid changed dot; same 6px box
+   keeps the label column aligned. */
+.rd-prop-marker-inherited {
+  background: transparent; opacity: 0.55;
+  border: 1px solid var(--ds-text-muted); box-sizing: border-box;
+}
 .rd-prop-reset.ant-btn {
   height: 24px; padding: 0 6px; font-size: 12px; font-weight: 600;
   color: var(--ds-primary); flex: none;
