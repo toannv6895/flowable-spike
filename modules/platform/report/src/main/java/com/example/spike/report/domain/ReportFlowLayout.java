@@ -384,7 +384,18 @@ public final class ReportFlowLayout {
         // height is the row, not the canvas viewport. Other bands
         // keep authored height as a floor (intentional spacing)
         // and grow to flow content, never clip it.
+        // F-remaining C2: the designer seeds an empty SUMMARY
+        // (12mm) / GROUP_FOOTER (8mm) band on every report.
+        // An empty closing band is not authored spacing: keeping
+        // its authored height as a floor printed a blank gap
+        // under the grand total and inflated the summary keep
+        // block, pushing pagination. Mirror of designerModel
+        // bandFlowRows.
+        boolean emptyClosing = flow.isEmpty()
+                && java.util.Set.of("SUMMARY", "GROUP_FOOTER")
+                        .contains(str(band.get("type")));
         double height = detailTable ? cursor
+                : emptyClosing ? 0
                 : Math.max(authoredBand, cursor);
         for (Map<String, Object> element : elements) {
             if (isBackground(str(element.get("type")))) {
