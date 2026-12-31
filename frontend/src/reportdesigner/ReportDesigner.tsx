@@ -18,7 +18,8 @@ import {
   CloseCircleOutlined, CodeOutlined, ColumnHeightOutlined, ColumnWidthOutlined, CopyOutlined, DownOutlined, LeftOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined, HistoryOutlined,
   DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined, HeatMapOutlined,
   DeleteColumnOutlined, FunctionOutlined, HolderOutlined, InsertRowLeftOutlined,
-  InsertRowRightOutlined, ItalicOutlined, LayoutOutlined,
+  InsertRowRightOutlined, ItalicOutlined, LayoutOutlined, StrikethroughOutlined,
+  UnderlineOutlined,
   LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
   PictureOutlined, PlusOutlined, QrcodeOutlined,
   QuestionCircleOutlined, RedoOutlined,
@@ -4358,6 +4359,9 @@ export default function ReportDesigner({
 
   type PropGate = {
     id: string; changed?: boolean; expression?: boolean;
+    /** Composite row: every sub-property label, so search finds
+     *  the row by any merged property name (panel3 compact). */
+    searchText?: string;
     fieldType?: string; formatKind?: string;
     /** R6 per-property menu (Bold): expression / reset /
      *  advanced, with bound state shown as a dot. */
@@ -4369,7 +4373,9 @@ export default function ReportDesigner({
   };
   const propRow = (label: string, control: React.ReactNode,
     extra?: React.ReactNode, gate?: PropGate) => {
-    if (searching && !propSearchMatches(label, propQuery)) {
+    if (searching && !propSearchMatches(label, propQuery)
+      && !(gate?.searchText
+        && propSearchMatches(gate.searchText, propQuery))) {
       return null;
     }
     return (
@@ -4389,6 +4395,9 @@ export default function ReportDesigner({
         <span className="rd-inline"
           data-ui-gate-prop-control={gate ? "" : undefined}>
           {control}{extra}
+          {gate?.searchText && (
+            <span className="rd-sr-only">{gate.searchText}</span>
+          )}
           {gate?.menu && (
             <Dropdown trigger={["click"]} menu={{ items: [
               ...(gate.menu.onExpression ? [{
@@ -4653,21 +4662,63 @@ export default function ReportDesigner({
       patchTable({ style: { ...primary.table.style, ...patch } });
     }
   };
-  const colorRow = (label: string, valueHex: string,
-    onChange: (hex: string) => void, defaultHex?: string) => propRow(label, (
-    <span className="rd-color-field">
+  const colorField = (label: string, valueHex: string,
+    onChange: (hex: string) => void, compact = false) => (
+    <span className={`rd-color-field${compact
+      ? " rd-color-compact" : ""}`}
+      title={`${label}: ${valueHex.toUpperCase()}`}>
       <input type="color" className="rd-color" disabled={locked}
         aria-label={label} value={valueHex}
         onChange={(e) => onChange(e.target.value)} />
-      <code>{valueHex.toUpperCase()}</code>
+      {!compact && <code>{valueHex.toUpperCase()}</code>}
     </span>
-  ), defaultHex && valueHex.toLowerCase() !== defaultHex.toLowerCase()
-    ? resetButton(t('reportDesigner.resetFor', [label.toLowerCase()]),
-        () => onChange(defaultHex))
-    : undefined,
-  { id: `appearance.${label}`,
-    changed: !!defaultHex
-      && valueHex.toLowerCase() !== defaultHex.toLowerCase() });
+  );
+  const colorRow = (label: string, valueHex: string,
+    onChange: (hex: string) => void, defaultHex?: string) => propRow(label,
+    colorField(label, valueHex, onChange),
+    defaultHex && valueHex.toLowerCase() !== defaultHex.toLowerCase()
+      ? resetButton(t('reportDesigner.resetFor', [label.toLowerCase()]),
+          () => onChange(defaultHex))
+      : undefined,
+    { id: `appearance.${label}`,
+      changed: !!defaultHex
+        && valueHex.toLowerCase() !== defaultHex.toLowerCase() });
+
+  // Panel3 property compact: composite-row mini controls. Every
+  // merged sub-property keeps its own control, aria-label and
+  // handler; the row carries one changed-marker and one reset
+  // (in the gutter menu) covering the whole group.
+  const miniSwitch = (label: string, caption: string,
+    checked: boolean, onChange: (next: boolean) => void) => (
+    <label className="rd-mini-switch" title={label}>
+      <Switch size="small" disabled={locked} aria-label={label}
+        checked={checked} onChange={onChange} />
+      <span aria-hidden>{caption}</span>
+    </label>
+  );
+  const miniToggle = (label: string, icon: React.ReactNode,
+    active: boolean, onClick: () => void) => (
+    <Button size="small" disabled={locked} aria-label={label}
+      title={label} aria-pressed={active} icon={icon}
+      className={`rd-mini-toggle${active ? " active" : ""}`}
+      onClick={onClick} />
+  );
+  const BORDER_SIDE_ROWS = [
+    ["top", "borderSideTop", "sideTopShort"],
+    ["bottom", "borderSideBottom", "sideBottomShort"],
+    ["left", "borderSideLeft", "sideLeftShort"],
+    ["right", "borderSideRight", "sideRightShort"],
+  ] as const;
+  const CELL_EDGE_ROWS = [
+    ["top", "sideTopShort"], ["right", "sideRightShort"],
+    ["bottom", "sideBottomShort"], ["left", "sideLeftShort"],
+  ] as const;
+  const miniCaption = (caption: string,
+    control: React.ReactNode) => (
+    <span className="rd-mini-field">
+      <span aria-hidden>{caption}</span>{control}
+    </span>
+  );
 
   // R6 Basic (Bold): font/size/align/colour + dependent format
   // live in the open Content section; Display keeps the rest.
@@ -4704,7 +4755,8 @@ export default function ReportDesigner({
                 : primary.format.includes("#") ? "number"
                 : primary.format.includes("HH") ? "datetime"
                 : primary.format.includes("yyyy") ? "date" : "custom" })}
-                        {propRow(t('reportDesigner.fontFamily'), (
+            {propRow(t('reportDesigner.fontFamily'), (
+              <span className="rd-composite">
               <Select size="small" className="rd-grow" disabled={locked}
                 aria-label={t('reportDesigner.fontFamily')}
                 value={primaryStyle?.fontFamily ?? ""}
@@ -4721,27 +4773,28 @@ export default function ReportDesigner({
                 ]}
                 onChange={(fontFamily) => patchStyle({
                   fontFamily: fontFamily || undefined })} />
-            ), primaryStyle?.fontFamily
-              ? resetButton(t('reportDesigner.fontFamily'),
-                  () => patchStyle({ fontFamily: undefined }))
-              : undefined,
-            { id: "text.font-family",
-              changed: !!primaryStyle?.fontFamily })}
-            {propRow(t('reportDesigner.fontSize'), (
-              <InputNumber size="small"
+              <InputNumber size="small" className="rd-mini-num"
                 min={REPORT_LIMITS.fontSizePt.min}
                 max={REPORT_LIMITS.fontSizePt.max} disabled={locked}
-                className="rd-grow"
-                aria-label={t('reportDesigner.fontSizePt')} addonAfter="pt"
+                aria-label={t('reportDesigner.fontSizePt')}
+                title={t('reportDesigner.fontSize')}
+                addonAfter="pt"
                 value={primaryStyle?.fontSizePt ?? 11}
                 onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
-            ), (primaryStyle?.fontSizePt ?? 11) !== 11
-              ? resetButton(t('reportDesigner.resetFontSize'),
-                  () => patchStyle({ fontSizePt: 11 }))
-              : undefined,
-            { id: "text.font-size",
-              changed: (primaryStyle?.fontSizePt ?? 11) !== 11 })}
+              </span>
+            ), undefined,
+            { id: "text.font-family",
+              searchText: `${t('reportDesigner.fontFamily')} `
+                + t('reportDesigner.fontSize'),
+              changed: !!primaryStyle?.fontFamily
+                || (primaryStyle?.fontSizePt ?? 11) !== 11,
+              menu: { onReset: (!!primaryStyle?.fontFamily
+                  || (primaryStyle?.fontSizePt ?? 11) !== 11)
+                ? () => patchStyle({
+                    fontFamily: undefined, fontSizePt: 11 })
+                : undefined } })}
             {propRow(t('reportDesigner.textAlign'), (
+              <span className="rd-composite">
               <Segmented size="small" block disabled={locked}
                 className="rd-align-seg"
                 aria-label={t('reportDesigner.textAlign')}
@@ -4757,16 +4810,59 @@ export default function ReportDesigner({
                   { value: "JUSTIFY",
                     label: t('reportDesigner.alignJustify') },
                 ]} />
-            ), (primaryStyle?.align ?? "LEFT") !== "LEFT"
-              ? resetButton(t('reportDesigner.resetTextAlign'),
-                  () => patchStyle({ align: "LEFT" }))
-              : undefined,
+              {colorField(t('reportDesigner.textColor'),
+                primaryStyle?.color ?? "#1f2937",
+                (hex) => patchStyle({ color: hex }), true)}
+              </span>
+            ), undefined,
             { id: "text.align",
-              changed: (primaryStyle?.align ?? "LEFT") !== "LEFT" })}
-            {colorRow(t('reportDesigner.textColor'), primaryStyle?.color ?? "#1f2937",
-              (hex) => patchStyle({ color: hex }), "#1f2937")}
+              searchText: `${t('reportDesigner.textAlign')} `
+                + t('reportDesigner.textColor'),
+              changed: (primaryStyle?.align ?? "LEFT") !== "LEFT"
+                || (primaryStyle?.color ?? "#1f2937").toLowerCase()
+                  !== "#1f2937",
+              menu: { onReset: ((primaryStyle?.align ?? "LEFT")
+                    !== "LEFT"
+                  || (primaryStyle?.color ?? "#1f2937").toLowerCase()
+                    !== "#1f2937")
+                ? () => patchStyle({
+                    align: "LEFT", color: "#1f2937" })
+                : undefined } })}
     </>
   );
+
+  const elementBorderRow = primary && propRow(
+    t('reportDesigner.outlineBorder'), (
+    <span className="rd-composite">
+      <Switch size="small" disabled={locked}
+        aria-label={t('reportDesigner.outlineBorder')}
+        title={t('reportDesigner.outlineBorder')}
+        checked={primaryStyle?.border ?? false}
+        onChange={(border) => patchStyle({ border })} />
+      {primaryStyle?.border && (<>
+        {colorField(t('reportDesigner.elementBorderColor'),
+          primaryStyle?.borderColor ?? "#94a3b8",
+          (hex) => patchStyle({ borderColor: hex }), true)}
+        <InputNumber size="small" className="rd-mini-num"
+          min={0.25} max={3} step={0.25} disabled={locked}
+          aria-label={t('reportDesigner.elementBorderWidth')}
+          title={t('reportDesigner.elementBorderWidth')}
+          value={primaryStyle?.borderWidthPt ?? 0.5}
+          addonAfter="pt"
+          onChange={(v) => patchStyle({
+            borderWidthPt: v ?? 0.5 })} />
+      </>)}
+    </span>
+  ), undefined,
+  { id: "border-fill.border",
+    searchText: `${t('reportDesigner.outlineBorder')} `
+      + `${t('reportDesigner.elementBorderColor')} `
+      + t('reportDesigner.elementBorderWidth'),
+    changed: !!primaryStyle?.border,
+    menu: { onReset: primaryStyle?.border
+      ? () => patchStyle({ border: false,
+          borderColor: "#94a3b8", borderWidthPt: 0.5 })
+      : undefined } });
 
   const elementProps = primary && primaryRef && (
     <>
@@ -5192,7 +5288,9 @@ export default function ReportDesigner({
                 <details className="rd-advanced">
                   <summary>{t("reportTable.borderDetail")}</summary>
                   {propRow(t("reportTable.borderStyle"), (
-                    <Select size="small" className="rd-grow" disabled={locked}
+                    <span className="rd-composite">
+                    <Select size="small" className="rd-grow"
+                      disabled={locked}
                       aria-label={t("reportTable.borderStyle")}
                       value={tStyle.borderStyle}
                       options={[
@@ -5207,34 +5305,62 @@ export default function ReportDesigner({
                       ]}
                       onChange={(borderStyle) =>
                         patchTableStyle({ borderStyle })} />
-                  ))}
-                  {propRow(t("reportTable.borderWidth"), (
-                    <InputNumber size="small" className="rd-grow"
-                      min={0.25} max={3} step={0.25} disabled={locked}
+                    <InputNumber size="small" className="rd-mini-num"
+                      min={0.25} max={3} step={0.25}
+                      disabled={locked}
                       aria-label={t("reportTable.borderWidth")}
+                      title={t("reportTable.borderWidth")}
                       value={tStyle.borderWidthPt} addonAfter="pt"
                       onChange={(v) => patchTableStyle({
                         borderWidthPt: v ?? 0.5 })} />
-                  ))}
-                  {colorRow(t("reportTable.borderColor"),
-                    tStyle.borderColor,
-                    (hex) => patchTableStyle({ borderColor: hex }),
-                    "#94a3b8")}
-                  {([["top", "borderSideTop"],
-                    ["bottom", "borderSideBottom"],
-                    ["left", "borderSideLeft"],
-                    ["right", "borderSideRight"]] as const).map(
-                    ([side, key]) => propRow(
-                      t(`reportDesigner.${key}`), (
-                      <Switch size="small" disabled={locked}
-                        aria-label={t(`reportDesigner.${key}`)}
-                        checked={tStyle.borderSides?.[side]
-                          ?? tStyle.borderPreset !== "NONE"}
-                        onChange={(on) => patchTableStyle({
+                    {colorField(t("reportTable.borderColor"),
+                      tStyle.borderColor,
+                      (hex) => patchTableStyle({ borderColor: hex }),
+                      true)}
+                    </span>
+                  ), undefined,
+                  { id: "table.border-style",
+                    searchText: `${t("reportTable.borderStyle")} `
+                      + `${t("reportTable.borderWidth")} `
+                      + t("reportTable.borderColor"),
+                    changed: tStyle.borderStyle !== "SOLID"
+                      || tStyle.borderWidthPt !== 0.5
+                      || tStyle.borderColor.toLowerCase()
+                        !== "#94a3b8",
+                    menu: { onReset: (tStyle.borderStyle !== "SOLID"
+                        || tStyle.borderWidthPt !== 0.5
+                        || tStyle.borderColor.toLowerCase()
+                          !== "#94a3b8")
+                      ? () => patchTableStyle({
+                          borderStyle: "SOLID",
+                          borderWidthPt: 0.5,
+                          borderColor: "#94a3b8" })
+                      : undefined } })}
+                  {propRow(t('reportDesigner.borderSidesGroup'), (
+                    <span className="rd-composite">
+                    {BORDER_SIDE_ROWS.map(([side, key, short]) =>
+                      miniSwitch(t(`reportDesigner.${key}` as never),
+                        t(`reportDesigner.${short}` as never),
+                        tStyle.borderSides?.[side]
+                          ?? tStyle.borderPreset !== "NONE",
+                        (on) => patchTableStyle({
                           borderSides: {
                             ...tStyle.borderSides,
-                            [side]: on } })} />
-                    )))}
+                            [side]: on } })))}
+                    </span>
+                  ), undefined,
+                  { id: "table.border-sides",
+                    searchText: ["borderSideTop", "borderSideBottom",
+                      "borderSideLeft", "borderSideRight"]
+                      .map((k) => t(`reportDesigner.${k}` as never))
+                      .join(" "),
+                    changed: !!tStyle.borderSides
+                      && Object.values(tStyle.borderSides)
+                        .some((v) => v === false),
+                    menu: { onReset: tStyle.borderSides
+                      ? () => patchTableStyle({
+                          borderSides: undefined })
+                      : undefined } })}
                 </details>
                 {switchRow(t("reportTable.zebra"), tStyle.zebra,
                   (zebra) => patchTableStyle({ zebra }))}
@@ -5246,22 +5372,42 @@ export default function ReportDesigner({
                     (hex) => patchTableStyle({ evenRowColor: hex }),
                     "#f6f9fb")}
                 </>)}
-                {propRow(t("reportTable.cellPadding"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={0} max={12} step={0.5} disabled={locked}
-                    aria-label={t("reportTable.cellPadding")}
-                    value={tStyle.cellPaddingPt} addonAfter="pt"
-                    onChange={(v) => patchTableStyle({
-                      cellPaddingPt: v ?? 4 })} />
-                ))}
-                {propRow(t("reportTable.cellPaddingVertical"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={0} max={8} step={0.5} disabled={locked}
-                    aria-label={t("reportTable.cellPaddingVertical")}
-                    value={tStyle.cellPaddingVerticalPt} addonAfter="pt"
-                    onChange={(v) => patchTableStyle({
-                      cellPaddingVerticalPt: v ?? 2 })} />
-                ))}
+                {propRow(t('reportDesigner.cellPaddingGroup'), (
+                  <span className="rd-composite">
+                  {miniCaption(
+                    t('reportDesigner.paddingHorizontalShort'), (
+                    <InputNumber size="small" className="rd-mini-num"
+                      min={0} max={12} step={0.5} disabled={locked}
+                      aria-label={t("reportTable.cellPadding")}
+                      title={t("reportTable.cellPadding")}
+                      value={tStyle.cellPaddingPt} addonAfter="pt"
+                      onChange={(v) => patchTableStyle({
+                        cellPaddingPt: v ?? 4 })} />
+                  ))}
+                  {miniCaption(
+                    t('reportDesigner.paddingVerticalShort'), (
+                    <InputNumber size="small" className="rd-mini-num"
+                      min={0} max={8} step={0.5} disabled={locked}
+                      aria-label={t("reportTable.cellPaddingVertical")}
+                      title={t("reportTable.cellPaddingVertical")}
+                      value={tStyle.cellPaddingVerticalPt}
+                      addonAfter="pt"
+                      onChange={(v) => patchTableStyle({
+                        cellPaddingVerticalPt: v ?? 2 })} />
+                  ))}
+                  </span>
+                ), undefined,
+                { id: "table.cell-padding",
+                  searchText: `${t("reportTable.cellPadding")} `
+                    + t("reportTable.cellPaddingVertical"),
+                  changed: tStyle.cellPaddingPt !== 4
+                    || tStyle.cellPaddingVerticalPt !== 2,
+                  menu: { onReset: (tStyle.cellPaddingPt !== 4
+                      || tStyle.cellPaddingVerticalPt !== 2)
+                    ? () => patchTableStyle({
+                        cellPaddingPt: 4,
+                        cellPaddingVerticalPt: 2 })
+                    : undefined } })}
                 {propRow(t('reportDesigner.fontFamily'), (
                   <Select size="small" className="rd-grow"
                     disabled={locked}
@@ -5623,7 +5769,8 @@ export default function ReportDesigner({
                         : { contentType: undefined })} />
                 ))}
                 {propRow(t("reportTable.width"), (
-                  <InputNumber size="small" className="rd-grow"
+                  <span className="rd-composite">
+                  <InputNumber size="small" className="rd-mini-num"
                     changeOnBlur
                     min={5} max={Math.max(5, usableMm)} step={1}
                     disabled={locked || selected.fixed}
@@ -5639,7 +5786,28 @@ export default function ReportDesigner({
                       columns: setColumnWidth(columns, selectedIndex,
                         v, usableMm, value.dataset.fields),
                     })} />
-                ))}
+                  {miniSwitch(t("reportTable.fixed"),
+                    t('reportDesigner.fixedShort'),
+                    selected.fixed ?? false,
+                    (fixed) => patchColumn(selectedIndex, { fixed }))}
+                  {miniSwitch(t("reportTable.allowShrink"),
+                    t('reportDesigner.allowShrinkShort'),
+                    selected.allowShrink !== false,
+                    (allowShrink) => patchColumn(selectedIndex,
+                      { allowShrink }))}
+                  </span>
+                ), undefined,
+                { id: "column.width",
+                  searchText: `${t("reportTable.width")} `
+                    + `${t("reportTable.fixed")} `
+                    + t("reportTable.allowShrink"),
+                  changed: !!selected.fixed
+                    || selected.allowShrink === false,
+                  menu: { onReset: (!!selected.fixed
+                      || selected.allowShrink === false)
+                    ? () => patchColumn(selectedIndex, {
+                        fixed: false, allowShrink: true })
+                    : undefined } })}
                 <PropSection id="table-column-advanced" sub
                   searching={searching} query={propQuery} mode={propMode}
                   title={t('reportDesigner.columnDetail')}>
@@ -5755,34 +5923,51 @@ export default function ReportDesigner({
                     )}
                   </>);
                 })()}
-                {propRow(t("reportTable.minWidth"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={1} max={Math.max(1, usableMm)} step={1}
-                    disabled={locked} value={selected.minWidth?.value}
-                    placeholder={t("reportTable.auto")}
-                    aria-label={t("reportTable.minWidth")}
-                    addonAfter="mm"
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      minWidth: v ? mm(v) : undefined })} />
-                ))}
-                {propRow(t("reportTable.maxWidth"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={1} max={Math.max(1, usableMm)} step={1}
-                    disabled={locked} value={selected.maxWidth?.value}
-                    placeholder={t("reportTable.auto")}
-                    aria-label={t("reportTable.maxWidth")}
-                    addonAfter="mm"
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      maxWidth: v ? mm(v) : undefined })} />
-                ))}
-                {propRow(t("reportTable.flex"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={0} max={100} step={1} disabled={locked}
-                    value={selected.flexWeight ?? 0}
-                    aria-label={t("reportTable.flex")}
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      flexWeight: v ?? undefined })} />
-                ))}
+                {propRow(t('reportDesigner.columnMinMaxFlex'), (
+                  <span className="rd-composite">
+                  {miniCaption(t('reportDesigner.minShort'), (
+                    <InputNumber size="small" className="rd-mini-num"
+                      min={1} max={Math.max(1, usableMm)} step={1}
+                      disabled={locked} value={selected.minWidth?.value}
+                      placeholder={t("reportTable.auto")}
+                      aria-label={t("reportTable.minWidth")}
+                      title={t("reportTable.minWidth")}
+                      onChange={(v) => patchColumn(selectedIndex, {
+                        minWidth: v ? mm(v) : undefined })} />
+                  ))}
+                  {miniCaption(t('reportDesigner.maxShort'), (
+                    <InputNumber size="small" className="rd-mini-num"
+                      min={1} max={Math.max(1, usableMm)} step={1}
+                      disabled={locked} value={selected.maxWidth?.value}
+                      placeholder={t("reportTable.auto")}
+                      aria-label={t("reportTable.maxWidth")}
+                      title={t("reportTable.maxWidth")}
+                      onChange={(v) => patchColumn(selectedIndex, {
+                        maxWidth: v ? mm(v) : undefined })} />
+                  ))}
+                  {miniCaption(t('reportDesigner.flexShort'), (
+                    <InputNumber size="small" className="rd-mini-num"
+                      min={0} max={100} step={1} disabled={locked}
+                      value={selected.flexWeight ?? 0}
+                      aria-label={t("reportTable.flex")}
+                      title={t("reportTable.flex")}
+                      onChange={(v) => patchColumn(selectedIndex, {
+                        flexWeight: v ?? undefined })} />
+                  ))}
+                  </span>
+                ), undefined,
+                { id: "column.min-max-flex",
+                  searchText: `${t("reportTable.minWidth")} `
+                    + `${t("reportTable.maxWidth")} `
+                    + t("reportTable.flex"),
+                  changed: !!selected.minWidth || !!selected.maxWidth
+                    || !!selected.flexWeight,
+                  menu: { onReset: (!!selected.minWidth
+                      || !!selected.maxWidth || !!selected.flexWeight)
+                    ? () => patchColumn(selectedIndex, {
+                        minWidth: undefined, maxWidth: undefined,
+                        flexWeight: undefined })
+                    : undefined } })}
                 {propRow(t('reportDesigner.columnColSpan'), (
                   <InputNumber size="small" className="rd-grow"
                     min={1} step={1} precision={0}
@@ -5794,11 +5979,13 @@ export default function ReportDesigner({
                     onChange={(v) => patchColumn(selectedIndex, {
                       colSpan: v && v > 1 ? v : undefined })} />
                 ))}
-                {propRow(t("reportTable.shrinkPriority"), (
+                {propRow(t('reportDesigner.columnShrinkWrap'), (
+                  <span className="rd-composite">
                   <Select size="small" className="rd-grow"
                     disabled={locked
                       || primary.table.widthMode === "AUTHORED"}
                     aria-label={t("reportTable.shrinkPriority")}
+                    title={t("reportTable.shrinkPriority")}
                     value={selected.shrinkPriority ?? -1}
                     options={[
                       { value: -1,
@@ -5813,11 +6000,10 @@ export default function ReportDesigner({
                     onChange={(v) => patchColumn(selectedIndex, {
                       shrinkPriority: v < 0 ? undefined
                         : v as 0 | 1 | 2 })} />
-                ))}
-                {propRow(t("reportTable.wrapMode"), (
                   <Select size="small" className="rd-grow"
                     disabled={locked}
                     aria-label={t("reportTable.wrapMode")}
+                    title={t("reportTable.wrapMode")}
                     value={selected.wrapMode
                       ?? (selected.allowWrap === false
                         ? "CLIP" : "WRAP")}
@@ -5834,7 +6020,19 @@ export default function ReportDesigner({
                     onChange={(wrapMode) => patchColumn(
                       selectedIndex, { wrapMode,
                         allowWrap: wrapMode !== "CLIP" })} />
-                ))}
+                  </span>
+                ), undefined,
+                { id: "column.shrink-wrap",
+                  searchText: `${t("reportTable.shrinkPriority")} `
+                    + t("reportTable.wrapMode"),
+                  changed: selected.shrinkPriority != null
+                    || selected.wrapMode != null,
+                  menu: { onReset: (selected.shrinkPriority != null
+                      || selected.wrapMode != null)
+                    ? () => patchColumn(selectedIndex, {
+                        shrinkPriority: undefined,
+                        wrapMode: undefined })
+                    : undefined } })}
                 {propRow(t("reportTable.headerWrapMode"), (
                   <Select size="small" className="rd-grow"
                     disabled={locked}
@@ -5993,27 +6191,37 @@ export default function ReportDesigner({
                           borderPreset: (borderPreset
                             || undefined) as never } })} />
                 ))}
-                {(["top", "right", "bottom", "left"] as const)
-                  .map((edge) => switchRow(
-                    t(`reportDesigner.borderEdge_${edge}` as never),
-                    selected.cell?.borderEdges?.[edge]
-                      ?? (selected.cell?.borderPreset ?? "GRID")
-                        !== "NONE",
-                    (on) => patchColumn(selectedIndex, {
-                      cell: { ...selected.cell,
-                        borderEdges: {
-                          ...selected.cell?.borderEdges,
-                          [edge]: on } } })))}
+                {propRow(t('reportDesigner.borderSidesGroup'), (
+                  <span className="rd-composite">
+                  {CELL_EDGE_ROWS.map(([edge, short]) => miniSwitch(
+                      t(`reportDesigner.borderEdge_${edge}` as never),
+                      t(`reportDesigner.${short}` as never),
+                      selected.cell?.borderEdges?.[edge]
+                        ?? (selected.cell?.borderPreset ?? "GRID")
+                          !== "NONE",
+                      (on) => patchColumn(selectedIndex, {
+                        cell: { ...selected.cell,
+                          borderEdges: {
+                            ...selected.cell?.borderEdges,
+                            [edge]: on } } })))}
+                  </span>
+                ), undefined,
+                { id: "column.cell-border-edges",
+                  searchText: ["top", "right", "bottom", "left"]
+                    .map((e) => t(
+                      `reportDesigner.borderEdge_${e}` as never))
+                    .join(" "),
+                  changed: !!selected.cell?.borderEdges
+                    && Object.values(selected.cell.borderEdges)
+                      .some((v) => v === false),
+                  menu: { onReset: selected.cell?.borderEdges
+                    ? () => patchColumn(selectedIndex, {
+                        cell: { ...selected.cell,
+                          borderEdges: undefined } })
+                    : undefined } })}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
                   (visible) => patchColumn(selectedIndex, { visible }))}
-                {switchRow(t("reportTable.fixed"),
-                  selected.fixed ?? false,
-                  (fixed) => patchColumn(selectedIndex, { fixed }))}
-                {switchRow(t("reportTable.allowShrink"),
-                  selected.allowShrink !== false,
-                  (allowShrink) => patchColumn(selectedIndex,
-                    { allowShrink }))}
                 {switchRow(t('reportDesigner.dynamicColumn'),
                   selected.dynamic ?? false,
                   (dynamic) => patchColumn(selectedIndex,
@@ -6348,7 +6556,7 @@ export default function ReportDesigner({
             {primary.type === "IMAGE"
               && primary.expression?.kind !== "FIELD" && (
               <label className="rd-row">
-                <span>{t('reportDesigner.uploadLogo')}</span>
+                <span>{t('reportDesigner.imageFile')}</span>
                 <button type="button" className="rd-file-btn"
                   disabled={locked}
                   onClick={(e) => e.currentTarget.parentElement
@@ -7481,85 +7689,50 @@ export default function ReportDesigner({
               </div>
             )}
             {TEXT_BEARING_TYPES.includes(primary.type) && (<>
-            {propRow(t('reportDesigner.underline'), (
-              <Switch size="small" disabled={locked}
-                aria-label={t('reportDesigner.underline')}
-                checked={!!primaryStyle?.underline}
-                onChange={(underline) => patchStyle({ underline })} />
-            ), primaryStyle?.underline
-              ? resetButton(t('reportDesigner.underline'),
-                  () => patchStyle({ underline: false }))
-              : undefined,
+            {propRow(t('reportDesigner.textStyleGroup'), (
+              <span className="rd-composite">
+                {miniToggle(t('reportDesigner.underline'),
+                  <UnderlineOutlined aria-hidden />,
+                  !!primaryStyle?.underline,
+                  () => patchStyle({
+                    underline: !primaryStyle?.underline }))}
+                {miniToggle(t("reportPanels.gapStrikethrough"),
+                  <StrikethroughOutlined aria-hidden />,
+                  !!primaryStyle?.strikethrough,
+                  () => patchStyle({
+                    strikethrough: !primaryStyle?.strikethrough }))}
+                {miniCaption(t('reportDesigner.lineSpacingShort'), (
+                  <InputNumber size="small" className="rd-mini-num"
+                    disabled={locked} min={0.8} max={3} step={0.1}
+                    aria-label={t("reportPanels.gapLineSpacing")}
+                    title={t("reportPanels.gapLineSpacing")}
+                    value={primaryStyle?.lineSpacing ?? 1}
+                    onChange={(v) => patchStyle({
+                      lineSpacing: typeof v === "number"
+                        ? v : undefined,
+                    })} />
+                ))}
+              </span>
+            ), undefined,
             { id: "text.underline",
-              changed: !!primaryStyle?.underline })}
-            {propRow(t("reportPanels.gapStrikethrough"), (
-              <Switch size="small" disabled={locked}
-                aria-label={t("reportPanels.gapStrikethrough")}
-                checked={!!primaryStyle?.strikethrough}
-                onChange={(strikethrough) =>
-                  patchStyle({ strikethrough })} />
-            ), primaryStyle?.strikethrough
-              ? resetButton(t("reportPanels.gapStrikethrough"),
-                  () => patchStyle({ strikethrough: false }))
-              : undefined,
-            { id: "text.strikethrough",
-              changed: !!primaryStyle?.strikethrough })}
-            {propRow(t("reportPanels.gapLineSpacing"), (
-              <InputNumber size="small" className="rd-grow"
-                disabled={locked} min={0.8} max={3} step={0.1}
-                aria-label={t("reportPanels.gapLineSpacing")}
-                value={primaryStyle?.lineSpacing ?? 1}
-                onChange={(v) => patchStyle({
-                  lineSpacing: typeof v === "number" ? v : undefined,
-                })} />
-            ), (primaryStyle?.lineSpacing ?? 1) !== 1
-              ? resetButton(t("reportPanels.gapLineSpacing"),
-                  () => patchStyle({ lineSpacing: undefined }))
-              : undefined,
-            { id: "text.line-spacing",
-              changed: (primaryStyle?.lineSpacing ?? 1) !== 1 })}
+              searchText: `${t('reportDesigner.underline')} `
+                + `${t("reportPanels.gapStrikethrough")} `
+                + t("reportPanels.gapLineSpacing"),
+              changed: !!primaryStyle?.underline
+                || !!primaryStyle?.strikethrough
+                || (primaryStyle?.lineSpacing ?? 1) !== 1,
+              menu: { onReset: (!!primaryStyle?.underline
+                  || !!primaryStyle?.strikethrough
+                  || (primaryStyle?.lineSpacing ?? 1) !== 1)
+                ? () => patchStyle({ underline: false,
+                    strikethrough: false,
+                    lineSpacing: undefined })
+                : undefined } })}
             </>)}
             {colorRow(t('reportDesigner.backgroundColor'),
               primaryStyle?.backgroundColor ?? "#ffffff",
               (hex) => patchStyle({ backgroundColor: hex }), "#ffffff")}
-            {primary.type !== "TABLE" && (
-              <label className="rd-switch-line"
-                data-ui-gate-prop="border-fill.border"
-                data-ui-gate-prop-changed={
-                  primaryStyle?.border ? "" : undefined}>
-                <span data-ui-gate-prop-label="">
-                  {primaryStyle?.border && (
-                    <i className="rd-prop-marker" aria-hidden
-                      data-ui-gate-prop-marker="" />
-                  )}
-                  {t('reportDesigner.outlineBorder')}
-                </span>
-                <span className="rd-inline"
-                  data-ui-gate-prop-control="">
-                  <Switch size="small" disabled={locked}
-                    aria-label={t('reportDesigner.outlineBorder')} title={t('reportDesigner.outlineBorder')}
-                    checked={primaryStyle?.border ?? false}
-                    onChange={(border) => patchStyle({ border })} />
-                  {primaryStyle?.border && resetButton(t('reportDesigner.turnOffOutlineBorder'),
-                    () => patchStyle({ border: false }))}
-                </span>
-              </label>
-            )}
-            {primary.type !== "TABLE" && primaryStyle?.border && (<>
-              {colorRow(t('reportDesigner.elementBorderColor'),
-                primaryStyle?.borderColor ?? "#94a3b8",
-                (hex) => patchStyle({ borderColor: hex }),
-                "#94a3b8")}
-              {propRow(t('reportDesigner.elementBorderWidth'), (
-                <InputNumber size="small" className="rd-grow"
-                  min={0.25} max={3} step={0.25} disabled={locked}
-                  aria-label={t('reportDesigner.elementBorderWidth')}
-                  value={primaryStyle?.borderWidthPt ?? 0.5}
-                  addonAfter="pt"
-                  onChange={(v) => patchStyle({
-                    borderWidthPt: v ?? 0.5 })} />
-              ))}
-            </>)}
+            {elementBorderRow}
       </PropSection>
       )}
       {primary.type === "CHART" && (<>
@@ -7684,12 +7857,7 @@ export default function ReportDesigner({
           primaryStyle?.backgroundColor ?? "#ffffff",
           (hex) => patchStyle({ backgroundColor: hex }),
           "#ffffff")}
-        {propRow(t('reportDesigner.outlineBorder'), (
-          <Switch size="small" disabled={locked}
-            aria-label={t('reportDesigner.outlineBorder')}
-            checked={primaryStyle?.border ?? false}
-            onChange={(border) => patchStyle({ border })} />
-        ))}
+        {elementBorderRow}
       </PropSection>
       )}
       {(!searching || propSearchMatches(

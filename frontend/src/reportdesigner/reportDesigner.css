@@ -2290,3 +2290,59 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-prop-body { scrollbar-gutter: auto; }
 .rd-status-mid { width: 100%; text-align: center; }
 .rd-left-panel .scroll-cue-chip, .rd-left-panel .scroll-cue-more { display: none; }
+
+/* Panel3 property compact: composite rows keep every merged
+   control inside the 160px control column (gutter 28 intact). */
+.rd-composite {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0; flex: 1 1 auto;
+}
+.rd-composite > .rd-grow, .rd-composite > .ant-segmented {
+  flex: 1 1 auto; min-width: 0;
+}
+.rd-mini-num { flex: 0 0 68px; min-width: 0; }
+.rd-mini-field {
+  display: inline-flex; align-items: center; gap: 4px;
+  flex: 1 1 auto; min-width: 0;
+  font-size: 11px; color: var(--ds-text-muted);
+}
+.rd-mini-field .rd-mini-num { flex: 1 1 auto; }
+.rd-mini-switch {
+  display: inline-flex; flex-direction: column;
+  align-items: center; gap: 1px; cursor: pointer;
+  font-size: 10px; line-height: 1.2;
+  color: var(--ds-text-muted); white-space: nowrap;
+}
+.rd-mini-toggle { flex: none; width: 28px; padding: 0; }
+.rd-mini-toggle.active {
+  color: var(--ds-primary);
+  border-color: var(--ds-primary);
+  background: var(--ds-primary-tint);
+}
+.rd-color-compact { flex: none; }
+.rd-color-compact .rd-color { width: 28px; }
+
+.rd-composite > * { min-width: 0; }
+.rd-composite > .rd-grow { flex: 1 1 0; }
+.rd-composite .ant-input-number-group-wrapper {
+  flex: 0 0 64px; width: 64px; min-width: 0;
+}
+.rd-mini-field .ant-input-number-group-wrapper {
+  flex: 1 1 auto; width: auto;
+}
+.rd-composite .ant-select { min-width: 0; }
+.rd-composite > span:has(> .rd-mini-num),
+.rd-composite > .rd-mini-num {
+  flex: 0 0 64px; width: 64px; min-width: 0;
+}
+.rd-mini-field > span:has(> .rd-mini-num) {
+  flex: 1 1 auto; width: auto; min-width: 0;
+}
+.rd-composite > .ant-space-compact {
+  flex: 0 0 64px; width: 64px; min-width: 0;
+}
+.rd-mini-field > .ant-space-compact {
+  flex: 1 1 auto; width: auto; min-width: 0;
+}
+.rd-composite { max-width: 100%; overflow: hidden; }
+.rd-row .rd-prop-menu, .rd-row .rd-fx-btn { z-index: 3; }
