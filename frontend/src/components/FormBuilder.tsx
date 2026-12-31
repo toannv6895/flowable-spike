@@ -22,7 +22,7 @@ import {
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
   SwapOutlined, BorderOutlined,
 } from '@ant-design/icons';
-import { Drawer } from 'antd';
+import { Drawer, Tooltip } from 'antd';
 import { DataSourcePicker } from './datasource/DataSourcePicker';
 import {
   QueryBuilderPropertyEditor, RichTextPropertyEditor, WizardPropertyEditor,
@@ -802,15 +802,17 @@ export function FormBuilder({
   });
 
   const renderPaletteTile = (item: (typeof PALETTE)[number]) => (
-    <Btn variant="ghost" key={item.type} className="builder-palette-tile" data-align-item draggable aria-label={resolveLabel(item.label, locale)} title={resolveLabel(item.label, locale)} onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })} onDragEnd={endDrag} onClick={() => addFromPalette(item.type)}>
-      <span className="builder-palette-tile-icon" aria-hidden>
-        <PaletteTypeIcon type={item.type} />
-      </span>
-      <span className="builder-palette-tile-label"
-        title={resolveLabel(item.label, locale)}>
-        {shortPaletteLabel(item, locale)}
-      </span>
-    </Btn>
+    <Tooltip key={item.type} title={resolveLabel(item.label, locale)}
+      mouseEnterDelay={0.4}>
+      <Btn variant="ghost" className="builder-palette-tile" data-align-item draggable aria-label={resolveLabel(item.label, locale)} onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })} onDragEnd={endDrag} onClick={() => addFromPalette(item.type)}>
+        <span className="builder-palette-tile-icon" aria-hidden>
+          <PaletteTypeIcon type={item.type} />
+        </span>
+        <span className="builder-palette-tile-label">
+          {shortPaletteLabel(item, locale)}
+        </span>
+      </Btn>
+    </Tooltip>
   );
   const popularItems = popularPaletteItems(modelType);
   const advancedItems = advancedPaletteItems(modelType);
