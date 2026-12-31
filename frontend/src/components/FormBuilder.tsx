@@ -6118,9 +6118,11 @@ function BuilderItem(props: BuilderListProps & {
       }}
       title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
       tabIndex={0}
-      role="button"
+      // group, không phải button: bên trong còn control tương tác
+      // thật, lồng interactive trong role=button là sai a11y.
+      role="group"
       aria-label={resolveLabel(component.label, locale) || component.type}
-      aria-pressed={isSelected}
+      aria-current={isSelected || undefined}
       onKeyDown={(event) => {
         // Chỉ xử lý khi focus đúng khung element; phím gõ trong
         // input/button con (Space, Enter, Backspace...) phải giữ
