@@ -913,6 +913,10 @@ export interface FormDefinitionSummary {
   key: string;
   name: LocalizedText;
   version?: number;
+  /** Gate B: DRAFT = chưa từng xuất bản; vắng mặt = payload cũ. */
+  status?: 'DRAFT' | 'PUBLISHED';
+  /** Gate B: có bản nháp chưa xuất bản đè lên bản đang chạy. */
+  hasDraft?: boolean;
 }
 
 /** GET /api/forms: {items:[{key,name,version}]} (mảng trần cũng nhận). */
@@ -940,6 +944,10 @@ export function normalizeFormDefinitionList(
       key,
       name: asLocalizedText(item.name) ?? key,
       version: typeof item.version === 'number' ? item.version : undefined,
+      ...(item.status === 'DRAFT' || item.status === 'PUBLISHED'
+        ? { status: item.status } : {}),
+      ...(typeof item.hasDraft === 'boolean'
+        ? { hasDraft: item.hasDraft } : {}),
     }];
   });
 }

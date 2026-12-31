@@ -27,7 +27,11 @@ public class FormException extends ApiException {
                           List<ValidationProblem> problems) {
         super(errorCode, status, message);
         this.problemId = problemId;
-        this.problems = problems == null ? List.of() : problems;
+        // Gate B: problems[] never carries exact duplicates (same
+        // record from two validator branches); problems differing
+        // in any field stay, first-seen order is preserved.
+        this.problems = problems == null ? List.of()
+                : List.copyOf(new java.util.LinkedHashSet<>(problems));
     }
 
     public String getProblemId() {

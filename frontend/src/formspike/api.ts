@@ -292,11 +292,16 @@ export const workApi = {
   getStartForm: (identity: Identity, processKey: string) =>
     requestJson<unknown>(identity, startFormUrl(processKey)),
 
-  getFormDefinition: (identity: Identity, formKey: string) =>
-    requestJson<unknown>(identity, `${FORM_API_BASE}/${encodeURIComponent(formKey)}`),
+  // Gate B designer read: draft=true trả bản nháp khi có (draft-only
+  // vẫn mở được, nháp đè published), không có nháp thì published.
+  // Runtime mặc định không draft: chỉ thấy bản đã xuất bản.
+  getFormDefinition: (identity: Identity, formKey: string, draft = false) =>
+    requestJson<unknown>(identity,
+      `${FORM_API_BASE}/${encodeURIComponent(formKey)}${draft ? '?draft=true' : ''}`),
 
-  getPageDefinition: (identity: Identity, pageKey: string) =>
-    requestJson<unknown>(identity, pageDefinitionUrl(pageKey)),
+  getPageDefinition: (identity: Identity, pageKey: string, draft = false) =>
+    requestJson<unknown>(identity,
+      `${pageDefinitionUrl(pageKey)}${draft ? '?draft=true' : ''}`),
 
   // Page builder: danh sách, validate, deploy version mới (PUT /api/pages/{key}).
   listPageDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>

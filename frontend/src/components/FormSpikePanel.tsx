@@ -124,7 +124,8 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
     if (mode === 'page') return undefined;
     let cancelled = false;
     setLoadFailed(false);
-    workApi.getFormDefinition(identity, formKey)
+    // Designer (builder) mở bản nháp; run chỉ thấy bản đã xuất bản.
+    workApi.getFormDefinition(identity, formKey, mode === 'builder')
       .then((definition) => {
         const content = normalizeFormDefinition(definition, formKey);
         if (!cancelled && content) {
@@ -159,7 +160,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
     if (mode !== 'page') return undefined;
     let cancelled = false;
     setLoadFailed(false);
-    workApi.getPageDefinition(identity, pageKey)
+    workApi.getPageDefinition(identity, pageKey, true)
       .then((definition) => {
         const version = (definition as { version?: unknown })?.version;
         if (typeof version === 'number') setDefinitionVersion(version);

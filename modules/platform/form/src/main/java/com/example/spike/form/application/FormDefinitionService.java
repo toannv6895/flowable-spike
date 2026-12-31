@@ -409,7 +409,7 @@ public class FormDefinitionService implements FormDefinitions {
         List<ValidationProblem> problems =
                 new java.util.ArrayList<>(validator.validate(content));
         if (content == null || !content.isObject()) {
-            return problems;
+            return ProblemEnrichment.dedupExact(problems);
         }
         String tenant = effectiveTenant(tenantId);
         String ownKey = text(content, FormFields.KEY);
