@@ -2696,9 +2696,10 @@ export function buildBlankTableElement(
       expression: { kind: "LITERAL" as const, value: "" },
       shrinkPriority: 2 as const,
       flexWeight: 1,
-      cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
-      headerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
-      footerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+      // S2: no font-size seed. Absent = inherit the table
+      // style (9pt default), so the changed-marker means
+      // "differs from inherited", not "was just created".
+      cell: {}, headerCell: {}, footerCell: {},
     }));
   return {
     key: uniqueKey(def, nextKey("table")), type: "TABLE",
@@ -2788,7 +2789,9 @@ export function buildTableElement(
       shrinkPriority: field.type === "STRING" ? 2 : 0,
       ...(field.type === "STRING" ? { flexWeight: 1 } : {}),
       ...(wide ? { minWidth: mm(widths[i] ?? 20) } : {}),
-      cell: { fontSizePt: fontPt },
+      // S2: seed only the wide-table 7.5pt override; the
+      // normal 9pt is the table default and stays inherited.
+      cell: wide ? { fontSizePt: fontPt } : {},
       // R10 wide header: 26 columns at ~10.8mm wrap a 6-word
       // label over 5 lines at 7.5pt/padding 2. Header gets a
       // larger bold 8pt with 1pt padding so words pair up
@@ -2796,8 +2799,8 @@ export function buildTableElement(
       headerCell: veryWide
         ? { fontSizePt: 8, bold: true, paddingPt: 1,
             paddingVerticalPt: 2 }
-        : { fontSizePt: fontPt },
-      footerCell: { fontSizePt: fontPt },
+        : wide ? { fontSizePt: fontPt } : {},
+      footerCell: wide ? { fontSizePt: fontPt } : {},
       ...(total ? {
         footerExpression: {
           kind: "FUNCTION" as const, function: total.aggregate,
@@ -4070,26 +4073,37 @@ export type LocalIssue = {
 };
 
 /**
- * Switch chart type without leaving bindings the new type
- * refuses (QA MISSING F-01): a chart auto-bound with a Value
- * switched to GANTT kept valueExpression, validation blocked
- * saving with a misleading message, and the Gantt panel has no
- * Value row to unbind. GANTT drops Value; leaving GANTT drops
- * the Gantt-only start/end/progress for the same reason (the
- * server validator refuses those on flat charts too).
+ * Switch chart type keeping every binding (S2, chrome audit
+ * section 2): expressions the new type does not use stay in the
+ * model hidden, so COLUMN->GANTT->COLUMN restores the Value binding
+ * and GANTT->COLUMN->GANTT restores start/end/progress instead of
+ * destroying authored work. Validators (local + server) ignore
+ * inapplicable expressions; renderers dispatch on chartType
+ * and never read the hidden ones.
  */
 export function withChartType(
   chart: ChartProps | undefined, chartType: ChartType,
 ): ChartProps {
-  const next: ChartProps = { ...chart, chartType };
-  if (chartType === "GANTT") {
-    delete next.valueExpression;
-  } else {
-    delete next.startExpression;
-    delete next.endExpression;
-    delete next.progressExpression;
-  }
-  return next;
+  return { ...chart, chartType };
+}
+
+/** S2: pie-family charts have no axes; the whole axis section
+ * is dead property there. Hidden in the panel, values kept. */
+export function chartHasAxisSection(
+  chartType: ChartType | undefined,
+): boolean {
+  return chartType !== "PIE" && chartType !== "DOUGHNUT"
+    && chartType !== "PIE_3D";
+}
+
+/** S2: a font-size marker means "differs from the inherited
+ * (resolved) size". An explicit value equal to the inherited
+ * size is still an override the ⋮ menu can clear, but it is
+ * not a change worth marking. */
+export function fontSizeOverrideChanged(
+  explicitPt: number | undefined, inheritedPt: number,
+): boolean {
+  return explicitPt != null && explicitPt !== inheritedPt;
 }
 
 /** Fast client-side checks; the server validator remains authoritative.
@@ -4989,12 +5003,9 @@ export function validateLocal(
               checkExprType(c.progressExpression, ["NUMBER"],
                 modelT("reportDesigner.whatValueField"));
             }
-            if (c?.valueExpression) {
-              issues.push({ code: "CHART_GANTT_VALUE",
-                severity: "error", ...at, property: "chart",
-                message: modelT(
-                  "reportDesigner.validateChartGanttValue") });
-            }
+            // S2: a hidden valueExpression (kept across a
+            // COLUMN->GANTT switch) is ignored, not an error; it
+            // restores when the type switches back.
           } else {
             checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
             checkExprType(c?.valueExpression, ["NUMBER", "MONEY"],

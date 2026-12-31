@@ -3415,18 +3415,13 @@ public final class ReportDefinitionValidator {
                 path + ".chart", "REPORT_CHART_PROPS");
         if (gantt) {
             // Gantt reads task (category) + start/end dates and an
-            // optional progress fraction; a valueExpression would
-            // be silently ignored, so refuse it instead.
+            // optional progress fraction. A valueExpression kept
+            // hidden across a type switch (S2) is ignored here and
+            // restores on switching back; it is not refused.
             requireNestedExpression(ctx, chart, "startExpression",
                     path + ".chart", "REPORT_CHART_PROPS");
             requireNestedExpression(ctx, chart, "endExpression",
                     path + ".chart", "REPORT_CHART_PROPS");
-            if (chart.get("valueExpression") != null) {
-                ctx.error("REPORT_CHART_PROPS",
-                        path + ".chart.valueExpression",
-                        "Biểu đồ Gantt không dùng biểu thức giá trị; "
-                                + "tiến độ khai ở progressExpression");
-            }
             for (String dateProp : List.of("startExpression",
                     "endExpression")) {
                 checkExpressionType(ctx, map(chart.get(dateProp)),
@@ -3445,15 +3440,8 @@ public final class ReportDefinitionValidator {
         } else {
             requireNestedExpression(ctx, chart, "valueExpression",
                     path + ".chart", "REPORT_CHART_PROPS");
-            for (String ganttProp : List.of("startExpression",
-                    "endExpression", "progressExpression")) {
-                if (chart.get(ganttProp) != null) {
-                    ctx.error("REPORT_CHART_PROPS",
-                            path + ".chart." + ganttProp,
-                            "Chỉ biểu đồ Gantt mới khai ngày bắt đầu/kết "
-                                    + "thúc và tiến độ");
-                }
-            }
+            // S2: start/end/progress kept hidden across a
+            // GANTT→flat switch are ignored, not refused.
         }
         // A string/boolean/date value passed validation and then
         // crashed the fill with a raw ClassCastException (retest

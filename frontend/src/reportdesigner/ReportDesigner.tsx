@@ -55,6 +55,7 @@ import {
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
+  chartHasAxisSection, fontSizeOverrideChanged,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
 } from "./designerModel";
@@ -4403,6 +4404,9 @@ export default function ReportDesigner({
       bound?: boolean;
       onExpression?: () => void;
       onReset?: () => void;
+      /** S2: font rows reset to the inherited value, and the
+       * menu says so (back-to-inherited) instead of generic reset. */
+      resetLabel?: string;
     };
   };
   const propRow = (label: string, control: React.ReactNode,
@@ -4442,7 +4446,8 @@ export default function ReportDesigner({
               }] : []),
               ...(gate.menu.onReset ? [{
                 key: "reset",
-                label: t('reportDesigner.propReset'),
+                label: gate.menu.resetLabel
+                  ?? t('reportDesigner.propReset'),
                 disabled: locked,
                 onClick: gate.menu.onReset,
               }] : []),
@@ -4819,26 +4824,34 @@ export default function ReportDesigner({
                 ]}
                 onChange={(fontFamily) => patchStyle({
                   fontFamily: fontFamily || undefined })} />
-              <InputNumber size="small" className="rd-mini-num"
+              <InputNumber size="small"
+                className={`rd-mini-num${primaryStyle?.fontSizePt == null ? " rd-inherited" : ""}`}
                 min={REPORT_LIMITS.fontSizePt.min}
                 max={REPORT_LIMITS.fontSizePt.max} disabled={locked}
                 aria-label={t('reportDesigner.fontSizePt')}
-                title={t('reportDesigner.fontSize')}
+                title={primaryStyle?.fontSizePt == null
+                  ? t('reportDesigner.inheritedDefaultPt', [11])
+                  : t('reportDesigner.fontSize')}
                 addonAfter="pt"
                 value={primaryStyle?.fontSizePt ?? 11}
-                onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
+                onChange={(v) => patchStyle({
+                  fontSizePt: v ?? undefined })} />
               </span>
             ), undefined,
             { id: "text.font-family",
               searchText: `${t('reportDesigner.fontFamily')} `
                 + t('reportDesigner.fontSize'),
               changed: !!primaryStyle?.fontFamily
-                || (primaryStyle?.fontSizePt ?? 11) !== 11,
-              menu: { onReset: (!!primaryStyle?.fontFamily
-                  || (primaryStyle?.fontSizePt ?? 11) !== 11)
-                ? () => patchStyle({
-                    fontFamily: undefined, fontSizePt: 11 })
-                : undefined } })}
+                || fontSizeOverrideChanged(
+                  primaryStyle?.fontSizePt, 11),
+              menu: { resetLabel:
+                  t('reportDesigner.propResetToInherited'),
+                onReset: (primaryStyle?.fontFamily != null
+                    || primaryStyle?.fontSizePt != null)
+                  ? () => patchStyle({
+                      fontFamily: undefined,
+                      fontSizePt: undefined })
+                  : undefined } })}
             {propRow(t('reportDesigner.textAlign'), (
               <span className="rd-composite">
               <Segmented size="small" block disabled={locked}
@@ -5460,22 +5473,43 @@ export default function ReportDesigner({
                         cellPaddingVerticalPt: 2 })
                     : undefined } })}
                 {propRow(t('reportDesigner.fontFamily'), (
-                  <Select size="small" className="rd-grow"
+                  <Select size="small"
+                    className={`rd-grow${primary.table.style?.fontFamily == null ? " rd-inherited" : ""}`}
                     disabled={locked}
                     aria-label={t('reportDesigner.fontFamily')}
-                    value={tStyle.fontFamily}
-                    options={REPORT_FONT_FAMILIES
-                      .filter((family) => family !== "Noto Emoji")
-                      .map((family) => ({
-                      value: family,
-                      label: family === "Arial"
-                        ? t('reportDesigner.fontArialMetric')
-                        : family,
-                      style: { fontFamily: reportFontCss(family) },
-                    }))}
-                    onChange={(fontFamily) =>
-                      patchTableStyle({ fontFamily })} />
-                ))}
+                    title={primary.table.style?.fontFamily
+                      ?? t('reportDesigner.fontFamilyDefault')}
+                    value={primary.table.style?.fontFamily ?? ""}
+                    options={[
+                      { value: "",
+                        label: t(
+                          'reportDesigner.fontFamilyDefault') },
+                      ...REPORT_FONT_FAMILIES
+                        .filter((family) => family !== "Noto Emoji")
+                        .map((family) => ({
+                          value: family,
+                          label: family === "Arial"
+                            ? t('reportDesigner.fontArialMetric')
+                            : family,
+                          style: {
+                            fontFamily: reportFontCss(family) },
+                        })),
+                    ]}
+                    onChange={(fontFamily) => patchTableStyle({
+                      fontFamily: fontFamily || undefined })} />
+                ), undefined,
+                { id: "table.font-family",
+                  changed: primary.table.style?.fontFamily != null
+                    && primary.table.style.fontFamily
+                      !== "Report Sans",
+                  menu: { resetLabel:
+                      t('reportDesigner.propResetToInherited'),
+                    bound: primary.table.style?.fontFamily != null,
+                    onReset:
+                      primary.table.style?.fontFamily != null
+                        ? () => patchTableStyle({
+                            fontFamily: undefined })
+                        : undefined } })}
                 </PropSection>
                 <PropSection id="table-structure" sub
                   searching={searching} query={propQuery} mode={propMode}
@@ -6165,31 +6199,62 @@ export default function ReportDesigner({
                             paddingPt: undefined } })
                       : undefined } })}
                 {propRow(t("reportTable.cellFontSize"), (
-                  <InputNumber size="small" className="rd-grow"
+                  <InputNumber size="small"
+                    className={`rd-grow${selected.cell?.fontSizePt == null ? " rd-inherited" : ""}`}
                     min={6} max={24} step={1} disabled={locked}
                     aria-label={t("reportTable.cellFontSize")}
                     value={selected.cell?.fontSizePt}
-                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    placeholder={t(
+                      'reportDesigner.inheritedFromTable',
+                      [tStyle.fontSizePt])}
+                    title={selected.cell?.fontSizePt == null
+                      ? t('reportDesigner.inheritedFromTable',
+                          [tStyle.fontSizePt])
+                      : undefined}
+                    addonAfter="pt"
                     onChange={(v) => patchColumn(selectedIndex, {
                       cell: { ...selected.cell,
                         fontSizePt: v ?? undefined } })} />
                 ), undefined, { id: "column.font-size-override",
-                  changed: selected.cell?.fontSizePt != null,
-                  menu: { bound: selected.cell?.fontSizePt != null,
+                  changed: fontSizeOverrideChanged(
+                    selected.cell?.fontSizePt, tStyle.fontSizePt),
+                  menu: { resetLabel:
+                      t('reportDesigner.propResetToInherited'),
+                    bound: selected.cell?.fontSizePt != null,
                     onReset: selected.cell?.fontSizePt != null
                       ? () => patchColumn(selectedIndex, {
                           cell: { ...selected.cell,
                             fontSizePt: undefined } })
                       : undefined } })}
                 {propRow(t('reportDesigner.headerCellFontSize'), (
-                  <InputNumber size="small" className="rd-grow"
+                  <InputNumber size="small"
+                    className={`rd-grow${selected.headerCell?.fontSizePt == null ? " rd-inherited" : ""}`}
                     min={6} max={24} step={1} disabled={locked}
                     aria-label={t('reportDesigner.headerCellFontSize')}
                     value={selected.headerCell?.fontSizePt}
-                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    placeholder={t(
+                      'reportDesigner.inheritedFromTable',
+                      [tStyle.fontSizePt])}
+                    title={selected.headerCell?.fontSizePt == null
+                      ? t('reportDesigner.inheritedFromTable',
+                          [tStyle.fontSizePt])
+                      : undefined}
+                    addonAfter="pt"
                     onChange={(v) => patchTable(withHeaderFontSize(
                       primary.table!, v ?? undefined))} />
-                ))}
+                ), undefined,
+                { id: "column.header-font-size-override",
+                  changed: fontSizeOverrideChanged(
+                    selected.headerCell?.fontSizePt,
+                    tStyle.fontSizePt),
+                  menu: { resetLabel:
+                      t('reportDesigner.propResetToInherited'),
+                    bound: selected.headerCell?.fontSizePt != null,
+                    onReset:
+                      selected.headerCell?.fontSizePt != null
+                        ? () => patchTable(withHeaderFontSize(
+                            primary.table!, undefined))
+                        : undefined } })}
                 {Math.max(selected.cell?.fontSizePt ?? 0, selected.headerCell?.fontSizePt ?? 0, selected.footerCell?.fontSizePt ?? 0, tStyle.fontSizePt ?? 0) >= 12 && (
                   <p className="rd-prop-warning" role="alert">
                     {t('reportDesigner.cellFontSizePageWarning')}
@@ -7844,6 +7909,7 @@ export default function ReportDesigner({
             ]} />
         ))}
       </PropSection>
+      {chartHasAxisSection(primary.chart?.chartType) && (
       <PropSection id="chart-axis" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartAxis')}>
         {propRow(t('reportDesigner.chartShowGridlines'), (
@@ -7893,6 +7959,7 @@ export default function ReportDesigner({
               })} />
           )))}
       </PropSection>
+      )}
       <PropSection id="chart-labels" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartLabelsColors')}>
         {propRow(t('reportDesigner.chartShowDataLabels'), (
