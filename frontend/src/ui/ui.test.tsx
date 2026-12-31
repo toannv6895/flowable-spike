@@ -248,7 +248,7 @@ describe('ui.css hợp đồng', () => {
 
   it('focus-visible 2px và vùng chạm mobile qua token một chỗ', () => {
     expect(css).toContain(':focus-visible');
-    expect(css).toContain('outline: 2px solid var(--ds-primary)');
+    expect(css).toContain('outline: var(--ds-focus-width) solid var(--ds-focus-ring)');
     const mobile = css.slice(css.indexOf('@media (max-width: 640px)'));
     expect(mobile).toContain('min-height: var(--ds-control-h-mobile)');
     expect(mobile.match(/--ds-control-h-mobile/g)).toHaveLength(

@@ -35,6 +35,15 @@ export const DS_TOKENS = {
     // Placeholder là chữ thường: cùng màu chữ phụ (6.39:1 trên trắng),
     // không dùng mặc định antd rgba(0,0,0,0.25) ≈ 1.84:1 (DC-1).
     placeholder: '#52616c',
+    // Wave A T1: token ngữ nghĩa bổ sung, một nguồn DS_TOKENS.
+    // textDisabled giữ giá trị AA của placeholder (6.39:1) thay vì
+    // hạ xuống 3.06:1 — disabled vẫn phải đọc được lý do (DC-1).
+    textDisabled: '#52616c',
+    // Focus ring một kiểu toàn hệ (T2), cùng primary teal duy nhất.
+    focusRing: '#0e7490',
+    // Chấm đã-sửa (T3): amber 3.19:1 non-text, bắt buộc kèm
+    // tooltip chữ (title) ở nơi render marker.
+    changedDot: '#d97706',
     frame: '#8496a1',
     borderSubtle: '#dde3e6',
     borderMid: '#cbd5e1',
@@ -76,6 +85,9 @@ export const DS_TOKENS = {
     '#dc2626', '#0891b2', '#db2777', '#52616c',
   ],
   radius: { sm: 4, md: 6, lg: 8, pill: 999 },
+  // T2: focus ring + sàn vùng chạm (icon >=24, control >=32).
+  focus: { width: 2, offset: 1 },
+  target: { iconMin: 24, controlMin: 32 },
   control: { sm: 28, md: 32, lg: 36, mobile: 40 },
   // Tên khớp biến cũ: --ds-font=13 (base), --ds-font-md=14,
   // --ds-font-lg=16. Không đổi tên để giữ nguyên giá trị hiệu lực.
@@ -118,6 +130,13 @@ export function dsCssVars(): Record<string, string> {
     '--ds-text': c.text,
     '--ds-text-muted': c.textMuted,
     '--ds-placeholder': c.placeholder,
+    '--ds-text-disabled': c.textDisabled,
+    '--ds-focus-ring': c.focusRing,
+    '--ds-changed-dot': c.changedDot,
+    '--ds-focus-width': px(DS_TOKENS.focus.width),
+    '--ds-focus-offset': px(DS_TOKENS.focus.offset),
+    '--ds-target-icon-min': px(DS_TOKENS.target.iconMin),
+    '--ds-target-control-min': px(DS_TOKENS.target.controlMin),
     '--ds-frame': c.frame,
     '--ds-border-subtle': c.borderSubtle,
     '--ds-border-mid': c.borderMid,
@@ -219,7 +238,7 @@ export const DS_ANTD_THEME = {
     colorTextPlaceholder: DS_TOKENS.color.placeholder,
     // Disabled vẫn là chữ đọc được (lý do disabled ở title):
     // mặc định antd rgba(0,0,0,.25) = 1.82:1, chốt token phụ AA.
-    colorTextDisabled: DS_TOKENS.color.placeholder,
+    colorTextDisabled: DS_TOKENS.color.textDisabled,
     colorBorder: DS_TOKENS.color.borderSubtle,
     borderRadius: DS_TOKENS.radius.md,
     controlHeight: DS_TOKENS.control.md,

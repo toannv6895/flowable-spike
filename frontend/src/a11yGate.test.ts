@@ -129,7 +129,7 @@ describe('accessibility audit harness', () => {
   it('lớp chung: focus ring toàn cục + switch/palette icon aria', () => {
     const css = readFileSync('src/styles.css', 'utf8');
     expect(css).toContain(
-      ':focus-visible{outline:2px solid var(--ds-primary)');
+      ':focus-visible{outline:var(--ds-focus-width) solid var(--ds-focus-ring)');
     const runtime = readFileSync('src/components/AntdFormView.tsx', 'utf8');
     // Switch không text nhìn thấy phải có aria-label từ nhãn field.
     expect(runtime).toContain(

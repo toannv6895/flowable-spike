@@ -14,6 +14,10 @@ import {
   readBuilderDraft, writeBuilderDraft,
 } from './formBuilderDraft';
 import {
+  clearBuilderHistory, createBuilderHistory, jsonEditorText,
+  recordBuilderHistory, redoBuilderHistory, undoBuilderHistory,
+} from './builderHistory';
+import {
   ColumnExtraFieldsEditor, DatatableExtrasEditor, QueryDatasourceEditor,
   RuleBadgeColorField, StaticItemsEditor,
 } from './ListViewPanelEditors';
@@ -387,14 +391,27 @@ export function FormBuilder({
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [draftStorageKey]);
-  // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
-  const undoStack = useRef<FormSchema[]>([]);
-  const redoStack = useRef<FormSchema[]>([]);
-  const lastHistoryPush = useRef(0);
+  // Undo/redo: cơ chế thuần ở builderHistory (gõ <700ms gộp một
+  // bước, cap 50); component chỉ giữ ref + counts cho nút topbar.
+  const historyRef = useRef(createBuilderHistory<FormSchema>());
   const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
   const syncHistoryCounts = () => setHistoryCounts({
-    undo: undoStack.current.length, redo: redoStack.current.length,
+    undo: historyRef.current.undo.length,
+    redo: historyRef.current.redo.length,
   });
+  const resetHistory = () => {
+    historyRef.current = clearBuilderHistory();
+    syncHistoryCounts();
+  };
+  // A5: JSON mode editorText là state riêng — mọi đường đổi schema
+  // ngoài phím gõ (undo/redo/create-new/open/deploy) phải refresh
+  // text từ schema đích, không để phím gõ kế tiếp ghi đè bản mới.
+  const refreshJsonEditor = (next: FormSchema) => {
+    if (mode === 'json') {
+      setEditorText(jsonEditorText(next));
+      setJsonError(null);
+    }
+  };
 
   const previewSchema = useDeferredValue(schema);
   // Property search: lọc field panel phải theo tên label.
@@ -463,38 +480,40 @@ export function FormBuilder({
   }, [refreshDefinitions]);
 
   const applySchema = (next: FormSchema) => {
-    const now = Date.now();
-    if (now - lastHistoryPush.current >= 700) {
-      undoStack.current = [...undoStack.current.slice(-49), schema];
-      redoStack.current = [];
-      syncHistoryCounts();
-    }
-    lastHistoryPush.current = now;
+    historyRef.current = recordBuilderHistory(
+      historyRef.current, schema, Date.now());
+    syncHistoryCounts();
     setDirty(true);
     onSchemaChange(next, { dirty: true });
   };
   const undo = useCallback(() => {
-    const previous = undoStack.current[undoStack.current.length - 1];
-    if (!previous) return;
-    undoStack.current = undoStack.current.slice(0, -1);
-    redoStack.current = [...redoStack.current, schema];
-    lastHistoryPush.current = 0;
+    const result = undoBuilderHistory(historyRef.current, schema);
+    if (!result.value) return;
+    historyRef.current = result.history;
     syncHistoryCounts();
     setDirty(true);
-    onSchemaChange(previous, { dirty: true });
+    onSchemaChange(result.value, { dirty: true });
+    if (mode === 'json') {
+      setEditorText(jsonEditorText(result.value));
+      setJsonError(null);
+    }
     setSelectedId((current) => (current
-      && findComponent(previous.components, current) ? current : null));
-  }, [schema, onSchemaChange]);
+      && findComponent(result.value!.components, current) ? current : null));
+  }, [schema, onSchemaChange, mode]);
   const redo = useCallback(() => {
-    const next = redoStack.current[redoStack.current.length - 1];
-    if (!next) return;
-    redoStack.current = redoStack.current.slice(0, -1);
-    undoStack.current = [...undoStack.current, schema];
-    lastHistoryPush.current = 0;
+    const result = redoBuilderHistory(historyRef.current, schema);
+    if (!result.value) return;
+    historyRef.current = result.history;
     syncHistoryCounts();
     setDirty(true);
-    onSchemaChange(next, { dirty: true });
-  }, [schema, onSchemaChange]);
+    onSchemaChange(result.value, { dirty: true });
+    if (mode === 'json') {
+      setEditorText(jsonEditorText(result.value));
+      setJsonError(null);
+    }
+    setSelectedId((current) => (current
+      && findComponent(result.value!.components, current) ? current : null));
+  }, [schema, onSchemaChange, mode]);
   const duplicateSelected = useCallback(() => {
     if (!selectedId) return;
     const result = duplicateComponent(schema.components, selectedId);
@@ -684,10 +703,11 @@ export function FormBuilder({
         setMessage(tr('formBuilder.definitionBackendReturnedAPayloadWithoutComponents', [openKey]));
         return;
       }
-      undoStack.current = []; redoStack.current = []; syncHistoryCounts();
+      resetHistory();
       setDirty(false);
       setDeployedVersion((payload as { version?: unknown })?.version ?? null);
       onSchemaChange(definition, { dirty: false });
+      refreshJsonEditor(definition);
       resetPreviewData();
       setSelectedId(null);
       setProblems(null);
@@ -719,7 +739,13 @@ export function FormBuilder({
       ...(isPage ? { modelType: 'page' as const, schemaVersion: 2 } : {}),
     };
     setDeployedVersion(null);
-    applySchema(blank);
+    // A4: tạo mới là điểm bắt đầu mới — xoá undo/redo, set schema
+    // trực tiếp (applySchema sẽ push schema cũ, undo hồi sinh nó).
+    historyRef.current = clearBuilderHistory();
+    syncHistoryCounts();
+    setDirty(true);
+    onSchemaChange(blank, { dirty: true });
+    refreshJsonEditor(blank);
     resetPreviewData();
     setSelectedId(blank.components[0].id);
     setProblems(null);
@@ -767,12 +793,13 @@ export function FormBuilder({
         ? normalizeUnifiedPageDefinition(body, schema.key)
         : normalizeFormDefinition(body, schema.key)) ?? schema;
       const version = (body as { version?: unknown })?.version;
-      undoStack.current = []; redoStack.current = []; syncHistoryCounts();
+      resetHistory();
       draftConflictRef.current = false;
       clearBuilderDraft(draftStorageKey);
       setDraftSavedAt(null);
       setDirty(false); setDeployedVersion(version ?? null);
       onSchemaChange(deployed, { dirty: false });
+      refreshJsonEditor(deployed);
       setProblems([]);
       setMessage(tr('formBuilder.deployedVersion', [deployed.key, version ?? tr('formBuilder.new')]));
       onDeployed?.(deployed, version);
@@ -798,7 +825,7 @@ export function FormBuilder({
 
   const switchMode = (next: 'drag' | 'json') => {
     if (next === 'json') {
-      setEditorText(JSON.stringify(schema, null, 2));
+      setEditorText(jsonEditorText(schema));
       setJsonError(null);
     }
     setMode(next);

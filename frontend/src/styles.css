@@ -3631,10 +3631,26 @@ button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offs
    thắng các override theo màn hình phía trên; sửa token ở
    DS_TOKENS (designSystem.ts), không vá từng màn. Mobile touch
    target lớn hơn giữ ở media query cuối. */
-/* ds-2: một focus ring chung 2px teal mọi phần tử tương tác. */
-:focus-visible{outline:2px solid var(--ds-primary);outline-offset:1px}
+/* ds-2 + Wave A T2: một focus ring chung qua token focus
+   (width/offset/ring từ DS_TOKENS) mọi phần tử tương tác. */
+:focus-visible{outline:var(--ds-focus-width) solid var(--ds-focus-ring);outline-offset:var(--ds-focus-offset)}
 input:focus-visible,select:focus-visible,textarea:focus-visible{
-  outline:2px solid var(--ds-primary);outline-offset:1px;border-color:var(--ds-primary)}
+  outline:var(--ds-focus-width) solid var(--ds-focus-ring);outline-offset:var(--ds-focus-offset);border-color:var(--ds-focus-ring)}
+/* T2: 4 vùng Page/Form builder (palette/canvas/inspector/topbar)
+   cùng một ring, không vùng nào tự vẽ outline riêng. */
+.form-builder-root .builder-palette :focus-visible,
+.form-builder-root .builder-center :focus-visible,
+.form-builder-root .builder-properties :focus-visible,
+.form-builder-root .builder-topbar :focus-visible{
+  outline:var(--ds-focus-width) solid var(--ds-focus-ring);
+  outline-offset:var(--ds-focus-offset)}
+/* T2 target: control chính trong builder sàn 32 qua token;
+   icon-btn sàn 24 ở primitive ui.css. */
+.form-builder-root .builder-topbar .ds-btn,
+.form-builder-root .builder-palette .ds-text-field,
+.form-builder-root .builder-properties .ds-text-field,
+.form-builder-root .builder-properties .ds-select-field{
+  min-height:var(--ds-target-control-min)}
 body .ant-btn:focus-visible,body .ant-input:focus-visible,
 body .ant-select:focus-visible,body .ant-picker:focus-visible,
 body .ant-checkbox-input:focus-visible + .ant-checkbox-inner,

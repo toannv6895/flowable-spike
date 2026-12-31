@@ -36,7 +36,7 @@ describe('DTCG export một nguồn từ DS_TOKENS', () => {
       expect(resolveDtcgValue(parsed, `chart.${i + 1}`))
         .toEqual(dtcgColor(css));
     });
-    for (const group of ['radius', 'control', 'font', 'space'] as const) {
+    for (const group of ['radius', 'control', 'font', 'space', 'focus', 'target'] as const) {
       for (const [name, px] of Object.entries(DS_TOKENS[group])) {
         expect(resolveDtcgValue(parsed, `${group}.${name}`))
           .toEqual({ value: px, unit: 'px' });

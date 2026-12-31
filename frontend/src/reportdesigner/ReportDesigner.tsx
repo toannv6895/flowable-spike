@@ -4547,6 +4547,7 @@ export default function ReportDesigner({
         <span data-ui-gate-prop-label={gate ? "" : undefined}>
           {gate?.changed && (
             <i className="rd-prop-marker" aria-hidden
+              title={t('reportDesigner.propChanged')}
               data-ui-gate-prop-marker="" />
           )}
           {label}
@@ -5211,6 +5212,7 @@ export default function ReportDesigner({
                   <span>
                     {gate?.changed && (
                       <i className="rd-prop-marker" aria-hidden
+              title={t('reportDesigner.propChanged')}
                         data-ui-gate-prop-marker="" />
                     )}
                     {label}{searchText && (
@@ -8774,6 +8776,7 @@ export default function ReportDesigner({
           {marginPreset !== "NORMAL" && (
             <span className="rd-margin-reset">
               <i className="rd-prop-marker" aria-hidden
+              title={t('reportDesigner.propChanged')}
                 data-ui-gate-prop-marker="" />
               {resetButton(t('reportDesigner.resetNormalMargins'),
                 () => setMarginPreset("NORMAL"))}
