@@ -24,8 +24,26 @@ export type PropMode = "basic" | "advanced";
 
 export function sectionVisibleInMode(
   tier: PropTier, mode: PropMode, searching: boolean,
+  hasChanged = false,
 ): boolean {
-  return searching || mode === "advanced" || tier === "basic";
+  // S6: an advanced section holding a changed row surfaces in
+  // Basic too (only its changed rows render there — see
+  // propRowVisibleInMode), so a non-default value is never
+  // invisible just because the panel is in Basic mode.
+  return searching || mode === "advanced" || tier === "basic"
+    || hasChanged;
+}
+
+/** S6 row rule inside a section: Basic shows basic-tier (core)
+ *  rows plus changed rows from advanced sections; Advanced and
+ *  search show every row the search matcher accepts. Rows
+ *  outside any section (tier undefined) are core. */
+export function propRowVisibleInMode(
+  tier: PropTier | undefined, mode: PropMode,
+  searching: boolean, changed: boolean,
+): boolean {
+  return searching || mode === "advanced" || tier !== "advanced"
+    || changed;
 }
 
 /** Dependent property (Bold cha->con): a child row renders only
@@ -203,4 +221,20 @@ export function propSearchMatches(
 ): boolean {
   const q = normalizePropSearch(query);
   return !q || normalizePropSearch(label).includes(q);
+}
+
+/** S1: a row matches search by its own label, by any merged
+ *  sub-property name (searchText, panel3 composite rows), or by
+ *  the title of the section (or ancestor section) holding it —
+ *  searching the group name ("Quyền" / "phan quyen") must list
+ *  the group's rows even when no row label contains the word.
+ *  One matcher for every row kind so behaviour cannot drift. */
+export function propRowMatchesSearch(
+  label: string, searchText: string | undefined,
+  sectionTitle: string | undefined, query: string,
+): boolean {
+  return propSearchMatches(label, query)
+    || (!!searchText && propSearchMatches(searchText, query))
+    || (!!sectionTitle
+      && propSearchMatches(sectionTitle, query));
 }

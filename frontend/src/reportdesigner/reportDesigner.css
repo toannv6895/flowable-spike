@@ -2005,6 +2005,26 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   > .rd-prop-section:not([hidden]))) .rd-prop-empty {
   display: flex;
 }
+/* S1/S6 (chrome audit): empty state keys off visible row
+   content, not merely a visible section. A section can stay
+   visible on its note/title while every row was dropped, and
+   rows inside hidden sections must not suppress the empty
+   state. Content = a direct fold-body child that is not
+   search/basic-hidden, not the semantic note, and not chrome
+   that searching already hides. */
+.rd-basic-hidden { display: none !important; }
+.rd-prop-body.searching:not(:has(
+  .rd-prop-section:not([hidden]) > .rd-prop-fold-body
+    > :not(.rd-search-hidden):not(.rd-basic-hidden)
+      :not(.rd-prop-note):not([hidden])
+      :not(.rd-prop-actions):not(.rd-style-gallery)
+      :not(.rd-border-presets):not(.rd-checks)
+      :not(.rd-column-picker):not(.rd-column-actions)
+      :not(.rd-grid2):not(.rd-unit-row):not(.rd-column-head)
+      :not(.rd-column-meta):not(.rd-table-level)))
+  .rd-prop-empty {
+  display: flex;
+}
 .rd-prop-foot {
   margin-top: auto; padding-top: 10px;
   border-top: 1px solid var(--ds-border-subtle);

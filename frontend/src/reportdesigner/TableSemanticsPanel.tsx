@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Input, InputNumber, Select, Switch } from "antd";
 import { setGroupDisplayMode, updateElement }
   from "./designerModel";
@@ -7,7 +7,8 @@ import type {
   TokenPolicy,
 } from "./reportTypes";
 import { t, useLocale } from "../i18n";
-import { propSearchMatches } from "./propertiesRegistry";
+import { propRowMatchesSearch } from "./propertiesRegistry";
+import { PropSectionContext } from "./PropSection";
 
 /**
  * PARITY28-B table semantics panel: merge-by-group
@@ -39,8 +40,10 @@ export function TableSemanticsPanel({ value, bandKey, element,
   emit: (next: ReportDefinition) => void;
   propQuery?: string;
 }) {
-  const show = (label: string) =>
-    propSearchMatches(label, propQuery);
+  const sectionCtx = useContext(PropSectionContext);
+  // S1: section-title search lists this panel's rows too.
+  const show = (label: string) => propRowMatchesSearch(
+    label, undefined, sectionCtx?.titleText, propQuery);
   useLocale();
   const table = element.table!;
   const columns = table.columns;

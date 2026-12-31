@@ -99,7 +99,7 @@ import {
   detailFieldSeed, excludeUsedOptions, firstFieldKeyOfTypes,
   groupBandAvailable, isValidParameterDefault, mergeBag,
 } from "./reportLimits";
-import { PropSection } from "./PropSection";
+import { PropRowGate, PropSection } from "./PropSection";
 import {
   TEXT_BEARING_TYPES, displaySectionApplies, frameSectionApplies,
   isSystemField, propSearchMatches, styleBookmarkApplies,
@@ -4397,6 +4397,12 @@ export default function ReportDesigner({
     /** Composite row: every sub-property label, so search finds
      *  the row by any merged property name (panel3 compact). */
     searchText?: string;
+    /** S6: surface in Basic inside an advanced section.
+     *  Defaults to `changed`; set explicitly where the marker
+     *  is seeded by a default value (blank-table flex/shrink,
+     *  cell font equal to the table font) so a fresh column
+     *  does not drag its advanced section into Basic. */
+    surfaceInBasic?: boolean;
     fieldType?: string; formatKind?: string;
     /** R6 per-property menu (Bold): expression / reset /
      *  advanced, with bound state shown as a dot. */
@@ -4411,15 +4417,22 @@ export default function ReportDesigner({
   };
   const propRow = (label: string, control: React.ReactNode,
     extra?: React.ReactNode, gate?: PropGate) => {
-    if (searching && !propSearchMatches(label, propQuery)
-      && !(gate?.searchText
-        && propSearchMatches(gate.searchText, propQuery))) {
-      return null;
-    }
+    // S1/S6: do not drop the row here — at this point the row
+    // does not know its section title/tier yet (children JSX is
+    // built before PropSection renders). PropRowGate decides
+    // inside the section context: label, searchText and
+    // section-title search matches, plus changed rows surfacing
+    // in Basic.
     return (
-      <div key={label} className="rd-row"
+      <PropRowGate key={label} label={label}
+        searchText={gate?.searchText}
+        surfaceChanged={gate?.surfaceInBasic ?? !!gate?.changed}
+        searching={searching} query={propQuery}>
+      <div className="rd-row"
         data-ui-gate-prop={gate?.id}
         data-ui-gate-prop-changed={gate?.changed ? "" : undefined}
+        data-ui-gate-prop-surface={
+          (gate?.surfaceInBasic ?? gate?.changed) ? "" : undefined}
         data-ui-gate-prop-expression={gate?.expression ? "" : undefined}
         data-ui-gate-prop-field-type={gate?.fieldType}
         data-ui-gate-prop-format-kind={gate?.formatKind}>
@@ -4469,6 +4482,7 @@ export default function ReportDesigner({
           )}
         </span>
       </div>
+      </PropRowGate>
     );
   };
 
@@ -5030,9 +5044,9 @@ export default function ReportDesigner({
                 }
               };
               const switchRow = (label: string, checked: boolean,
-                onChange: (next: boolean) => void) =>
-                searching && !propSearchMatches(label, propQuery)
-                  ? null : (
+                onChange: (next: boolean) => void) => (
+                <PropRowGate label={label}
+                  searching={searching} query={propQuery}>
                 <label className="rd-switch-line">
                   <span>{label}</span>
                   <span className="rd-inline">
@@ -5041,6 +5055,7 @@ export default function ReportDesigner({
                       onChange={onChange} />
                   </span>
                 </label>
+                </PropRowGate>
               );
               const columnGroups = primary.table.columnGroups ?? [];
               const patchGroups = (next: ColumnGroup[]) =>
@@ -6053,6 +6068,12 @@ export default function ReportDesigner({
                     + t("reportTable.flex"),
                   changed: !!selected.minWidth || !!selected.maxWidth
                     || !!selected.flexWeight,
+                  // Blank-table seed flexWeight=1 is a default,
+                  // not a user change: do not surface for it.
+                  surfaceInBasic: !!selected.minWidth
+                    || !!selected.maxWidth
+                    || (selected.flexWeight != null
+                      && selected.flexWeight !== 1),
                   menu: { onReset: (!!selected.minWidth
                       || !!selected.maxWidth || !!selected.flexWeight)
                     ? () => patchColumn(selectedIndex, {
@@ -6117,6 +6138,10 @@ export default function ReportDesigner({
                   searchText: `${t("reportTable.shrinkPriority")} `
                     + t("reportTable.wrapMode"),
                   changed: selected.shrinkPriority != null
+                    || selected.wrapMode != null,
+                  // Blank-table seed shrinkPriority=2 likewise.
+                  surfaceInBasic: (selected.shrinkPriority != null
+                      && selected.shrinkPriority !== 2)
                     || selected.wrapMode != null,
                   menu: { onReset: (selected.shrinkPriority != null
                       || selected.wrapMode != null)
@@ -6218,6 +6243,11 @@ export default function ReportDesigner({
                 ), undefined, { id: "column.font-size-override",
                   changed: fontSizeOverrideChanged(
                     selected.cell?.fontSizePt, tStyle.fontSizePt),
+                  // Seed cell font equals the table font: only a
+                  // value differing from inherited surfaces.
+                  surfaceInBasic: selected.cell?.fontSizePt != null
+                    && selected.cell.fontSizePt
+                      !== tStyle.fontSizePt,
                   menu: { resetLabel:
                       t('reportDesigner.propResetToInherited'),
                     bound: selected.cell?.fontSizePt != null,
@@ -8904,7 +8934,7 @@ export default function ReportDesigner({
         {!primary && bandProps}
         {pageProps}
         {!primary && !selectedBand && (
-          <PropSection id="style-library" searching={searching} query={propQuery}
+          <PropSection id="style-library" searching={searching} query={propQuery} mode={propMode}
             title={t("reportPanels.gapStyleLibrary")}
             extra={infoTip(t('reportPanels.styleLibraryHint'))}>
             <StyleBookmarkPanel value={value} emit={emit}
