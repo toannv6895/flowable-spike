@@ -51,7 +51,8 @@ public final class ReportExpressionAnalyzer {
             "VARIANCE", "ROUND", "ABS", "COALESCE",
             "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
             "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
-            "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD", "IS_NULL");
+            "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD", "IS_NULL",
+            "COUNTIF");
     public static final Set<String> AGGREGATES =
             ReportAggregateMath.AGGREGATES;
     private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT",
@@ -156,9 +157,21 @@ public final class ReportExpressionAnalyzer {
      * @param phase declared or band-resolved read phase of the owner
      */
     public record Context(boolean aggregateScope, Phase phase,
-                          boolean implicitAggregate) {
+                          boolean implicitAggregate,
+                          boolean countIfScope) {
+        public Context(boolean aggregateScope, Phase phase,
+                       boolean implicitAggregate) {
+            this(aggregateScope, phase, implicitAggregate, false);
+        }
+
         public Context(boolean aggregateScope, Phase phase) {
-            this(aggregateScope, phase, false);
+            this(aggregateScope, phase, false, false);
+        }
+
+        /** printWhen owner: COUNTIF(condition) over the whole
+         *  dataset may appear (F-C6-AGG-PRINTWHEN). */
+        public static Context printWhen(Phase phase) {
+            return new Context(false, phase, false, true);
         }
     }
 
@@ -363,7 +376,8 @@ public final class ReportExpressionAnalyzer {
             }
             return ValueType.UNKNOWN;
         }
-        boolean aggregate = AGGREGATES.contains(function);
+        boolean countIf = "COUNTIF".equals(function);
+        boolean aggregate = AGGREGATES.contains(function) || countIf;
         acc.cost += aggregate ? 50 : 5;
         boolean arityOk = switch (function) {
             case "ROUND" -> args.size() == 1 || args.size() == 2;
@@ -378,7 +392,12 @@ public final class ReportExpressionAnalyzer {
         }
         if (aggregate) {
             acc.containsAggregate = true;
-            if (!context.aggregateScope()) {
+            if (countIf && !context.countIfScope()) {
+                acc.error("REPORT_EXPRESSION_AGGREGATE_SCOPE", path,
+                        "COUNTIF chỉ dùng trong điều kiện hiện "
+                                + "(printWhen) của dải hoặc phần tử");
+            }
+            if (!countIf && !context.aggregateScope()) {
                 acc.error("REPORT_EXPRESSION_AGGREGATE_SCOPE", path,
                         "Hàm tổng hợp " + function
                                 + " chỉ dùng ở chân bảng; biến khai phép "
@@ -401,6 +420,15 @@ public final class ReportExpressionAnalyzer {
             case "SUM", "AVERAGE", "MIN", "MAX", "STDDEV", "VARIANCE" -> {
                 requireNumeric(first, path, acc,
                         "Hàm " + function + " chỉ nhận giá trị số");
+                yield ValueType.NUMBER;
+            }
+            case "COUNTIF" -> {
+                if (first != ValueType.BOOLEAN
+                        && first != ValueType.UNKNOWN
+                        && first != ValueType.NULL) {
+                    acc.error("REPORT_EXPRESSION_TYPE", path,
+                            "COUNTIF cần điều kiện đúng/sai theo dòng");
+                }
                 yield ValueType.NUMBER;
             }
             case "COUNT", "DISTINCT_COUNT" -> ValueType.NUMBER;

@@ -92,7 +92,7 @@ public final class DynamicJasperReportCompiler {
             "LETTER", new double[]{216, 279},
             "LEGAL", new double[]{216, 356});
     private static final Pattern SAFE_PATTERN =
-            Pattern.compile("^[#0,.\\-%/ :a-zA-Z]+$");
+            Pattern.compile("^[#0,.\\-%/ :a-zA-Z;()\\[\\]]+$");
     private static final Pattern PLACEHOLDER = Pattern.compile(
             "\\{\\{\\s*([A-Za-z][A-Za-z0-9_]{0,63})\\s*\\}\\}");
 

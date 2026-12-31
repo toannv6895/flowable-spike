@@ -76,7 +76,7 @@ public final class ReportDefinitionValidator {
             // S15 (patch-request Dev B): text/date/number helpers.
             "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
             "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD",
-            "IS_NULL");
+            "IS_NULL", "COUNTIF");
     private static final Set<String> AGGREGATES =
             ReportAggregateMath.AGGREGATES;
     public static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
@@ -86,12 +86,14 @@ public final class ReportDefinitionValidator {
     // (designerUi.formatPresets): offering 0.0% / #,##0 ₫ in the
     // UI while refusing them here blocked save (PAIRED28-C1).
     private static final Set<String> FORMATS = Set.of("#,##0", "#,##0.##", "#,##0.00",
-            "#,##0 ₫", "#,##0\" đ\"",
+            "#,##0 ₫", "#,##0\" đ\"", "#,##0;(#,##0)",
+            "#,##0;[Red](#,##0)",
             "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss",
             "yyyy-MM-dd", "HH:mm", "0.00%", "0.0%");
     private static final Set<String> NUMBER_FORMATS =
             Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0 ₫",
-                    "#,##0\" đ\"", "0.00%", "0.0%");
+                    "#,##0\" đ\"", "#,##0;(#,##0)",
+                    "#,##0;[Red](#,##0)", "0.00%", "0.0%");
     private static final Set<String> DATE_FORMATS =
             ReportMath.DATE_PATTERNS;
     // Custom formats typed in the designer (AutoComplete, team B
@@ -1559,7 +1561,7 @@ public final class ReportDefinitionValidator {
             }
             if (band.get("printWhen") != null) {
                 validateExpression(ctx, map(band.get("printWhen")),
-                        path + ".printWhen", false, false, 0);
+                        path + ".printWhen", false, false, 0, true);
             }
             for (Map<String, Object> element : list(band.get("elements"))) {
                 validateElement(ctx, element, path, printableMm, type);
@@ -1728,7 +1730,7 @@ public final class ReportDefinitionValidator {
         }
         if (element.get("printWhen") != null) {
             validateExpression(ctx, map(element.get("printWhen")),
-                    path + ".printWhen", false, false, 0);
+                    path + ".printWhen", false, false, 0, true);
         }
         if (element.get("conditionalStyle") != null
                 && !"TABLE".equals(type)) {
@@ -4062,13 +4064,23 @@ public final class ReportDefinitionValidator {
     }
 
 
+    private void validateExpression(Ctx ctx, Map<String, Object> expr, String path,
+                                    boolean aggregateScope, boolean insideAggregate, int depth) {
+        validateExpression(ctx, expr, path, aggregateScope,
+                insideAggregate, depth, false);
+    }
+
     /**
      * @param aggregateScope true inside a variable or table footer, the only
      *                       places aggregate functions may appear
      * @param insideAggregate true when already under an aggregate function
+     * @param countIfScope true only in a band/element printWhen, the only
+     *                       place COUNTIF(condition) over the whole
+     *                       dataset may appear (F-C6-AGG-PRINTWHEN)
      */
     private void validateExpression(Ctx ctx, Map<String, Object> expr, String path,
-                                    boolean aggregateScope, boolean insideAggregate, int depth) {
+                                    boolean aggregateScope, boolean insideAggregate, int depth,
+                                    boolean countIfScope) {
         if (expr == null) {
             ctx.error("REPORT_EXPRESSION_EMPTY", path, "Biểu thức trống");
             return;
@@ -4121,6 +4133,7 @@ public final class ReportDefinitionValidator {
                             "Hàm không thuộc danh sách cho phép");
                 }
                 boolean aggregate = in(AGGREGATES, function);
+                boolean countIf = "COUNTIF".equals(function);
                 if (aggregate && !aggregateScope) {
                     ctx.error("REPORT_EXPRESSION_AGGREGATE_SCOPE", path,
                             "Hàm tổng hợp chỉ dùng trong biến hoặc chân bảng");
@@ -4128,6 +4141,12 @@ public final class ReportDefinitionValidator {
                 if (aggregate && insideAggregate) {
                     ctx.error("REPORT_EXPRESSION_AGGREGATE_NESTED", path,
                             "Không lồng hàm tổng hợp trong hàm tổng hợp");
+                }
+                if (countIf && (!countIfScope || insideAggregate)) {
+                    ctx.error("REPORT_EXPRESSION_AGGREGATE_SCOPE", path,
+                            "COUNTIF chỉ dùng trong điều kiện hiện "
+                                    + "(printWhen) của dải hoặc phần tử, "
+                                    + "không lồng trong hàm tổng hợp");
                 }
                 List<Map<String, Object>> fnArgs = list(expr.get("args"));
                 boolean arityOk = switch (function == null ? ""
@@ -4138,7 +4157,7 @@ public final class ReportDefinitionValidator {
                             "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
                             "UPPER", "LOWER", "TRIM", "LENGTH",
                             "YEAR", "MONTH", "DAY", "FLOOR", "CEIL",
-                            "IS_NULL" ->
+                            "IS_NULL", "COUNTIF" ->
                             fnArgs.size() == 1;
                     case "ROUND" -> fnArgs.size() == 1
                             || fnArgs.size() == 2;
@@ -4151,9 +4170,21 @@ public final class ReportDefinitionValidator {
                     ctx.error("REPORT_EXPRESSION_ARITY", path,
                             "Số đối số của hàm không đúng");
                 }
+                if (countIf && fnArgs.size() == 1) {
+                    String condType = expressionType(ctx, fnArgs.get(0), 0);
+                    if (condType != null && !"BOOLEAN".equals(condType)) {
+                        ctx.error("REPORT_EXPRESSION_TYPE", path,
+                                "COUNTIF cần điều kiện đúng/sai theo dòng "
+                                        + "(đang gắn kiểu " + condType + ")");
+                    }
+                }
                 for (Map<String, Object> arg : fnArgs) {
-                    validateExpression(ctx, arg, path, aggregateScope,
-                            insideAggregate || aggregate, depth + 1);
+                    // COUNTIF's argument is a row-level condition:
+                    // no aggregate and no nested COUNTIF inside it.
+                    validateExpression(ctx, arg, path,
+                            countIf ? false : aggregateScope,
+                            insideAggregate || aggregate || countIf,
+                            depth + 1, false);
                 }
             }
             case "BINARY" -> {
@@ -4167,7 +4198,7 @@ public final class ReportDefinitionValidator {
                     ctx.error("REPORT_EXPRESSION_ARITY", path, "Số đối số của toán tử không đúng");
                 }
                 for (Map<String, Object> arg : args) {
-                    validateExpression(ctx, arg, path, aggregateScope, insideAggregate, depth + 1);
+                    validateExpression(ctx, arg, path, aggregateScope, insideAggregate, depth + 1, countIfScope);
                 }
             }
             case "CONDITIONAL" -> {
@@ -4177,7 +4208,7 @@ public final class ReportDefinitionValidator {
                             "Biểu thức điều kiện cần đúng 3 phần: điều kiện, đúng, sai");
                 }
                 for (Map<String, Object> arg : args) {
-                    validateExpression(ctx, arg, path, aggregateScope, insideAggregate, depth + 1);
+                    validateExpression(ctx, arg, path, aggregateScope, insideAggregate, depth + 1, countIfScope);
                 }
             }
             default -> ctx.error("REPORT_EXPRESSION_KIND", path,
@@ -4243,7 +4274,7 @@ public final class ReportDefinitionValidator {
                 String function = str(expr.get("function"));
                 List<Map<String, Object>> args = list(expr.get("args"));
                 return switch (function == null ? "" : function) {
-                    case "SUM", "COUNT", "AVERAGE", "DISTINCT_COUNT",
+                    case "SUM", "COUNT", "COUNTIF", "AVERAGE", "DISTINCT_COUNT",
                             "STDDEV", "VARIANCE", "ROUND", "ABS",
                             "LENGTH", "YEAR", "MONTH", "DAY",
                             "FLOOR", "CEIL", "MOD" ->

@@ -19,7 +19,8 @@ const RETURN_TYPE: Record<string, ExprType> = {
   TRIM: "STRING", AMOUNT_WORDS_VI: "STRING",
   LENGTH: "NUMBER", YEAR: "NUMBER", MONTH: "NUMBER", DAY: "NUMBER",
   ROUND: "NUMBER", FLOOR: "NUMBER", CEIL: "NUMBER", MOD: "NUMBER",
-  ABS: "NUMBER", SUM: "NUMBER", COUNT: "NUMBER", AVERAGE: "NUMBER",
+  ABS: "NUMBER", SUM: "NUMBER", COUNT: "NUMBER", COUNTIF: "NUMBER",
+  AVERAGE: "NUMBER",
   MIN: "NUMBER", MAX: "NUMBER", DISTINCT_COUNT: "NUMBER",
   STDDEV: "NUMBER", VARIANCE: "NUMBER", IS_NULL: "BOOLEAN",
 };
@@ -98,7 +99,8 @@ export function compileCheckExpression(
     const args = node.args ?? [];
     if (node.kind === "FUNCTION") {
       const fn = node.function ?? "";
-      const expected: ExprType | null = NUMERIC_FNS.has(fn)
+      const expected: ExprType | null = fn === "COUNTIF"
+        ? "BOOLEAN" : NUMERIC_FNS.has(fn)
         ? "NUMBER" : TEXT_FNS.has(fn) ? "STRING"
         : DATE_FNS.has(fn) ? "DATE" : null;
       if (expected) {

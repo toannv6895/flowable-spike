@@ -104,7 +104,10 @@ export function TableSemanticsPanel({ value, bandKey, element,
           { kind: "LITERAL", value: literal },
         ],
       },
-      style: { backgroundColor, color, bold: true },
+      // Preserve authored style props (bold/font) across a
+      // colour-only edit; preset and custom hex share this path.
+      style: { ...cond?.style, backgroundColor, color,
+        bold: cond?.style.bold ?? true },
     } });
   };
 
@@ -314,11 +317,57 @@ export function TableSemanticsPanel({ value, bandKey, element,
               <Select size="small" disabled={locked}
                 aria-label={t("reportPanels.conditionalColor")}
                 value={`${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`}
-                options={COND_COLORS.map((c) => ({
-                  value: c.value, label: t(c.labelKey) }))}
+                options={[
+                  ...COND_COLORS.map((c) => ({
+                    value: c.value, label: t(c.labelKey) })),
+                  ...(COND_COLORS.some((c) => c.value
+                      === `${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`)
+                    ? []
+                    : [{ value: `${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`,
+                        label: t("reportPanels.conditionalColorCustom") }]),
+                ]}
                 onChange={(pair) => setConditional(
                   condField ?? column.key, condOp,
                   condValue as number, pair)} />
+            </div>
+          )}
+          {cond && (
+            <div className="rd-row">
+              {([
+                ["conditionalTextColor",
+                  cond.style.color ?? "#B3261E", true],
+                ["conditionalBgColor",
+                  cond.style.backgroundColor ?? "#FCE8E6", false],
+              ] as const).map(([labelKey, hex, isText]) => {
+                const apply = (raw: string) => {
+                  const normalized = raw.trim().startsWith("#")
+                    ? raw.trim() : `#${raw.trim()}`;
+                  if (!/^#[0-9A-Fa-f]{6}$/.test(normalized)) return;
+                  const next = normalized.toUpperCase();
+                  setConditional(condField ?? column.key, condOp,
+                    condValue as number,
+                    isText
+                      ? `${cond.style.backgroundColor ?? "#FCE8E6"}|${next}`
+                      : `${next}|${cond.style.color ?? "#B3261E"}`);
+                };
+                return (
+                  <span key={labelKey} className="rd-color-field"
+                    title={`${t(`reportPanels.${labelKey}`)}: ${hex.toUpperCase()}`}>
+                    <input type="color" className="rd-color"
+                      disabled={locked}
+                      aria-label={t(`reportPanels.${labelKey}`)}
+                      value={hex.toLowerCase()}
+                      onChange={(e) => apply(e.target.value)} />
+                    <Input size="small" disabled={locked}
+                      key={hex}
+                      aria-label={`${t(`reportPanels.${labelKey}`)} hex`}
+                      defaultValue={hex.toUpperCase()}
+                      onPressEnter={(e) => apply(
+                        (e.target as HTMLInputElement).value)}
+                      onBlur={(e) => apply(e.target.value)} />
+                  </span>
+                );
+              })}
             </div>
           )}
         </>

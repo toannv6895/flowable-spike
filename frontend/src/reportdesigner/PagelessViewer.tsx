@@ -500,15 +500,29 @@ export default function PagelessViewer({ value, parameters = {},
           feedState.totals[totalKey];
       }
     }
-    const rewrite = (e: Expression): Expression =>
-      e.kind === "VARIABLE" && e.ref
-        ? { kind: "FIELD", ref: `__var_${e.ref}` }
-        : { ...e, args: e.args?.map(rewrite) };
-    const result = evalRowValue(rewrite(expr), withVars, {
+    const params = {
       ...Object.fromEntries((value.parameters ?? [])
         .map((param) => [param.key, param.defaultValue])),
       ...parameters,
-    });
+    };
+    const rewrite = (e: Expression): Expression => {
+      if (e.kind === "FUNCTION" && e.function === "COUNTIF") {
+        // Dataset scope: count over every loaded row, matching
+        // the server precompute over authorised rows. A masked
+        // field inside already failed closed above.
+        const condition = e.args?.[0];
+        const count = condition
+          ? elementRows.filter((r) =>
+              evalRowValue(rewrite(condition),
+                { ...withVars, ...r }, params) === true).length
+          : 0;
+        return { kind: "LITERAL", value: count };
+      }
+      return e.kind === "VARIABLE" && e.ref
+        ? { kind: "FIELD", ref: `__var_${e.ref}` }
+        : { ...e, args: e.args?.map(rewrite) };
+    };
+    const result = evalRowValue(rewrite(expr), withVars, params);
     return result === undefined ? true : Boolean(result);
   };
   const exprRaw = (element: ReportElement, row = 0): unknown => {
@@ -1913,6 +1927,11 @@ export default function PagelessViewer({ value, parameters = {},
                         .conditionalStyle.style.bold
                         ? 700 : undefined }
                   : {}),
+                // Negative red composes over an authored
+                // conditional colour (bg still applies).
+                ...(leaf.column.format?.includes("[Red]")
+                  && text.startsWith("(")
+                  ? { color: "#FF0000" } : {}),
                 verticalAlign: cell && cell.span > 1 ? "top"
                   : leaf.verticalAlign.toLowerCase() as
                     "top" | "middle" | "bottom",
