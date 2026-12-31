@@ -3,9 +3,58 @@ import {
   useState, type ReactNode,
 } from "react";
 import {
+  AlignLeftOutlined, AppstoreOutlined, BarChartOutlined,
+  BarsOutlined, BgColorsOutlined, BorderBottomOutlined,
+  BorderHorizontalOutlined, BorderOuterOutlined, BorderOutlined,
+  ColumnWidthOutlined, ControlOutlined, DatabaseOutlined,
+  ExpandOutlined, FileTextOutlined, FontSizeOutlined,
+  FormatPainterOutlined, GroupOutlined, InteractionOutlined,
+  LayoutOutlined, LockOutlined, PartitionOutlined,
+  PrinterOutlined, SelectOutlined, SlidersOutlined,
+  SortAscendingOutlined, TableOutlined, TagsOutlined,
+  UnorderedListOutlined,
+} from "@ant-design/icons";
+import {
   propRowMatchesSearch, propRowVisibleInMode, propSearchMatches,
-  propSection, sectionVisibleInMode, type PropMode, type PropTier,
+  propSection, sectionVisibleInMode, type PropMode,
+  type PropSectionIcon, type PropTier,
 } from "./propertiesRegistry";
+
+/** Meaning icon per section group (see PropSectionIcon). The
+ *  glyph names the group (lock = permissions, printer = print,
+ *  axis chart = axis) so a folded panel scans without reading
+ *  every title; it carries no action of its own. */
+const SECTION_ICON: Record<PropSectionIcon,
+  typeof LayoutOutlined> = {
+  layout: LayoutOutlined,
+  margins: BorderOuterOutlined,
+  report: FileTextOutlined,
+  "group-sort": SortAscendingOutlined,
+  permissions: LockOutlined,
+  advanced: SlidersOutlined,
+  style: FormatPainterOutlined,
+  band: BarsOutlined,
+  print: PrinterOutlined,
+  elements: AppstoreOutlined,
+  content: AlignLeftOutlined,
+  display: FontSizeOutlined,
+  frame: BorderOutlined,
+  legend: TagsOutlined,
+  axis: BarChartOutlined,
+  labels: BgColorsOutlined,
+  data: DatabaseOutlined,
+  "position-size": ExpandOutlined,
+  structure: PartitionOutlined,
+  rows: UnorderedListOutlined,
+  interactive: InteractionOutlined,
+  table: TableOutlined,
+  column: ColumnWidthOutlined,
+  "header-footer": BorderHorizontalOutlined,
+  "column-detail": ControlOutlined,
+  footer: BorderBottomOutlined,
+  "column-groups": GroupOutlined,
+  multi: SelectOutlined,
+};
 
 /**
  * One collapsible properties section (UX28-03/14). Tier and
@@ -210,6 +259,11 @@ export function PropSection({
       <summary
         className="rd-group-title rd-prop-summary"
         data-ui-gate-prop-section-heading="">
+        <span className="rd-prop-summary-icon" aria-hidden
+          data-section-icon={def.icon}>
+          {(() => { const Icon = SECTION_ICON[def.icon];
+            return <Icon />; })()}
+        </span>
         <span className="rd-prop-summary-title">{title}</span>
         {extra}
       </summary>

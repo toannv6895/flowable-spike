@@ -27,7 +27,9 @@ import {
   SaveOutlined, ScissorOutlined, SearchOutlined,
   SnippetsOutlined, TableOutlined, UndoOutlined, UploadOutlined, VerticalAlignBottomOutlined,
   VerticalAlignMiddleOutlined, VerticalAlignTopOutlined, WarningOutlined,
-  GroupOutlined, UngroupOutlined,
+  AccountBookOutlined, DashboardOutlined as DashboardIcon,
+  GroupOutlined, TeamOutlined, UngroupOutlined,
+  WalletOutlined,
   ZoomInOutlined, ZoomOutOutlined,
 } from "@ant-design/icons";
 import {
@@ -3430,12 +3432,46 @@ export default function ReportDesigner({
           title={value.dataset.fields.length === 0
             ? t('reportDesigner.chooseDataSourceFirst') : t('reportDesigner.applyTemplateNamed', [TEMPLATE_LABEL[key]])}
           onClick={() => setTemplatePending(key)}>
-          <span className="rd-template-thumb" aria-hidden>
-            <span className="rd-thumb-title" />
-            <span className="rd-thumb-row" />
-            <span className="rd-thumb-row short" />
-            <span className="rd-thumb-row" />
-            <span className="rd-thumb-total" />
+          <span className={"rd-template-thumb rd-template-thumb-" + key}
+            aria-hidden data-template-thumb={key}>
+            <span className="rd-thumb-icon">
+              {key === "invoice" ? <FileTextOutlined />
+                : key === "debt" ? <WalletOutlined />
+                : key === "payroll" ? <TeamOutlined />
+                : key === "balance" ? <AccountBookOutlined />
+                : <DashboardIcon />}
+            </span>
+            {key === "dashboard" ? (<>
+              <span className="rd-thumb-kpis">
+                <span /><span /><span />
+              </span>
+              <span className="rd-thumb-bars">
+                <span /><span /><span /><span />
+              </span>
+            </>) : key === "payroll" ? (<>
+              <span className="rd-thumb-row person" />
+              <span className="rd-thumb-row person" />
+              <span className="rd-thumb-row person" />
+              <span className="rd-thumb-total" />
+            </>) : key === "balance" ? (<>
+              <span className="rd-thumb-cols">
+                <span /><span />
+              </span>
+              <span className="rd-thumb-cols">
+                <span /><span />
+              </span>
+              <span className="rd-thumb-total center" />
+            </>) : key === "debt" ? (<>
+              <span className="rd-thumb-row short" />
+              <span className="rd-thumb-row" />
+              <span className="rd-thumb-row short" />
+              <span className="rd-thumb-total" />
+            </>) : (<>
+              <span className="rd-thumb-title" />
+              <span className="rd-thumb-row" />
+              <span className="rd-thumb-row short" />
+              <span className="rd-thumb-total" />
+            </>)}
           </span>
           <span className="rd-template-text">
             <span className="rd-template-name">{TEMPLATE_LABEL[key]}</span>
