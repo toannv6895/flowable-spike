@@ -1045,6 +1045,19 @@ export function FormBuilder({
                 </div>
               </div>
             )}
+            {/* Nhóm Nâng cao ngay sau Phổ biến: bấm Nâng cao thấy
+                tile mới trong tầm mắt, không chôn cuối palette. */}
+            {!paletteQuery.trim() && paletteMode === 'advanced' && (
+              <div className="builder-palette-group builder-palette-advanced">
+                <div className="builder-palette-group-title builder-palette-section-title">
+                  <span>{tr('common.advanced')}</span>
+                  <span className="muted">(+{advancedItems.length})</span>
+                </div>
+                <div className="builder-palette-grid">
+                  {advancedItems.map(renderPaletteTile)}
+                </div>
+              </div>
+            )}
             {PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery, modelType)
                 .filter((item) => paletteGroupOf(item.type) === group.id)
@@ -1077,17 +1090,6 @@ export function FormBuilder({
                 </div>
               );
             })}
-            {!paletteQuery.trim() && paletteMode === 'advanced' && (
-              <div className="builder-palette-group builder-palette-advanced">
-                <div className="builder-palette-group-title builder-palette-section-title">
-                  <span>{tr('common.advanced')}</span>
-                  <span className="muted">(+{advancedItems.length})</span>
-                </div>
-                <div className="builder-palette-grid">
-                  {advancedItems.map(renderPaletteTile)}
-                </div>
-              </div>
-            )}
             {searchPalette(paletteQuery, modelType).length === 0 && (
               <div className="builder-palette-nomatch" role="status">
                 <p className="muted" style={{ fontSize: 12, margin: 0 }}>
