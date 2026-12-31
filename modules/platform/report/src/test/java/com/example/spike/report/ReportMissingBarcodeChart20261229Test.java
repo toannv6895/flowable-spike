@@ -279,18 +279,19 @@ class ReportMissingBarcodeChart20261229Test {
 
     @Test
     void validatorRejectsMisplacedGanttAndBarcodeLiterals() {
-        // GANTT without start/end, GANTT with value, flat chart
-        // carrying Gantt props: all fail closed.
+        // GANTT without start/end fails closed. Hidden
+        // expressions kept across a type switch (S2) are
+        // ignored, not refused, either direction.
         assertFalse(validator.validate(chartDef(Map.of(
                 "chartType", "GANTT",
                 "categoryExpression", ref("task"))), false).isEmpty());
-        assertFalse(validator.validate(chartDef(Map.of(
+        assertTrue(validator.validate(chartDef(Map.of(
                 "chartType", "GANTT",
                 "categoryExpression", ref("task"),
                 "startExpression", ref("start"),
                 "endExpression", ref("end"),
                 "valueExpression", ref("amount"))), false).isEmpty());
-        assertFalse(validator.validate(chartDef(Map.of(
+        assertTrue(validator.validate(chartDef(Map.of(
                 "chartType", "COLUMN",
                 "categoryExpression", ref("month"),
                 "valueExpression", ref("amount"),

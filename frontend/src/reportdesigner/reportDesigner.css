@@ -524,6 +524,9 @@
   align-items: center; gap: 10px;
 }
 .rd-row > span:first-child { color: var(--ds-text-muted); font-size: 12px; }
+/* S2: inherited font value shown dimmed; typing/selecting in
+ * place overrides it, the menu reset clears back. */
+.rd-inherited { opacity: 0.55; }
 .rd-row-col { grid-template-columns: 1fr; gap: 4px; }
 .rd-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rd-columns { display: flex; flex-direction: column; gap: 6px; }
