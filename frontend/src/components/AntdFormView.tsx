@@ -42,6 +42,10 @@ import {
 } from '../formspike/constants';
 import { classifySubmitUrl, FormHandlers } from '../formspike/env';
 import {
+  previewActionBlocked, previewNavigationBlocked,
+  previewSubmitBlocked, previewUserEventBlocked,
+} from '../formspike/previewDryRun';
+import {
   extractProblems, identityItemsToOptions, isRecord,
   normalizeInitialVariables,
 } from '../formspike/normalize';
@@ -192,6 +196,8 @@ interface Ctx {
   values: Values;
   form: FormInstance;
   handlers?: FormHandlers;
+  /** Preview designer dry-run: chặn mọi ghi/điều hướng, đọc vẫn chạy. */
+  dryRun: boolean;
   errors: { name: string; errors: string[] }[];
   /** Tăng mỗi lần nộp/action bị chặn validation: modal chứa trường lỗi
    *  mở lại cả khi lỗi giống hệt lần nộp trước (ui-4). */
@@ -521,7 +527,7 @@ function FileField(props: {
       component={c}
       formKey={ctx.schema.key}
       locale={ctx.locale}
-      disabled={props.disabled}
+      disabled={props.disabled || ctx.dryRun}
       value={props.value}
       onChange={props.onChange}
       runtimeScope={ctx.runtimeScope}
@@ -534,6 +540,7 @@ function FileField(props: {
           locale={ctx.locale}
           initialData={initial}
           onDataChange={onChange}
+          dryRun={ctx.dryRun}
         />
       )}
     />
@@ -629,6 +636,10 @@ function ActionButtonView(props: {
   }, [status]);
 
   const runUserEvent = async () => {
+    if (previewUserEventBlocked(ctx.dryRun)) {
+      fail(new Error(tr('form.previewDryRunBlocked')));
+      return;
+    }
     const values = { ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope };
     const payload = userEventPayload(c, values);
     if (!payload) {
@@ -784,7 +795,8 @@ function LinkView(props: { ctx: Ctx; component: FormComponent; scope: Values }) 
     { ...ctx.pageContext, temp: scope }, scope), scope);
   const label = resolveExpression(resolveLabel(c.label, ctx.locale),
     { ...ctx.pageContext, temp: scope }, scope);
-  const disabled = !href || isDisabled(c, scope, ctx.exprOptions);
+  const disabled = !href || ctx.dryRun
+    || isDisabled(c, scope, ctx.exprOptions);
   return (
     <div>
       {disabled ? (
@@ -1467,7 +1479,8 @@ function renderComponent(
       && c.recordBinding?.view !== 'action') {
       return withEvents(
         <RecordBindingTrigger identity={ctx.identity} component={c}
-          values={scope} locale={ctx.locale} disabled={disabledHere}
+          values={scope} locale={ctx.locale}
+          disabled={disabledHere || ctx.dryRun}
           reloadKey={ctx.reloadKeys[c.id] ?? 0}
           callbacks={ctx.recordCallbacks} />);
     }
@@ -1475,7 +1488,8 @@ function renderComponent(
       <div className={componentClassName(c, 'flw-styled')}
         style={componentCssStyle(c.style)}>
         <RecordBindingView identity={ctx.identity} component={c}
-          values={scope} locale={ctx.locale} disabled={disabledHere}
+          values={scope} locale={ctx.locale}
+          disabled={disabledHere || ctx.dryRun}
           reloadKey={ctx.reloadKeys[c.id] ?? 0}
           callbacks={ctx.recordCallbacks} />
       </div>);
@@ -1709,7 +1723,7 @@ function renderComponent(
     }
     case 'work-action': {
       if (!hasButtonPermission(c, ctx.userGroups)) return null;
-      if (disabledHere) {
+      if (disabledHere || ctx.dryRun) {
         return <Button disabled>{label}</Button>;
       }
       if (!c.confirm) {
@@ -1892,7 +1906,8 @@ function renderComponent(
       const control = c.type === 'gridData' ? (
         <GridDataField
           identity={ctx.identity} component={c} locale={ctx.locale}
-          disabled={disabledHere} reloadKey={ctx.reloadKeys[c.id] ?? 0}
+          disabled={disabledHere || ctx.dryRun}
+          reloadKey={ctx.reloadKeys[c.id] ?? 0}
           componentRef={componentRef}
           onFill={(filled) => {
             ctx.form.setFieldsValue(filled);
@@ -2413,6 +2428,12 @@ export interface AntdFormViewProps {
   onDataChange?: (values: Record<string, unknown>) => void;
   /** Ngữ cảnh page hợp nhất: $temp/$currentUser/$route. */
   pageContext?: PageContext;
+  /**
+   * Preview dry-run (designer): banner dữ liệu mẫu, outcome/action
+   * ghi/điều hướng bị chặn, đọc datasource vẫn chạy. Mặc định tắt =
+   * runtime thật không đổi.
+   */
+  dryRun?: boolean;
 }
 
 export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps) {
@@ -2452,6 +2473,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   const [submitAttempt, setSubmitAttempt] = useState(0);
   const [submitting, setSubmitting] = useState('');
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
+  const [previewBlocked, setPreviewBlocked] = useState(false);
   // Sự kiện nối element bản ghi gần nhất: valueSource khai refreshOn
   // khớp loại sự kiện thì nạp lại giá trị từ bản ghi.
   const [recordRefresh, setRecordRefresh] = useState<{
@@ -2631,6 +2653,10 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
 
   const navigate = useCallback((rawUrl: string, vals: Values,
     response?: unknown): void => {
+    if (previewNavigationBlocked(props.dryRun)) {
+      setPreviewBlocked(true);
+      return;
+    }
     const resolved = resolveTemplateValue(rawUrl, {
       ...scopeOf(vals),
       ...(response !== undefined ? { $response: response } : {}),
@@ -2640,11 +2666,15 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     if (!target) return;
     if (target.startsWith('#/')) window.location.hash = target.slice(1);
     else window.location.assign(target);
-  }, [scopeOf, exprOptions]);
+  }, [scopeOf, exprOptions, props.dryRun]);
 
   const executeAction = useCallback(async (
     component: FormComponent, action: FormAction, extraScope?: Values,
   ): Promise<unknown> => {
+    if (previewActionBlocked(props.dryRun, action)) {
+      setPreviewBlocked(true);
+      throw new Error(tr('form.previewDryRunBlocked'));
+    }
     const vals = currentValues();
     // adv-4: tham số/biểu thức action thấy field của dòng đang chọn;
     // collectPayload bên dưới vẫn dùng vals (chỉ biến form) để dòng
@@ -2770,7 +2800,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         throw new Error(tr('form.unsupportedAction'));
     }
   }, [applyAssignments, componentRefOf, currentValues, exprOptions, navigate,
-    props.identity, props.locale, props.schema, scopeOf]);
+    props.dryRun, props.identity, props.locale, props.schema, scopeOf]);
 
   const runActions = useCallback<Ctx['runActions']>(
     async (component, actions, extraScope) => {
@@ -2883,6 +2913,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     runtimeScope,
     registerPendingUploader,
     recordCallbacks,
+    dryRun: props.dryRun === true,
   };
   const rootScope: Values = {
     ...values,
@@ -2954,6 +2985,10 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         }
         return;
       }
+    }
+    if (previewSubmitBlocked(props.dryRun)) {
+      setPreviewBlocked(true);
+      return;
     }
     let current = { ...values, ...form.getFieldsValue(true) };
     setSubmitting(outcome.value);
@@ -3048,8 +3083,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     } finally {
       submittingRef.current = false;
     }
-  }, [exprOptions, form, props.identity, props.locale, props.schema,
-    props.submitUrl, values, currentValues]);
+  }, [exprOptions, form, props.dryRun, props.identity, props.locale,
+    props.schema, props.submitUrl, values, currentValues]);
 
   ctx.submitForm = () => {
     const outcome = props.schema.outcomes.find((item) => item.primary)
@@ -3070,6 +3105,10 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matchShortcut(event, binding ?? 'ctrl+s')) return;
       event.preventDefault();
+      if (props.dryRun) {
+        setPreviewBlocked(true);
+        return;
+      }
       const draftKey = props.schema.enterprise?.draftKey;
       if (draftKey) {
         try {
@@ -3087,15 +3126,15 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [props.schema, props.identity.user, currentValues]);
+  }, [props.dryRun, props.schema, props.identity.user, currentValues]);
   useEffect(() => {
-    if (!dirty.isDirty) return undefined;
+    if (props.dryRun || !dirty.isDirty) return undefined;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty.isDirty]);
+  }, [dirty.isDirty, props.dryRun]);
 
   return (
     <ConfigProvider
@@ -3130,6 +3169,19 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           void triggerOnChangeFor(changedKeys);
         }}
       >
+        {props.dryRun ? (
+          <div data-preview-dry-run="true" style={{ marginBottom: 12 }}>
+            <Alert type="info" showIcon
+              title={tr('form.previewDryRunBanner')} />
+          </div>
+        ) : null}
+        {props.dryRun && previewBlocked ? (
+          <div data-preview-blocked="true" style={{ marginBottom: 12 }}>
+            <Alert type="warning" showIcon closable
+              title={tr('form.previewDryRunBlocked')}
+              onClose={() => setPreviewBlocked(false)} />
+          </div>
+        ) : null}
         <Row gutter={[16, 4]}>
           {props.schema.components.map((component) => (
             <Col
@@ -3194,4 +3246,5 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   && prev.schema === next.schema
   && prev.locale === next.locale
   && prev.submitUrl === next.submitUrl
-  && prev.initialData === next.initialData);
+  && prev.initialData === next.initialData
+  && prev.dryRun === next.dryRun);
