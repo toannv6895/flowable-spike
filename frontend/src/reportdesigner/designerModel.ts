@@ -4246,7 +4246,7 @@ export function chartHasAxisSection(
   chartType: ChartType | undefined,
 ): boolean {
   return chartType !== "PIE" && chartType !== "DOUGHNUT"
-    && chartType !== "PIE_3D";
+    && chartType !== "PIE_3D" && chartType !== "GANTT";
 }
 
 /** S2: a font-size marker means "differs from the inherited

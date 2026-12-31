@@ -11,6 +11,7 @@ import net.sf.jasperreports.charts.design.JRDesignPieDataset;
 import net.sf.jasperreports.charts.design.JRDesignScatterPlot;
 import net.sf.jasperreports.charts.design.JRDesignTimeSeries;
 import net.sf.jasperreports.charts.design.JRDesignTimeSeriesDataset;
+import net.sf.jasperreports.charts.design.JRDesignTimeSeriesPlot;
 import net.sf.jasperreports.charts.type.TimePeriodEnum;
 import net.sf.jasperreports.charts.design.JRDesignValueDataset;
 import net.sf.jasperreports.charts.design.JRDesignValueDisplay;
@@ -2106,7 +2107,10 @@ public final class JasperDesignCompiler {
                 String symbology = str(barcode.get("symbology")) == null
                         ? ("QR_CODE".equals(type) ? "QR" : "CODE128")
                         : str(barcode.get("symbology"));
-                boolean showText = !Boolean.FALSE.equals(barcode.get("showText"));
+                // Single default across surfaces (L31): QR text
+                // off, barcode text on; explicit value wins.
+                boolean showText = barcode.get("showText") instanceof Boolean b
+                        ? b : !"QR".equals(symbology);
                 group.accept(imageElement(ctx, element, x, y, width, height, style,
                         DOMAIN + "ReportBarcodeRenderer.render("
                                 + compileExpr(map(element.get("expression")))
@@ -2393,6 +2397,33 @@ public final class JasperDesignCompiler {
                         literal(str(chart.get("valueAxisTitle")))));
             }
         }
+        // Axis titles must reach every plot that has axes, not
+        // only category plots: scatter X/Y and time-series
+        // time/value were dead promises in the panel (L31).
+        if (jr.getPlot() instanceof JRDesignScatterPlot plot) {
+            if (str(chart.get("categoryAxisTitle")) != null
+                    && !str(chart.get("categoryAxisTitle")).isBlank()) {
+                plot.setXAxisLabelExpression(expression(
+                        literal(str(chart.get("categoryAxisTitle")))));
+            }
+            if (str(chart.get("valueAxisTitle")) != null
+                    && !str(chart.get("valueAxisTitle")).isBlank()) {
+                plot.setYAxisLabelExpression(expression(
+                        literal(str(chart.get("valueAxisTitle")))));
+            }
+        }
+        if (jr.getPlot() instanceof JRDesignTimeSeriesPlot plot) {
+            if (str(chart.get("categoryAxisTitle")) != null
+                    && !str(chart.get("categoryAxisTitle")).isBlank()) {
+                plot.setTimeAxisLabelExpression(expression(
+                        literal(str(chart.get("categoryAxisTitle")))));
+            }
+            if (str(chart.get("valueAxisTitle")) != null
+                    && !str(chart.get("valueAxisTitle")).isBlank()) {
+                plot.setValueAxisLabelExpression(expression(
+                        literal(str(chart.get("valueAxisTitle")))));
+            }
+        }
         // R8: data labels on unless explicitly switched off,
         // so category/value labels are readable in preview/PDF
         // by default (explicit false stays respected).
@@ -2614,6 +2645,13 @@ public final class JasperDesignCompiler {
         JRDesignChart jr = newChart(ctx, element, ChartTypeEnum.METER,
                 x, y, width, height, style);
         jr.setShowLegend(Boolean.FALSE);
+        // Gauge label shown on canvas must print (L31): it is
+        // the meter chart title.
+        if (str(gauge.get("label")) != null
+                && !str(gauge.get("label")).isBlank()) {
+            jr.setTitleExpression(expression(
+                    literal(str(gauge.get("label")))));
+        }
         jr.setEvaluationTime(EvaluationTimeEnum.NOW);
         JRDesignValueDataset dataset = new JRDesignValueDataset(null);
         dataset.setValueExpression(expression(
