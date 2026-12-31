@@ -112,6 +112,39 @@
         "hex": "#52616c"
       }
     },
+    "textDisabled": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3216,
+          0.3804,
+          0.4235
+        ],
+        "hex": "#52616c"
+      }
+    },
+    "focusRing": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0549,
+          0.4549,
+          0.5647
+        ],
+        "hex": "#0e7490"
+      }
+    },
+    "changedDot": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.851,
+          0.4667,
+          0.0235
+        ],
+        "hex": "#d97706"
+      }
+    },
     "frame": {
       "$value": {
         "colorSpace": "srgb",
@@ -581,6 +614,38 @@
     },
     "$type": "dimension",
     "$description": "Thang khoảng cách (DS_TOKENS.space)."
+  },
+  "focus": {
+    "$type": "dimension",
+    "$description": "Focus ring (DS_TOKENS.focus).",
+    "width": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      }
+    },
+    "offset": {
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      }
+    }
+  },
+  "target": {
+    "$type": "dimension",
+    "$description": "Sàn vùng chạm (DS_TOKENS.target).",
+    "iconMin": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "controlMin": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    }
   },
   "semantic": {
     "$type": "color",

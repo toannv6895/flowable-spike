@@ -75,7 +75,7 @@ describe('§13 ds-1 một hệ button/token chung', () => {
 describe('§13 ds-2 focus-visible chung', () => {
   it('một rule 2px teal phủ button/tab/nav/chip/input/antd', () => {
     expect(layer).toContain(
-      ':focus-visible{outline:2px solid var(--ds-primary)');
+      ':focus-visible{outline:var(--ds-focus-width) solid var(--ds-focus-ring)');
     expect(layer).toContain('input:focus-visible,select:focus-visible');
     expect(layer).toContain('body .ant-btn:focus-visible');
     expect(layer).toContain('body .ant-tabs-tab-btn:focus-visible');

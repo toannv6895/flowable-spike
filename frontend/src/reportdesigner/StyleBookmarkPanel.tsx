@@ -286,6 +286,7 @@ export function StyleBookmarkPanel({
         <span>
           {styleChanged && (
             <i className="rd-prop-marker" aria-hidden
+              title={t('reportDesigner.propChanged')}
               data-ui-gate-prop-marker="" />
           )}
           {t("reportPanels.gapStyleName")}

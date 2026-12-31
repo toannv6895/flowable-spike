@@ -186,6 +186,10 @@ export function exportDtcgTokens(
       Object.fromEntries(
         Object.entries(tokens.space).map(([k, v]) => [k, v])),
       'Thang khoảng cách (DS_TOKENS.space).'),
+    focus: dimensionGroup(
+      { ...tokens.focus }, 'Focus ring (DS_TOKENS.focus).'),
+    target: dimensionGroup(
+      { ...tokens.target }, 'Sàn vùng chạm (DS_TOKENS.target).'),
     semantic,
   };
 }

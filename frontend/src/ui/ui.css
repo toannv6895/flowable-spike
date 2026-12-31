@@ -111,6 +111,8 @@
 }
 
 .ds-icon-btn {
+  min-width: var(--ds-target-icon-min);
+  min-height: var(--ds-target-icon-min);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -268,8 +270,8 @@
   background: var(--ds-primary-tint);
 }
 .ds-field__help:focus-visible {
-  outline: 2px solid var(--ds-primary);
-  outline-offset: 1px;
+  outline: var(--ds-focus-width) solid var(--ds-focus-ring);
+  outline-offset: var(--ds-focus-offset);
 }
 /* Nhãn trái: nhãn cột 1, control + instructions/error cột 2. */
 .ds-field--label-left {
@@ -484,7 +486,7 @@ fieldset.ds-field--disabled > legend.ds-field__label {
   color: var(--ds-danger);
 }
 
-/* Focus ring chung 2px, nhìn thấy được bằng bàn phím (ds-2). */
+/* Focus ring chung qua token focus, thấy bằng bàn phím (ds-2/T2). */
 .ds-btn:focus-visible,
 .ds-icon-btn:focus-visible,
 .ds-chip:focus-visible,
@@ -492,8 +494,8 @@ fieldset.ds-field--disabled > legend.ds-field__label {
 .ds-select-field:focus-visible,
 .ds-textarea-field:focus-visible,
 .ds-checkbox__input:focus-visible {
-  outline: 2px solid var(--ds-primary);
-  outline-offset: 1px;
+  outline: var(--ds-focus-width) solid var(--ds-focus-ring);
+  outline-offset: var(--ds-focus-offset);
 }
 
 /* Vùng chạm mobile ≥40px — một chỗ duy nhất (design.md §6.3).
