@@ -742,7 +742,8 @@ export type ContentProfileOptions = {
  */
 const clampFontPt = (pt: number) => Math.max(6, Math.min(24, pt));
 
-/** Shrink a wrapping header to one line, never below the 9pt
+/** Shrink a wrapping header toward one line (or one line
+ *  fewer when one line is unreachable), never below the 9pt
  *  readable floor (7.5pt, dense-invoice size) and never when
  *  the floor still wraps. Only
  *  called when total one-line header demand exceeds usable. */
@@ -758,9 +759,28 @@ export function fitHeaderFontPt(label: string, widthMm: number,
     - headerSafetyMm(authoredPt);
   const fitted = Math.max(7.5, Math.floor(
     authoredPt * available / textMm * 10) / 10);
-  return fitted < authoredPt
-      && headerLines(label, widthMm, cellPaddingMm, fitted) <= 1
-    ? fitted : authoredPt;
+  if (fitted < authoredPt
+      && headerLines(label, widthMm, cellPaddingMm, fitted) <= 1) {
+    return fitted;
+  }
+  // A header that cannot reach one line may still shed a line:
+  // a 3-line header at the authored size that wraps to 2 lines
+  // at the 7.5pt floor otherwise inflates the whole header row
+  // for every column. Shrink only as far as the line drop
+  // needs (largest size that achieves it), never below floor.
+  const authoredLines = headerLines(label, widthMm,
+    cellPaddingMm, authoredPt);
+  if (authoredLines >= 3
+      && headerLines(label, widthMm, cellPaddingMm, 7.5) <= 2) {
+    for (let pt = Math.floor((authoredPt - 0.1) * 10) / 10;
+        pt >= 7.5; pt = Math.round((pt - 0.1) * 10) / 10) {
+      if (headerLines(label, widthMm, cellPaddingMm, pt)
+          < authoredLines) {
+        return pt;
+      }
+    }
+  }
+  return authoredPt;
 }
 
 export function contentProfileFromRows(

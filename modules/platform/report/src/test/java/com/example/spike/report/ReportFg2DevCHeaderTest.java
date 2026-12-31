@@ -1,6 +1,7 @@
 package com.example.spike.report;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -339,5 +340,21 @@ class ReportFg2DevCHeaderTest {
                 ReportIntrinsicSizing.headerSafetyMm(14.4), 1e-9);
         assertEquals(0.8,
                 ReportIntrinsicSizing.headerSafetyMm(6), 1e-9);
+    }
+
+    @Test
+    void headerShedsALineAtShrinkFloor() {
+        // Mirror of FE: 17.3mm tax header wraps 3 lines at 9pt,
+        // 2 lines at the 7.5pt floor; shrink only as far as the
+        // line drop needs. A 2-line header keeps authored size.
+        assertEquals(3, ReportColumnLayout.headerLines(
+                "Tiền thuế GTGT", 17.3, 1.41, 9));
+        double fitted = ReportColumnLayout.fitHeaderFontPt(
+                "Tiền thuế GTGT", 17.3, 1.41, 9);
+        assertTrue(fitted < 9 && fitted >= 7.5, "fitted=" + fitted);
+        assertEquals(2, ReportColumnLayout.headerLines(
+                "Tiền thuế GTGT", 17.3, 1.41, fitted));
+        assertEquals(9, ReportColumnLayout.fitHeaderFontPt(
+                "Đơn vị tính", 14.2, 1.41, 9), 1e-9);
     }
 }

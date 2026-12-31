@@ -1368,9 +1368,27 @@ public final class ReportColumnLayout {
                 - ReportIntrinsicSizing.headerSafetyMm(authoredPt);
         double fitted = Math.max(7.5, Math.floor(
                 authoredPt * available / textMm * 10) / 10);
-        return fitted < authoredPt
-                && headerLines(label, widthMm, paddingMm, fitted) <= 1
-                ? fitted : authoredPt;
+        if (fitted < authoredPt
+                && headerLines(label, widthMm, paddingMm, fitted) <= 1) {
+            return fitted;
+        }
+        // Mirror of FE: shed a header line when one line is
+        // unreachable but the 7.5pt floor wraps fewer lines
+        // than the authored size (3 -> 2); shrink only as far
+        // as the line drop needs, never below the floor.
+        int authoredLines = headerLines(label, widthMm, paddingMm,
+                authoredPt);
+        if (authoredLines >= 3
+                && headerLines(label, widthMm, paddingMm, 7.5) <= 2) {
+            for (double pt = Math.floor((authoredPt - 0.1) * 10) / 10;
+                    pt >= 7.5; pt = Math.round((pt - 0.1) * 10) / 10) {
+                if (headerLines(label, widthMm, paddingMm, pt)
+                        < authoredLines) {
+                    return pt;
+                }
+            }
+        }
+        return authoredPt;
     }
 
     /** Header line estimate with word-boundary wrapping (the way the
