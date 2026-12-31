@@ -71,6 +71,9 @@ RUN apk add --no-cache git \
 COPY --from=build /build/app/target/*.jar /app/app.jar
 
 USER app
+# Fail-closed deploy default (L60): forgetting SPRING_PROFILES_ACTIVE
+# must boot prod guards, never the dev stack.
+ENV SPRING_PROFILES_ACTIVE=prod
 EXPOSE 8080
 
 # Health check cua ECS/ALB goi /actuator/health (can them actuator o app).

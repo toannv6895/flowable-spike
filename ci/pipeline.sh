@@ -198,6 +198,7 @@ stage credential-scan python3 "$CI_DIR/credential-scan.py" "$SRC" \
 arch_index() {
   cd "$SRC" && tools/arch/check-index --check
 }
+stage supplychain-gate python3 "$CI_DIR/supplychain-gate.py" "$SRC" || finish 1
 stage arch-index arch_index || finish 1
 
 # ---------- tests ----------
@@ -286,6 +287,7 @@ if [ -f "$SRC/frontend/package.json" ]; then
     ls -lh dist/index.html
   }
   stage frontend-build frontend_build || finish $?
+  stage bundle-budget python3 "$CI_DIR/bundle-budget.py" "$SRC/frontend/dist" --budget "$CI_DIR/bundle-budget.json" || finish 1
   if [ "$FRONTEND_TESTS" = "1" ]; then
     frontend_tests() {
       cd "$SRC/frontend" || exit 2

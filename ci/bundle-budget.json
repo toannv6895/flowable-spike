@@ -1,0 +1,6 @@
+{
+ "maxTotalJsGzipKb": 950,
+ "maxSingleJsGzipKb": 900,
+ "maxSingleCssGzipKb": 200,
+ "_note": "Ratchet ceiling at Robert L45 audit level (entry ~843kB gzip). Tighten by reviewed diff; never raise silently."
+}
