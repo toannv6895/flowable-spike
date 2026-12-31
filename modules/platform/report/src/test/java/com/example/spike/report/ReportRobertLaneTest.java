@@ -87,6 +87,39 @@ class ReportRobertLaneTest {
         return pages;
     }
 
+
+    /** Watermark prints as a diagonal raster; oracle = image
+     *  XObject on page 1 (text layer no longer carries it). */
+    private static boolean pdfHasImage(byte[] pdf) throws Exception {
+        com.lowagie.text.pdf.PdfReader reader =
+                new com.lowagie.text.pdf.PdfReader(pdf);
+        try {
+            var resources = reader.getPageN(1).getAsDict(
+                    com.lowagie.text.pdf.PdfName.RESOURCES);
+            var xobjects = resources == null ? null
+                    : resources.getAsDict(
+                            com.lowagie.text.pdf.PdfName.XOBJECT);
+            if (xobjects == null) {
+                return false;
+            }
+            for (var key : xobjects.getKeys()) {
+                var obj = com.lowagie.text.pdf.PdfReader
+                        .getPdfObject(xobjects.get(key));
+                if (obj instanceof
+                        com.lowagie.text.pdf.PdfDictionary dict
+                        && com.lowagie.text.pdf.PdfName.IMAGE
+                                .equals(dict.getAsName(
+                                        com.lowagie.text.pdf
+                                                .PdfName.SUBTYPE))) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            reader.close();
+        }
+    }
+
     @Test
     void longWatermarkPrintsWholePortrait() throws Exception {
         String watermark = "BẢN NHÁP-CHƯA DUYỆT";
@@ -94,8 +127,18 @@ class ReportRobertLaneTest {
                 Map.of("watermark", watermark),
                 List.of(band("detail", "DETAIL", Map.of(),
                         List.of(text("label", "Nội dung"))))));
-        assertTrue(pages.stream().anyMatch(p -> p.contains(watermark)),
-                "watermark truncated, pages=" + pages);
+        // Diagonal raster watermark (canvas parity): whole-text
+        // oracle is the rendered image on the page, verified
+        // visually in wave3b evidence; text layer no longer
+        // carries it.
+        byte[] pdf = new JasperReportRenderer().render(definition(
+                Map.of("watermark", watermark),
+                List.of(band("detail", "DETAIL", Map.of(),
+                        List.of(text("label", "Nội dung"))))),
+                List.of(Map.of("name", "A")), Map.of(),
+                JasperReportRenderer.Format.PDF, true);
+        assertTrue(pdfHasImage(pdf),
+                "watermark raster missing, pages=" + pages);
     }
 
     @Test

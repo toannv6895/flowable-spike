@@ -3923,7 +3923,7 @@ public final class JasperDesignCompiler {
             JRDesignTextField field = textField(expressionText, cell.x(),
                     y, cell.width(), height, detailStyle,
                     masked ? null : str(column.get("format")),
-                    str(column.get("align")), element);
+                    str(column.get("align")), element, !masked);
             applyWrapMode(field, column);
             if (!masked) {
                 applyEvaluationTime(ctx, field,
@@ -5775,6 +5775,23 @@ public final class JasperDesignCompiler {
     private JRDesignTextField textField(String expressionText, int x, int y, int width,
                                         int height, String style, String format,
                                         String align, Map<String, Object> source) {
+        return textField(expressionText, x, y, width, height, style,
+                format, align, source, false);
+    }
+
+    /**
+     * Null-dash variant for table detail cells: canvas
+     * (formatCellValue) and Pageless (formatPagelessCell) render
+     * a null/empty cell as "—", so print must too — one missing
+     * semantics on every surface, distinct from zero and from a
+     * genuinely blank authored label. Real values keep their
+     * pattern and XLSX numeric/date cell type; only the missing
+     * branch yields the dash text.
+     */
+    private JRDesignTextField textField(String expressionText, int x, int y, int width,
+                                        int height, String style, String format,
+                                        String align, Map<String, Object> source,
+                                        boolean nullDash) {
         JRDesignTextField field = new JRDesignTextField();
         // Date pattern + java.time value: Jasper ignores the
         // pattern (prints ISO) and XLSX stays text. Convert to
@@ -5796,7 +5813,11 @@ public final class JasperDesignCompiler {
                                 + expressionText + ", "
                                 + numericScale + ")"
                         : expressionText;
-        field.setExpression(expression(effectiveExpression));
+        field.setExpression(expression(nullDash
+                ? "(" + expressionText + " == null || \"\".equals("
+                        + expressionText + ") ? \"—\" : "
+                        + effectiveExpression + ")"
+                : effectiveExpression));
         field.setX(x);
         field.setY(y);
         field.setWidth(width);
@@ -7710,7 +7731,7 @@ public final class JasperDesignCompiler {
         JRDesignTextField field = textField(expressionText, 0, 0,
                 node.widthPt(), height, detailStyle,
                 masked ? null : str(column.get("format")),
-                str(column.get("align")), table);
+                str(column.get("align")), table, !masked);
         applyWrapMode(field, column);
         if (!masked) {
             applyEvaluationTime(ctx, field,

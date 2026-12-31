@@ -254,10 +254,9 @@ class ReportSliceCQaMatrix20261226Test {
         JasperPrint print = renderer.fill(marked, rows, Map.of());
         long wmPages = print.getPages().stream()
                 .filter(p -> p.getElements().stream().anyMatch(
-                        e -> e instanceof JRPrintText t
-                                && t.getFullText() != null
-                                && t.getFullText()
-                                        .contains("BẢN NHÁP")))
+                        e -> e instanceof
+                                net.sf.jasperreports.engine
+                                        .JRPrintImage))
                 .count();
         assertEquals(print.getPages().size(), wmPages,
                 "watermark phải có trên mọi trang");

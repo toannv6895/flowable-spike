@@ -314,7 +314,8 @@ class ReportPagelessPerfQaTest {
                 ReportTestSupport.gate(
                         Set.of("customer", "amount", "salary",
                                 "note"),
-                        Set.of(), new AtomicReference<>()));
+                        Set.of(), new AtomicReference<>()),
+                ReportTestSupport.policyStore());
     }
 
     private static ReportDatasetResolver.PageRequest request(
@@ -662,7 +663,8 @@ class ReportPagelessPerfQaTest {
                 store(data(10), new AtomicInteger()), broken,
                 ReportTestSupport.gate(
                         Set.of("customer", "amount", "salary"),
-                        Set.of(), new AtomicReference<>()));
+                        Set.of(), new AtomicReference<>()),
+                ReportTestSupport.policyStore());
         var refused = assertThrows(
                 ReportRenderService.RenderRefused.class,
                 () -> service.pagelessRows("tenant-a", "user-a",
@@ -678,7 +680,8 @@ class ReportPagelessPerfQaTest {
                 store(data(10), new AtomicInteger()),
                 ReportTestSupport.audit(events),
                 ReportTestSupport.gateAllowing(
-                        Set.of(Operation.READ)));
+                        Set.of(Operation.READ)),
+                ReportTestSupport.policyStore());
         assertEquals("real", readOnly.pagelessRows("tenant-a",
                 "user-a", Set.of(), definition(100_000), Map.of(),
                 request(null, 200, null, List.of(), null, null,
@@ -686,7 +689,8 @@ class ReportPagelessPerfQaTest {
         var noRead = new ReportRenderService(
                 store(data(10), new AtomicInteger()),
                 ReportTestSupport.audit(new ArrayList<>()),
-                ReportTestSupport.gateAllowing(Set.of()));
+                ReportTestSupport.gateAllowing(Set.of()),
+                ReportTestSupport.policyStore());
         assertEquals(403, assertThrows(
                 ReportRenderService.RenderRefused.class,
                 () -> noRead.pagelessRows("tenant-a", "user-a",

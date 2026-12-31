@@ -192,6 +192,16 @@ public class ReportRenderService {
                 maxConcurrent, null, null);
     }
 
+    /** Test constructor: renderer/concurrency + policy store. */
+    public ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail, DataAccessGate gate,
+            ReportPolicyStore store, JasperReportRenderer renderer,
+            int maxConcurrent) {
+        this(recordStore, auditTrail, gate, renderer,
+                maxConcurrent, null, store);
+    }
+
     private ReportRenderService(
             com.example.spike.recordstore.api.RecordStore recordStore,
             AuditTrail auditTrail, DataAccessGate gate,

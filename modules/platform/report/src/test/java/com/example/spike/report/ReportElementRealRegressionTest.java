@@ -463,7 +463,7 @@ class ReportElementRealRegressionTest {
                 ReportTestSupport.audit(new ArrayList<>()),
                 ReportTestSupport.gateAllowing(Set.of(
                         Operation.EXPORT, Operation.READ)),
-                null);
+                ReportTestSupport.policyStore());
         var result = service.render("tenant-a", "user-a",
                 Set.of("access-design"), parent, Map.of(),
                 JasperReportRenderer.Format.PDF, "preview");

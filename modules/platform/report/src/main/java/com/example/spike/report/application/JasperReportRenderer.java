@@ -2608,8 +2608,21 @@ public final class JasperReportRenderer {
                 : new HashMap<>();
         page.put("watermark", SAMPLE_WATERMARK);
         marked.put("page", page);
-        return renderInternal(marked, rows, parameters, format, false,
-                Map.of(), true, java.util.Set.of());
+        byte[] out = renderInternal(marked, rows, parameters, format,
+                false, Map.of(), true, java.util.Set.of());
+        if (format == Format.CSV || format == Format.TEXT) {
+            // The diagonal watermark is a raster; text formats
+            // cannot carry it, so the sample marking rides as an
+            // explicit first line instead of vanishing.
+            byte[] mark = (SAMPLE_WATERMARK + "\n").getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8);
+            byte[] joined = new byte[mark.length + out.length];
+            System.arraycopy(mark, 0, joined, 0, mark.length);
+            System.arraycopy(out, 0, joined, mark.length,
+                    out.length);
+            return joined;
+        }
+        return out;
     }
 
     /** draftSample: chi cho preview/sample chua chon nguon du lieu. */
