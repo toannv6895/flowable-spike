@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 // BFF identity session handling: the backend owns authentication
 // (OIDC Authorization Code + PKCE, server-side session cookie). The
 // frontend only asks /api/identity/config + /me who is logged in,
@@ -41,7 +42,7 @@ export function csrfHeaders(): Record<string, string> {
 
 async function getJson(url: string): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetch(url, { credentials: 'same-origin' });
+    const response = await fetchWithTimeout(url, { credentials: 'same-origin' });
     if (!response.ok) return null;
     return (await response.json()) as Record<string, unknown>;
   } catch {
@@ -135,7 +136,7 @@ export function startSamlLogin(
 export async function logout(): Promise<void> {
   let logoutUrl: string | null = null;
   try {
-    const response = await fetch('/api/identity/logout', {
+    const response = await fetchWithTimeout('/api/identity/logout', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { ...csrfHeaders() },

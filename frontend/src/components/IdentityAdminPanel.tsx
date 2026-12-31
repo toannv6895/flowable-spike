@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { formatDateTime, t as tr } from '../i18n';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
@@ -123,7 +124,7 @@ const CLAIMS: { key: string; label: string }[] = [
 
 async function callBase<T>(identity: Identity, base: string, path: string,
   init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${base}${path}`, {
+  const response = await fetchWithTimeout(`${base}${path}`, {
     ...init,
     credentials: 'same-origin',
     headers: {

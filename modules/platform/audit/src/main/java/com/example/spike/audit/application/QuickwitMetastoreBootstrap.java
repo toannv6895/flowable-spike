@@ -1,5 +1,7 @@
 package com.example.spike.audit.application;
 
+import com.example.spike.kernel.concurrent.BoundedExecutors;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -50,12 +52,7 @@ public class QuickwitMetastoreBootstrap {
     private final String datasourceUsername;
     private final String datasourcePassword;
     private final ExecutorService executor =
-            Executors.newSingleThreadExecutor(runnable -> {
-                Thread thread = new Thread(runnable,
-                        "quickwit-metastore-bootstrap");
-                thread.setDaemon(true);
-                return thread;
-            });
+            BoundedExecutors.singleRejecting("quickwit-metastore-bootstrap", 1024);
 
     public QuickwitMetastoreBootstrap(
             QuickwitProperties properties,

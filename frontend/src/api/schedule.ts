@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import type { Identity } from './types';
 import { normalizeTenantId } from './types';
 import { csrfHeaders } from './identitySession';
@@ -42,7 +43,7 @@ async function request<T>(identity: Identity, path: string,
     ...csrfHeaders(),
     ...(init.body ? { 'Content-Type': 'application/json' } : {}),
   };
-  const response = await fetch(`/api/schedules${path}`,
+  const response = await fetchWithTimeout(`/api/schedules${path}`,
     { ...init, headers, credentials: 'same-origin' });
   if (response.status === 204) return undefined as T;
   const text = await response.text();

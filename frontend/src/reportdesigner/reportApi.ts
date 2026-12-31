@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { Identity } from "../api/types";
 import { sanitizeApiErrorMessage } from "../api/errorSanitize";
 import { identityHeaders } from "../formspike/api";
@@ -39,7 +40,7 @@ async function reportFetch(
 ): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`/api/report-templates${path}`, {
+    response = await fetchWithTimeout(`/api/report-templates${path}`, {
       credentials: "same-origin",
       headers: {
         ...identityHeaders(identity),

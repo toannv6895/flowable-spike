@@ -23,7 +23,7 @@ export async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: FetchWithTimeoutInit = {},
 ): Promise<Response> {
-  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal, ...rest } =
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal, cache, ...rest } =
     init;
   const signals: AbortSignal[] = [];
   if (signal) signals.push(signal);
@@ -34,7 +34,9 @@ export async function fetchWithTimeout(
       : signals.length === 1
         ? signals[0]
         : AbortSignal.any(signals);
-  return fetch(input, { ...rest, signal: merged });
+  // API responses must never be served stale from the HTTP cache
+  // (L54 freshness); callers may opt back in explicitly.
+  return fetch(input, { ...rest, cache: cache ?? 'no-store', signal: merged });
 }
 
 export function isTimeoutError(error: unknown): boolean {

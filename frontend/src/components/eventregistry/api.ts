@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../../api/http';
 // Client API cho Channel/Event: identity header như các module khác.
 import { t as tr } from '../../i18n';
 import { sanitizeApiErrorMessage } from '../../api/errorSanitize';
@@ -32,7 +33,7 @@ async function request<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${BASE}${path}`, {
+    response = await fetchWithTimeout(`${BASE}${path}`, {
       ...init,
       headers: {
         ...identityHeaders(identity),
@@ -121,7 +122,7 @@ export const eventApi = {
   deleteMapping: (identity: Identity, key: string) =>
     request<void>(identity, `/mappings/${enc(key)}`, { method: 'DELETE' }),
   mappingXmlSnippet: async (identity: Identity, key: string): Promise<string> => {
-    const response = await fetch(`${BASE}/mappings/${enc(key)}/xml-snippet`, {
+    const response = await fetchWithTimeout(`${BASE}/mappings/${enc(key)}/xml-snippet`, {
       headers: identityHeaders(identity),
     });
     if (!response.ok) {

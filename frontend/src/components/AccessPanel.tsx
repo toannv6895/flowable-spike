@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { formatDateTime, t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -17,7 +18,7 @@ import { Btn, CheckboxField, SelectField, TextAreaField, TextField } from '../ui
 
 async function call<T>(identity: Identity, path: string,
   init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api/identity/access${path}`, {
+  const response = await fetchWithTimeout(`/api/identity/access${path}`, {
     ...init, credentials: 'same-origin',
     headers: {
       'X-Tenant': identity.tenant || 'default',

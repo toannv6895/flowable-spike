@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import { t as tr } from '../i18n';
 import { csrfHeaders } from './identitySession';
 import { sanitizeApiErrorMessage } from './errorSanitize';
@@ -151,7 +152,7 @@ async function request<T>(
   };
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetchWithTimeout(path, {
       ...init,
       headers,
       credentials: 'same-origin',
@@ -274,7 +275,7 @@ export const recordReportsApi = {
   exportReport: async (identity: Identity, key: string,
     locale: string,
     filter?: Record<string, unknown> | null): Promise<Blob> => {
-    const response = await fetch(
+    const response = await fetchWithTimeout(
       `/api/record-reports/${enc(key)}/export?locale=${enc(locale)}`,
       {
         method: 'POST',

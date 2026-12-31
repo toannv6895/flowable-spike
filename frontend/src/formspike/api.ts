@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { t as tr } from '../i18n';
 import { sanitizeApiErrorMessage } from '../api/errorSanitize';
 import { friendlyError } from '../components/errorText';
@@ -97,7 +98,7 @@ export async function requestJson<T>(
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetchWithTimeout(url, {
       ...init,
       credentials: 'same-origin',
       headers: {
@@ -143,7 +144,7 @@ export async function requestBlob(
 ): Promise<{ blob: Blob; filename?: string }> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetchWithTimeout(url, {
       ...init,
       credentials: 'same-origin',
       headers: {
@@ -415,7 +416,7 @@ export const workApi = {
 export async function downloadFile(identity: Identity, file: FileRef): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(fileDownloadUrl(file.fileId), {
+    response = await fetchWithTimeout(fileDownloadUrl(file.fileId), {
       headers: identityHeaders(identity),
     });
   } catch {
@@ -628,7 +629,7 @@ export interface DocumentModel {
 export async function fetchBlob(identity: Identity, url: string): Promise<Blob> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetchWithTimeout(url, {
       credentials: 'same-origin',
       headers: identityHeaders(identity),
     });

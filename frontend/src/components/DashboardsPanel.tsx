@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Drawer, Input, Modal, Select, Space } from 'antd';
@@ -117,7 +118,7 @@ const FIELDS: Record<string, string[]> = {
 };
 
 async function api(identity: Identity, path: string, init?: RequestInit) {
-  const res = await fetch(path, {
+  const res = await fetchWithTimeout(path, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...identityHeaders(identity),
       ...csrfHeaders(), ...(init?.headers as object) },

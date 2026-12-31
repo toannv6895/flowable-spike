@@ -1,5 +1,7 @@
 package com.example.spike.eventregistry.relay;
 
+import com.example.spike.kernel.concurrent.BoundedExecutors;
+
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -46,11 +48,7 @@ public class EventOutboxRelay {
     private final EventDeliveryRepository repository;
     private final Map<String, EventDeliveryHandler> handlers;
     private final ExecutorService executor =
-            Executors.newSingleThreadExecutor(runnable -> {
-                Thread thread = new Thread(runnable, "event-outbox-relay");
-                thread.setDaemon(true);
-                return thread;
-            });
+            BoundedExecutors.single("event-outbox-relay", 1024);
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicLong sentTotal = new AtomicLong();
     private final AtomicLong failedTotal = new AtomicLong();

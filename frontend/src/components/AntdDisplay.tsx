@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { t as tr } from '../i18n';
 import {
   Suspense, lazy, useCallback, useEffect, useRef, useState,
@@ -737,7 +738,7 @@ function useBlobUrl(identity: Identity, url: string | undefined) {
     if (!url) return undefined;
     let alive = true;
     let objectUrl = '';
-    fetch(url, { headers: identityHeaders(identity) })
+    fetchWithTimeout(url, { headers: identityHeaders(identity) })
       .then(async (response) => {
         if (!response.ok) throw new Error('load failed');
         return response.blob();
@@ -1257,7 +1258,7 @@ export function AntdPageView(props: {
   const exportCsv = async () => {
     try {
       const url = pageExportCsvUrl(page.key) + (sorts ? `?sorts=${sorts}` : '');
-      const response = await fetch(url, { headers: identityHeaders(identity) });
+      const response = await fetchWithTimeout(url, { headers: identityHeaders(identity) });
       if (!response.ok) throw new Error('load failed');
       const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
@@ -2315,7 +2316,7 @@ function RichDataTable(props: {
       for (const [field, value] of Object.entries(columnFilters)) {
         if (value) query.set(`f_${field}`, value);
       }
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `${pageExportCsvUrl(props.pageKey)}?${query.toString()}`,
         { headers: identityHeaders(props.identity) });
       if (!response.ok) throw new Error('load failed');

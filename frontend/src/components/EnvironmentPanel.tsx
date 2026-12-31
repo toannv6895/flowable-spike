@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Identity } from '../api/types';
@@ -25,7 +26,7 @@ export function EnvironmentBanner() {
     null);
   useEffect(() => {
     let alive = true;
-    fetch('/api/identity/environment/current', {
+    fetchWithTimeout('/api/identity/environment/current', {
       credentials: 'same-origin',
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -88,7 +89,7 @@ const EMPTY = {
 
 async function call<T>(identity: Identity, path: string,
   init: RequestInit = {}): Promise<T> {
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `/api/identity/admin/environments${path}`, {
       ...init,
       credentials: 'same-origin',

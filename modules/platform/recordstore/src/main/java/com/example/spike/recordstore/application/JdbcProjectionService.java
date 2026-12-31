@@ -1,5 +1,7 @@
 package com.example.spike.recordstore.application;
 
+import com.example.spike.kernel.concurrent.BoundedExecutors;
+
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -108,12 +110,7 @@ public class JdbcProjectionService implements ProjectionApi {
     private final Deque<Long> lagSamplesMs = new ArrayDeque<>();
     private final AtomicBoolean polling = new AtomicBoolean();
     private final ExecutorService executor =
-            Executors.newSingleThreadExecutor(runnable -> {
-                Thread thread = new Thread(runnable,
-                        "record-projection-consumer");
-                thread.setDaemon(true);
-                return thread;
-            });
+            BoundedExecutors.single("record-projection-consumer", 1024);
     private volatile String lastExternalError;
 
     public JdbcProjectionService(DataSource dataSource,
