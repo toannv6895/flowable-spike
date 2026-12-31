@@ -217,6 +217,78 @@ class ReportFg2DevCHeaderTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void case02And16HeaderOneLine() {
+        assertHeaderOneLine(new String[][] {
+            {"stt", "STT", "8", "STRING"},
+            {"tenhang", "Tên hàng hóa, dịch vụ", "37", "STRING"},
+            {"dvt", "Đơn vị tính", "14", "STRING"},
+            {"soluong", "Số lượng", "12", "NUMBER"},
+            {"dongia", "Đơn giá", "17", "MONEY"},
+            {"thuesuat", "Thuế suất", "12", "STRING"},
+            {"chua", "Thành tiền chưa có thuế GTGT", "48", "MONEY"},
+            {"thue", "Tiền thuế GTGT", "17", "MONEY"},
+            {"co", "Thành tiền có thuế GTGT", "22", "MONEY"}},
+            Map.of("stt", "1", "tenhang", "Hàng hóa A",
+                    "dvt", "Cái", "soluong", 2, "dongia", 1000000,
+                    "thuesuat", "10%", "chua", 2000000,
+                    "thue", 200000, "co", 2200000),
+            "tenhang", "chua");
+        assertHeaderOneLine(new String[][] {
+            {"stt", "STT (No)", "11", "STRING"},
+            {"ten", "Tên hàng hóa (Name of goods)", "51", "STRING"},
+            {"dvt", "Đơn vị tính (Unit of measurement)", "16",
+                    "STRING"},
+            {"sl", "Số lượng (Quantity)", "16", "NUMBER"},
+            {"dongia", "Đơn giá (Unit price)", "18", "MONEY"},
+            {"thuesuat", "Thuế suất (Tax rate)", "16", "STRING"},
+            {"ttchua", "Thành tiền chưa có thuế GTGT "
+                    + "(Amount excluding VAT)", "23", "MONEY"},
+            {"ttvat", "Tiền thuế GTGT (VAT)", "16", "MONEY"},
+            {"ttco", "Thành tiền có thuế GTGT "
+                    + "(Amount including VAT)", "19", "MONEY"}},
+            Map.of("stt", "1", "ten", "Hàng hóa A", "dvt", "Cái",
+                    "sl", 2, "dongia", 1000000, "thuesuat", "10%",
+                    "ttchua", 2000000, "ttvat", 200000,
+                    "ttco", 2200000),
+            "ten");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertHeaderOneLine(String[][] spec,
+            Map<String, Object> row, String... keys) {
+        Map<String, Object> def = def(spec);
+        Map<String, Object> element = (Map<String, Object>) ((List<?>)
+                ((Map<?, ?>) ((List<?>) def.get("bands")).get(0))
+                        .get("elements")).get(0);
+        ((Map<String, Object>) element.get("table")).put("style",
+                Map.of("fontSizePt", 9, "cellPaddingPt", 2));
+        Map<String, ReportContentProfile.ColumnContent> profile =
+                ReportContentProfile.profile(def, List.of(row),
+                        java.util.Set.of())
+                        .getOrDefault("t", Map.of());
+        profile.forEach((k, v) -> System.out.println(
+                "CNEXT PROFILE " + k + " desired=" + v.desiredMm()
+                + " headerFit=" + v.headerFitMm()));
+        List<Map<String, Object>> fields = (List<Map<String, Object>>)
+                ((Map<String, Object>) def.get("dataset"))
+                        .get("fields");
+        var parsed = ReportTableLayout.parse(
+                element, fields, 273, 0, 0, profile);
+        parsed.result().leaves().forEach(leaf -> System.out.println(
+                "CNEXT LEAF " + leaf.key() + " w=" + leaf.widthMm()
+                + " headerLines=" + leaf.headerLines()
+                + " headerFontPt=" + leaf.headerFontPt()));
+        for (String key : keys) {
+            var leaf = parsed.result().leaves().stream()
+                    .filter(l -> l.key().equals(key)).findFirst()
+                    .orElseThrow();
+            assertEquals(1, leaf.headerLines(),
+                    key + " one line, w=" + leaf.widthMm());
+        }
+    }
+
+    @Test
     void fitHeaderFontShrinksAboveReadableFloor() {
         double fitted = ReportColumnLayout.fitHeaderFontPt(
                 "Mã hóa đơn", 28, 1.41, 14.4);

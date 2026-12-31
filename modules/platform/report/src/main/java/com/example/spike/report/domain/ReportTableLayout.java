@@ -594,8 +594,8 @@ public final class ReportTableLayout {
             double authored = column.get("preferredWidth") != null
                     ? lengthMm(map(column.get("preferredWidth")))
                     : lengthMm(map(column.get("width")));
-            double desired = Math.max(authored,
-                    Math.min(c.headerMm(), 45));
+            double desired = Math.max(authored, Math.max(
+                    Math.min(c.headerMm(), 45), c.headerFitMm()));
             out.put(key, new ReportContentProfile.ColumnContent(
                     desired, Math.min(c.floorMm(), authored),
                     c.numeric(), c.headerMm(), c.headerFloorMm(),

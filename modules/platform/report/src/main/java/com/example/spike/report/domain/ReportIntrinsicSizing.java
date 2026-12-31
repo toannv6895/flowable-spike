@@ -44,6 +44,9 @@ public final class ReportIntrinsicSizing {
     public static final double MAX_FLOOR_MM = 28.0;
     /** Cap for a header's desired width before it wraps. */
     public static final double MAX_HEADER_DESIRED_MM = 45.0;
+    /** Feasible one-line header cap at the 7.5pt shrink floor
+     *  (FE mirror): cap applies at floor size, not authored. */
+    public static final double MAX_HEADER_FIT_MM = 50.0;
     /** Scale-font floor ratio for one-line numeric values. */
     public static final double NUMERIC_FLOOR_RATIO = 0.45;
     /** Absolute floor for a numeric column, mm. */
@@ -240,9 +243,15 @@ public final class ReportIntrinsicSizing {
         double headerDesired = Math.min(header.maxContentMm()
                 + headerSafetyMm(headerFontPt),
                 MAX_HEADER_DESIRED_MM);
-        double desired = oneLine
+        double headerFitRaw = measure(headerLabel, boldHeader,
+                Math.min(headerFontPt, 7.5), paddingMm, false)
+                .maxContentMm()
+                + headerSafetyMm(Math.min(headerFontPt, 7.5));
+        double headerFit = headerFitRaw <= MAX_HEADER_FIT_MM
+                ? headerFitRaw : 0;
+        double desired = Math.max(oneLine
                 ? Math.max(maxContent, headerDesired)
-                : Math.max(p95, headerDesired);
+                : Math.max(p95, headerDesired), headerFit);
         // Header min-content is a hard floor even for numeric
         // columns: the scale-font ratio may shrink a long amount,
         // but it must never crush "Số lượng" below its longest
@@ -259,19 +268,8 @@ public final class ReportIntrinsicSizing {
         // DEV-C: header widths ceil to 0.1mm: rounding down
         // funded an exact-fit header 0.04mm short and print
         // wrapped it (Thanh tien 23.5mm, headerLines=2).
-        // One-line header width at the 7.5pt shrink floor:
-        // donor keep-bound so content redistribution cannot
-        // starve a text column below a printable one-line
-        // header (G2 case02). 0 when even the shrunk header
-        // exceeds the 45mm feasible cap (wrap by design).
-        double headerFull = header.maxContentMm()
-                + headerSafetyMm(headerFontPt);
-        double fitPt = Math.min(headerFontPt, 7.5);
-        double headerFit = headerFull <= MAX_HEADER_DESIRED_MM
-                ? measure(headerLabel, boldHeader, fitPt,
-                        paddingMm, false).maxContentMm()
-                        + headerSafetyMm(fitPt)
-                : 0;
+        // headerFit computed above: 0 when even the shrunk
+        // header exceeds the 50mm feasible cap (wrap by design).
         return new ColumnIntrinsic(round1(minContent),
                 round1(maxContent), round1(p95), round1(floor),
                 ceil1(desired), oneLine,
