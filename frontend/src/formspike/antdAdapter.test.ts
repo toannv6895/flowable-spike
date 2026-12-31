@@ -3,6 +3,7 @@ import {
   ALL_COMPONENT_TYPES, collectPayload, createInstancePayload,
   effectiveDatasource, fieldNames, isDatasourceComplete, formVariables, isDisabled, isRequired,
   isVisible, normalizeDatasource, pageSortsParam, parseFormDefinition,
+  resolveComponentState,
   parseScriptAction, safeHref, serviceRequestBody, userEventPayload,
 } from './antdAdapter';
 import { FormSchema, loanForm } from './schema';
@@ -59,6 +60,43 @@ describe('antd adapter: condition semantics', () => {
     expect(isVisible(collateral, { amount: 200000 })).toBe(true);
     expect(isRequired(collateral, { amount: 200000 })).toBe(true);
     expect(isRequired(collateral, { amount: 10 })).toBe(false);
+  });
+  it('P2-T3 precedence vét cạn 128/128 tổ hợp Hiện/Bật/Bắt buộc', () => {
+    // 7 biến boolean: ignored, visibleWhen, enabledWhen, disabled
+    // tĩnh, required tĩnh, requiredWhen, container cha tắt.
+    // Oracle: ignored/ẩn/tắt => không bắt buộc; còn lại required =
+    // tĩnh OR requiredWhen. Denominator 2^7 = 128, chạy đủ.
+    const cond = (variable: string) => ({
+      op: 'eq' as const, variable, value: true,
+    });
+    let ran = 0;
+    for (let mask = 0; mask < 128; mask += 1) {
+      const [ignored, vis, en, dis, req, reqWhen, parentOff] =
+        [0, 1, 2, 3, 4, 5, 6].map((bit) => Boolean(mask & (1 << bit)));
+      const c = {
+        id: 'x', type: 'text' as const, label: 'X', variable: 'x',
+        ignored, disabled: dis, required: req,
+        visibleWhen: cond('v'), enabledWhen: cond('e'),
+        requiredWhen: cond('r'),
+      };
+      const values = { v: vis, e: en, r: reqWhen };
+      const state = resolveComponentState(
+        c, values, { enabled: !parentOff });
+      const expectVisible = !ignored && vis;
+      const expectEnabled = expectVisible && en && !dis && !parentOff;
+      const expectRequired = expectEnabled && (req || reqWhen);
+      expect(state).toEqual({
+        visible: expectVisible,
+        enabled: expectEnabled,
+        required: expectRequired,
+      });
+      // isRequired (không container) khớp cùng oracle khi cha bật.
+      if (!parentOff) {
+        expect(isRequired(c, values)).toBe(expectRequired);
+      }
+      ran += 1;
+    }
+    expect(ran).toBe(128);
   });
   it('enabledWhen/disabled/ignored', () => {
     const c = {

@@ -54,12 +54,13 @@ describe('P1-C responsive + token layout', () => {
     expect(designSystem).toContain("'--ds-builder-palette-w'");
     expect(designSystem).toContain("'--ds-builder-inspector-w'");
     // >=1280 shell P1-A so huu luoi 252/320 + resize; token inspector 320.
-    expect(builder).toContain('var(--pf-left,252px)');
-    expect(builder).toContain('var(--pf-right,320px)');
+    expect(builder).toContain('var(--ds-builder-palette-w)');
+    expect(builder).toContain('var(--ds-builder-inspector-w)');
     expect(designSystem).toContain('builderInspector: 320');
     expect(styles).toContain('@media (min-width:900px) and (max-width:1279px)');
     expect(styles).toContain('var(--ds-builder-palette-w)');
     expect(styles).not.toContain('--pf-');
+    expect(builder).not.toContain('--pf-');
   });
 
   it('cascade builder-layout không còn định nghĩa grid chết 200/240/216', () => {

@@ -268,10 +268,48 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
-/** Tìm palette theo tên vi/en/type, matcher chung searchText (không dấu). */
+
+/**
+ * P2-T2: từ đồng nghĩa tìm kiếm palette — MỘT dictionary duy nhất
+ * (VI không dấu + EN), không rải synonym ở component/i18n. Nhãn hiển
+ * thị vẫn là PALETTE.label (một thuật ngữ chính); synonym chỉ để tìm.
+ * "doan dai" -> textarea (nhãn ngắn Đoạn dài), "cccd/can cuoc" ->
+ * masked (nhập theo mẫu) + text.
+ */
+export const PALETTE_SYNONYMS: Partial<Record<ComponentType, string>> = {
+  textarea: 'doan dai van ban dai ghi chu nhieu dong mo ta long text multiline note description',
+  text: 'cccd can cuoc cmnd chung minh so dinh danh ho ten identity id card name',
+  masked: 'cccd can cuoc cmnd chung minh so dinh danh mau format identity id card mask pattern',
+  number: 'so luong tien gia numeric amount',
+  currency: 'tien so tien vnd money amount',
+  date: 'lich ngay thang nam calendar',
+  dateRange: 'khoang ngay tu ngay den ngay calendar range',
+  file: 'dinh kem tai len upload attachment',
+  signature: 'ky ten chu ky sign',
+  select: 'dropdown chon mot danh sach',
+  multiSelect: 'dropdown chon nhieu',
+  checkbox: 'tich chon yes no dung sai',
+  switch: 'bat tat on off toggle',
+  userPicker: 'chon nguoi dung nhan vien assignee',
+  datatable: 'bang du lieu danh sach table grid',
+  kpi: 'chi so thong ke so lieu metric',
+  chart: 'bieu do do thi graph',
+  heading: 'tieu de muc title',
+  image: 'hinh anh anh picture photo',
+};
+
+/** Tìm palette: nhãn đầy đủ + nhãn ngắn + nhóm + synonym, không dấu. */
 export function searchPalette(query:string, modelType:'form'|'page'='form'): PaletteItem[] {
-  return paletteFor(modelType).filter((i) =>
-    matchesSearch(`${i.label.vi} ${i.label.en} ${i.type}`, query));
+  return paletteFor(modelType).filter((i) => {
+    const group = PALETTE_GROUPS.find((g) => g.id === paletteGroupOf(i.type));
+    const haystack = [
+      i.label.vi, i.label.en, i.type,
+      shortPaletteLabel(i, 'vi'), shortPaletteLabel(i, 'en'),
+      group?.label.vi ?? '', group?.label.en ?? '',
+      PALETTE_SYNONYMS[i.type] ?? '',
+    ].join(' ');
+    return matchesSearch(haystack, query);
+  });
 }
 export function paletteGroupOf(type:ComponentType):PaletteGroupId{
   return PALETTE_GROUPS.find(g=>g.types.includes(type))?.id ?? 'display';

@@ -111,13 +111,43 @@ export function isVisible(
   return evaluateCondition(c.visibleWhen, scoped, true, options);
 }
 
+/**
+ * P2-T3: MỘT nguồn sự thật precedence Hiện/Bật/Bắt buộc, khớp
+ * validateComponents (validation.ts) và backend suppressRequired:
+ *   ignored > ẩn (visibleWhen sai) > tắt (disabled tĩnh, enabledWhen
+ *   sai, hoặc container/section cha tắt) > bắt buộc (required tĩnh
+ *   HOẶC requiredWhen đúng).
+ * Field ẩn/tắt/bỏ-qua không bao giờ bắt buộc; required tĩnh không
+ * bị requiredWhen sai huỷ (OR, không phải ghi đè).
+ */
+export interface ComponentState {
+  visible: boolean;
+  enabled: boolean;
+  required: boolean;
+}
+
+export function resolveComponentState(
+  c: FormComponent, values: Values,
+  inherited: { visible?: boolean; enabled?: boolean } = {},
+  currentUser = '', options?: ExpressionOptions,
+): ComponentState {
+  const visible = !c.ignored
+    && inherited.visible !== false
+    && isVisible(c, values, currentUser, options);
+  const enabled = visible
+    && inherited.enabled !== false
+    && !isDisabled(c, values, options);
+  const required = enabled && (Boolean(c.required)
+    || (c.requiredWhen
+      ? evaluateCondition(c.requiredWhen, values, false, options)
+      : false));
+  return { visible, enabled, required };
+}
+
 export function isRequired(
   c: FormComponent, values: Values, options?: ExpressionOptions,
 ): boolean {
-  if (c.ignored || c.disabled) return false;
-  if (c.required) return true;
-  return c.requiredWhen
-    ? evaluateCondition(c.requiredWhen, values, false, options) : false;
+  return resolveComponentState(c, values, {}, '', options).required;
 }
 
 export function isDisabled(
