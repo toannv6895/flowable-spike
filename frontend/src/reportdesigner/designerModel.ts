@@ -2521,8 +2521,13 @@ export function fitContentToPage(
   def: ReportDefinition,
 ): ReportDefinition {
   const oldPrintable = printableWidthMm(def);
+  // Authored wide margins (>12mm, e.g. 22/29mm matching a narrow
+  // reference form) are intent, not slack: FIT must not override
+  // them to 10mm (slice A case09/11 finding). Only default/narrow
+  // margins (<=12mm) narrow to 10mm as before.
   const shrink = (len: ReturnType<typeof mm>) =>
-    len.unit === "mm" && len.value > 10 ? mm(10) : len;
+    len.unit === "mm" && len.value > 10 && len.value <= 12
+      ? mm(10) : len;
   const m = def.page.margins;
   let next: ReportDefinition = { ...def, page: { ...def.page,
     margins: { top: shrink(m.top), bottom: shrink(m.bottom),
