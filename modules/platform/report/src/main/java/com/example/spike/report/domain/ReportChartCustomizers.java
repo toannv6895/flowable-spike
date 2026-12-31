@@ -18,6 +18,10 @@ import org.jfree.chart.renderer.category.LineAndShapeRenderer;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
+import java.text.DecimalFormat;
+import java.text.FieldPosition;
+import java.text.NumberFormat;
+import java.text.ParsePosition;
 
 /**
  * JFreeChart customisers (via jasperreports-charts, LGPL, already the
@@ -44,6 +48,35 @@ public final class ReportChartCustomizers {
                 ring.setLabelFont(new Font("DejaVu Sans", Font.PLAIN, 10));
                 ring.setBackgroundPaint(Color.WHITE);
                 ring.setOutlineVisible(false);
+                // Flat modern ring: JFree defaults print a grey
+                // drop shadow + yellow label box the designer
+                // never showed (case08 donut chrome).
+                ring.setShadowPaint(null);
+                ring.setLabelBackgroundPaint(null);
+                ring.setLabelOutlinePaint(null);
+                ring.setLabelShadowPaint(null);
+                ring.setSimpleLabels(false);
+                ring.setSectionDepth(0.30);
+                ring.setInteriorGap(0.02);
+                ring.setLabelGap(0.01);
+                ring.setLabelFont(new Font("SansSerif", Font.PLAIN, 9));
+                chart.setBorderVisible(false);
+                chart.setBackgroundPaint(Color.WHITE);
+                applyTitle(chart, jrChart);
+                String center = jrChart.getPropertiesMap()
+                        .getProperty("ux28.centerLabel");
+                if (center != null && !center.isBlank()) {
+                    ring.setCenterTextMode(org.jfree.chart.plot
+                            .CenterTextMode.FIXED);
+                    // Single-line designer input: literal \n
+                    // in the authored label means a line break.
+                    ring.setCenterText(
+                            center.replace("\\n", "\n"));
+                    ring.setCenterTextFont(new Font(
+                            "DejaVu Sans", Font.BOLD, 11));
+                    ring.setCenterTextColor(
+                            Color.decode("#1f2937"));
+                }
                 ring.setSectionOutlinesVisible(true);
                 ring.setDefaultSectionOutlinePaint(Color.WHITE);
                 ring.setDefaultSectionOutlineStroke(new BasicStroke(1.5f));
@@ -69,12 +102,140 @@ public final class ReportChartCustomizers {
                 if ("true".equals(jrChart.getPropertiesMap()
                         .getProperty("ux28.showDataLabels"))) {
                     ring.setLabelGenerator(
-                            new StandardPieSectionLabelGenerator(
-                                    "{0}: {1}"));
+                            pieLabelGenerator(jrChart));
+                } else {
+                    ring.setLabelGenerator(null);
                 }
+                applyStartAngle(ring, jrChart);
                 swapPlot(chart, pie, ring);
+                // Legend items were built from the pie plot with
+                // the default palette (red dot beside a blue
+                // ring); rebuild from the ring so the marker
+                // paint is the authored section colour.
+                if (chart.getLegend() != null) {
+                    var old = chart.getLegend();
+                    var legend = new org.jfree.chart.title
+                            .LegendTitle(ring);
+                    legend.setPosition(old.getPosition());
+                    legend.setItemFont(new Font(
+                            "DejaVu Sans", Font.PLAIN, 10));
+                    legend.setBackgroundPaint(Color.WHITE);
+                    legend.setFrame(org.jfree.chart.block
+                            .BlockBorder.NONE);
+                    chart.removeLegend();
+                    chart.addLegend(legend);
+                }
             }
         }
+    }
+
+    /** Authored pie/doughnut start angle (degrees). */
+    static void applyStartAngle(PiePlot pie, JRChart jrChart) {
+        String angle = jrChart.getPropertiesMap()
+                .getProperty("ux28.startAngle");
+        if (angle == null) {
+            return;
+        }
+        try {
+            pie.setStartAngle(Double.parseDouble(angle));
+        } catch (NumberFormatException ignored) {
+            // validator fences numbers
+        }
+    }
+
+    /** Authored title alignment (LEFT/CENTER/RIGHT). */
+    static void applyTitle(JFreeChart chart, JRChart jrChart) {
+        String align = jrChart.getPropertiesMap()
+                .getProperty("ux28.titleAlign");
+        if (align == null || chart.getTitle() == null) {
+            return;
+        }
+        var horizontal = switch (align) {
+            case "LEFT" -> org.jfree.chart.ui
+                    .HorizontalAlignment.LEFT;
+            case "RIGHT" -> org.jfree.chart.ui
+                    .HorizontalAlignment.RIGHT;
+            default -> org.jfree.chart.ui
+                    .HorizontalAlignment.CENTER;
+        };
+        chart.getTitle().setHorizontalAlignment(horizontal);
+        chart.getTitle().setTextAlignment(horizontal);
+    }
+
+    /** Pie/doughnut label shape: VALUE (default legacy
+     *  category: value), PERCENT, CATEGORY_VALUE,
+     *  CATEGORY_PERCENT. */
+    static StandardPieSectionLabelGenerator pieLabelGenerator(
+            JRChart jrChart) {
+        String format = jrChart.getPropertiesMap()
+                .getProperty("ux28.dataLabelFormat");
+        DecimalFormat value = new DecimalFormat("#,##0.##");
+        DecimalFormat percent = new DecimalFormat("0%");
+        return switch (format == null ? "" : format) {
+            case "PERCENT" -> new StandardPieSectionLabelGenerator(
+                    "{2}", value, percent);
+            case "CATEGORY_PERCENT" ->
+                    new StandardPieSectionLabelGenerator(
+                            "{0}: {2}", value, percent);
+            case "VALUE" -> new StandardPieSectionLabelGenerator(
+                    "{1}", value, percent);
+            default -> new StandardPieSectionLabelGenerator(
+                    "{0}: {1}", value, percent);
+        };
+    }
+
+    /** DecimalFormat pattern over value/divisor, so an axis
+     *  authored "#,##0\"k\"" + divisor 1000 prints 700k
+     *  instead of 700.000 (mobile sales chart axis). */
+    static NumberFormat axisFormat(JRChart jrChart) {
+        String pattern = jrChart.getPropertiesMap()
+                .getProperty("ux28.valueAxisFormat");
+        String divisor = jrChart.getPropertiesMap()
+                .getProperty("ux28.valueAxisDivisor");
+        if (pattern == null && divisor == null) {
+            return null;
+        }
+        DecimalFormat base;
+        try {
+            base = new DecimalFormat(
+                    pattern == null ? "#,##0" : pattern);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        double scale = 1;
+        try {
+            if (divisor != null) {
+                scale = Double.parseDouble(divisor);
+            }
+        } catch (NumberFormatException ignored) {
+            // validator fences numbers
+        }
+        if (!(scale > 0) || scale == 1) {
+            return base;
+        }
+        double divisorValue = scale;
+        return new NumberFormat() {
+            @Override
+            public StringBuffer format(double number,
+                    StringBuffer toAppendTo,
+                    FieldPosition pos) {
+                return base.format(number / divisorValue,
+                        toAppendTo, pos);
+            }
+            @Override
+            public StringBuffer format(long number,
+                    StringBuffer toAppendTo,
+                    FieldPosition pos) {
+                return format((double) number, toAppendTo, pos);
+            }
+            @Override
+            public Number parse(String source,
+                    ParsePosition parsePosition) {
+                Number parsed = base.parse(source, parsePosition);
+                return parsed == null ? null
+                        : parsed.doubleValue() * divisorValue;
+            }
+        };
     }
 
     /** Authored series colours stamped by the compiler. */
@@ -121,6 +282,10 @@ public final class ReportChartCustomizers {
     static void applyValueAxis(CategoryPlot plot,
             JRChart jrChart) {
         if (plot.getRangeAxis() instanceof NumberAxis na) {
+            NumberFormat format = axisFormat(jrChart);
+            if (format != null) {
+                na.setNumberFormatOverride(format);
+            }
             String step = jrChart.getPropertiesMap()
                     .getProperty("ux28.valueAxisStep");
             String min = jrChart.getPropertiesMap()
@@ -235,6 +400,7 @@ public final class ReportChartCustomizers {
         @Override
         public void customize(JFreeChart chart, JRChart jrChart) {
             if (chart.getPlot() instanceof CategoryPlot plot) {
+                applyTitle(chart, jrChart);
                 applyValueAxis(plot, jrChart);
                 applyCategoryLabels(plot, jrChart);
             }
@@ -280,19 +446,47 @@ public final class ReportChartCustomizers {
                     jrChart.getPropertiesMap()
                             .getProperty("ux28.showDataLabels"));
             java.util.List<Color> paints = seriesPaints(jrChart);
+            applyTitle(chart, jrChart);
+            chart.setBorderVisible(false);
+            chart.setBackgroundPaint(Color.WHITE);
             if (chart.getPlot() instanceof CategoryPlot plot) {
                 applyValueAxis(plot, jrChart);
                 applyCategoryLabels(plot, jrChart);
                 boolean gridlines = "true".equals(
                         jrChart.getPropertiesMap()
                                 .getProperty("ux28.showGridlines"));
+                // showGridlines is documented as value-axis
+                // gridlines; domain gridlines + plot outline
+                // were engine chrome the designer never showed.
                 plot.setRangeGridlinesVisible(gridlines);
-                plot.setDomainGridlinesVisible(gridlines);
+                plot.setDomainGridlinesVisible(false);
+                plot.setOutlineVisible(false);
+                plot.setBackgroundPaint(Color.WHITE);
                 if (gridlines) {
                     plot.setRangeGridlinePaint(
-                            Color.decode("#d1d5db"));
-                    plot.setDomainGridlinePaint(
                             Color.decode("#e5e7eb"));
+                }
+                plot.getDomainAxis().setAxisLinePaint(
+                        Color.decode("#d1d5db"));
+                plot.getRangeAxis().setAxisLinePaint(
+                        Color.decode("#d1d5db"));
+                plot.getDomainAxis().setTickMarkPaint(
+                        Color.decode("#d1d5db"));
+                plot.getRangeAxis().setTickMarkPaint(
+                        Color.decode("#d1d5db"));
+                String barRatio = jrChart.getPropertiesMap()
+                        .getProperty("ux28.barWidthRatio");
+                if (barRatio != null && plot.getRenderer()
+                        instanceof org.jfree.chart.renderer
+                                .category.BarRenderer bar) {
+                    try {
+                        double ratio = Double.parseDouble(barRatio);
+                        if (ratio >= 0.1 && ratio <= 1) {
+                            bar.setItemMargin(1 - ratio);
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // validator fences numbers
+                    }
                 }
                 var renderer = plot.getRenderer();
                 for (int i = 0; i < paints.size(); i++) {
@@ -302,8 +496,12 @@ public final class ReportChartCustomizers {
                     // R9: headroom so the max bar's data label
                     // is not clipped at the plot top (preview+PDF).
                     plot.getRangeAxis().setUpperMargin(0.18);
+                    NumberFormat labelFormat = axisFormat(jrChart);
                     renderer.setDefaultItemLabelGenerator(
-                            new StandardCategoryItemLabelGenerator());
+                            labelFormat == null
+                                    ? new StandardCategoryItemLabelGenerator()
+                                    : new StandardCategoryItemLabelGenerator(
+                                            "{2}", labelFormat));
                     renderer.setDefaultItemLabelsVisible(true);
                     renderer.setDefaultItemLabelFont(
                             new Font("DejaVu Sans", Font.PLAIN, 8));
@@ -320,6 +518,16 @@ public final class ReportChartCustomizers {
                     renderer.setDefaultItemLabelsVisible(true);
                 }
             } else if (chart.getPlot() instanceof PiePlot pie) {
+                pie.setShadowPaint(null);
+                pie.setLabelBackgroundPaint(null);
+                pie.setLabelOutlinePaint(null);
+                pie.setLabelShadowPaint(null);
+                pie.setSimpleLabels(false);
+                pie.setInteriorGap(0.02);
+                pie.setLabelGap(0.01);
+                pie.setOutlineVisible(false);
+                pie.setBackgroundPaint(Color.WHITE);
+                applyStartAngle(pie, jrChart);
                 if (pie.getDataset() != null) {
                     int i = 0;
                     for (Object key : pie.getDataset().getKeys()) {
@@ -330,11 +538,8 @@ public final class ReportChartCustomizers {
                         i++;
                     }
                 }
-                if (labels) {
-                    pie.setLabelGenerator(
-                            new StandardPieSectionLabelGenerator(
-                                    "{0}: {1}"));
-                }
+                pie.setLabelGenerator(labels
+                        ? pieLabelGenerator(jrChart) : null);
             }
         }
     }

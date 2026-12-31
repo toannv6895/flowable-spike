@@ -650,13 +650,8 @@ public final class JasperReportRenderer {
             return -1;
         }
         Map<String, Object> page = asMap(definition.get("page"));
-        double[] size = switch (String.valueOf(page.get("size"))) {
-            case "A3" -> new double[] {297, 420};
-            case "A5" -> new double[] {148, 210};
-            case "LETTER" -> new double[] {216, 279};
-            case "LEGAL" -> new double[] {216, 356};
-            default -> new double[] {210, 297};
-        };
+        double[] size = com.example.spike.report.domain
+                .ReportPageLayout.sizeMm(page);
         boolean landscape = "LANDSCAPE".equals(
                 String.valueOf(page.get("orientation")));
         double pageHeight = landscape ? size[0] : size[1];

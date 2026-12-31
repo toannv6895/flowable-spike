@@ -144,6 +144,21 @@ export type ChartProps = {
   valueAxisMax?: number;
   /** Series colours in order (hex); absent = engine palette. */
   seriesColors?: string[];
+  /** Chart title alignment; absent = CENTER (engine). */
+  titleAlign?: "LEFT" | "CENTER" | "RIGHT";
+  /** Value-axis tick pattern over value/divisor, e.g.
+   *  #,##0"k" with divisor 1000 prints 700k. */
+  valueAxisFormat?: string;
+  valueAxisDivisor?: number;
+  /** Data label shape; PERCENT forms are pie/doughnut only. */
+  dataLabelFormat?: "VALUE" | "PERCENT" | "CATEGORY_VALUE"
+    | "CATEGORY_PERCENT";
+  /** Doughnut centre text (e.g. total); doughnut only. */
+  centerLabel?: string;
+  /** Bar width as a fraction of its category slot (0.1..1). */
+  barWidthRatio?: number;
+  /** Pie/doughnut start angle degrees; absent = engine 90. */
+  startAngle?: number;
 };
 
 /** R6 image frame: fit mode eaten by the Jasper compiler
@@ -1011,7 +1026,11 @@ export type ReportDefinition = {
   locale: string;
   timezone?: string;
   page: {
-    size: "A3" | "A4" | "A5" | "LETTER" | "LEGAL";
+    size: "A3" | "A4" | "A5" | "LETTER" | "LEGAL" | "CUSTOM";
+    /** CUSTOM paper width/height mm (30..1000, server mirror
+     *  ReportPageLayout); absent on preset sizes. */
+    widthMm?: number;
+    heightMm?: number;
     orientation: "PORTRAIT" | "LANDSCAPE";
     margins: { top: Length; right: Length; bottom: Length; left: Length };
     watermark?: string;
@@ -1071,8 +1090,16 @@ export const PAGE_MM: Record<string, [number, number]> = {
   LEGAL: [216, 356],
 };
 
+export const CUSTOM_PAGE_MIN_MM = 30;
+export const CUSTOM_PAGE_MAX_MM = 1000;
+
 export function pageSizeMm(def: ReportDefinition): [number, number] {
-  const [w, h] = PAGE_MM[def.page.size] ?? PAGE_MM.A4;
+  const valid = (v?: number) => v != null && Number.isFinite(v)
+    && v >= CUSTOM_PAGE_MIN_MM && v <= CUSTOM_PAGE_MAX_MM;
+  const [w, h] = def.page.size === "CUSTOM"
+      && valid(def.page.widthMm) && valid(def.page.heightMm)
+    ? [def.page.widthMm!, def.page.heightMm!] as [number, number]
+    : PAGE_MM[def.page.size] ?? PAGE_MM.A4;
   return def.page.orientation === "LANDSCAPE" ? [h, w] : [w, h];
 }
 

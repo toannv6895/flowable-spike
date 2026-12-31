@@ -79,12 +79,6 @@ public final class ReportFlowLayout {
             "TABLE", "CHART", "MATRIX", "CROSSTAB", "IMAGE",
             "BARCODE", "QR_CODE", "CONTAINER", "SUBREPORT",
             "MAP", "GAUGE", "SPARKLINE", "TOC");
-    private static final Map<String, double[]> PAGE_MM = Map.of(
-            "A4", new double[]{210, 297},
-            "A3", new double[]{297, 420},
-            "A5", new double[]{148, 210},
-            "LETTER", new double[]{216, 279},
-            "LEGAL", new double[]{216, 356});
 
     public record Diagnostic(String code, String path, String message) {
     }
@@ -132,8 +126,7 @@ public final class ReportFlowLayout {
 
     public static double printableWidthMm(Map<String, Object> definition) {
         Map<String, Object> page = map(definition.get("page"));
-        double[] size = PAGE_MM.getOrDefault(str(page.get("size")),
-                PAGE_MM.get("A4"));
+        double[] size = ReportPageLayout.sizeMm(page);
         boolean landscape = "LANDSCAPE".equals(str(page.get("orientation")));
         double width = landscape ? size[1] : size[0];
         Map<String, Object> margins = map(page.get("margins"));

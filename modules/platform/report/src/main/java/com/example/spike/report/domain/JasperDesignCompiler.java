@@ -136,12 +136,6 @@ public final class JasperDesignCompiler {
      */
     public static final String FONT_FAMILY = "Report Sans";
     private static final double MM_TO_PT = 72.0 / 25.4;
-    private static final Map<String, double[]> PAGE_MM = Map.of(
-            "A3", new double[]{297, 420},
-            "A4", new double[]{210, 297},
-            "A5", new double[]{148, 210},
-            "LETTER", new double[]{216, 279},
-            "LEGAL", new double[]{216, 356});
     private static final String DOMAIN = "com.example.spike.report.domain.";
 
     private final JasperExpressionCompiler expressions = new JasperExpressionCompiler();
@@ -431,11 +425,15 @@ public final class JasperDesignCompiler {
      *  solver proves the columns fit landscape but not portrait. */
     private boolean landscapeFlip(Map<String, Object> definition) {
         Map<String, Object> page = map(definition.get("page"));
-        if ("LANDSCAPE".equals(str(page.get("orientation")))) {
+        if ("LANDSCAPE".equals(str(page.get("orientation")))
+                // CUSTOM is authored exact geometry (receipt/
+                // mobile): a wide table must shrink/wrap, never
+                // silently rotate the page the author sized.
+                || ReportPageLayout.CUSTOM.equals(
+                        str(page.get("size")))) {
             return false;
         }
-        double[] size = PAGE_MM.getOrDefault(str(page.get("size")),
-                PAGE_MM.get("A4"));
+        double[] size = ReportPageLayout.sizeMm(page);
         Map<String, Object> margins = map(page.get("margins"));
         double landscapePrintable = Math.max(size[0], size[1])
                 - lengthMm(map(margins.get("left")))
@@ -464,7 +462,7 @@ public final class JasperDesignCompiler {
 
     private void applyPage(JasperDesign design, Map<String, Object> page,
                            boolean flipToLandscape) {
-        double[] size = PAGE_MM.getOrDefault(str(page.get("size")), PAGE_MM.get("A4"));
+        double[] size = ReportPageLayout.sizeMm(page);
         boolean landscape = flipToLandscape
                 || "LANDSCAPE".equals(str(page.get("orientation")));
         int width = pt(landscape ? size[1] : size[0]);
@@ -2278,6 +2276,24 @@ public final class JasperDesignCompiler {
                 if (chart.get(axisProp) instanceof Number n) {
                     jr.getPropertiesMap().setProperty(
                             "ux28." + axisProp, n.toString());
+                }
+            }
+            for (String geomProp : new String[] {"titleAlign",
+                    "valueAxisFormat", "dataLabelFormat",
+                    "centerLabel"}) {
+                if (str(chart.get(geomProp)) != null
+                        && !str(chart.get(geomProp)).isBlank()) {
+                    jr.getPropertiesMap().setProperty(
+                            "ux28." + geomProp,
+                            str(chart.get(geomProp)));
+                }
+            }
+            for (String geomNum : new String[] {
+                    "valueAxisDivisor", "barWidthRatio",
+                    "startAngle"}) {
+                if (chart.get(geomNum) instanceof Number n) {
+                    jr.getPropertiesMap().setProperty(
+                            "ux28." + geomNum, n.toString());
                 }
             }
             jr.getPropertiesMap().setProperty("ux28.seriesColors", String.join(",",
@@ -5576,6 +5592,10 @@ public final class JasperDesignCompiler {
         JRDesignBand background = new JRDesignBand();
         background.setHeight(design.getPageHeight()
                 - design.getTopMargin() - design.getBottomMargin());
+        // Canvas/Pageless watermark is diagonal (-24deg) and
+        // faint; the PDF printed it horizontal and darker, so
+        // preview and print disagreed (case04). Rasterise the
+        // same diagonal through ReportRotatedText.
         JRDesignStaticText text = new JRDesignStaticText();
         text.setText(watermark);
         text.setX(0);
@@ -5589,7 +5609,7 @@ public final class JasperDesignCompiler {
         double fit = design.getColumnWidth()
                 / (double) Math.max(1, watermark.length());
         float fontSize = (float) Math.max(10,
-                Math.min(42, fit));
+                Math.min(52, fit));
         int lines = Math.max(1, (int) Math.ceil(
                 watermark.length() * fontSize
                         / Math.max(1, design.getColumnWidth())));
@@ -5597,12 +5617,29 @@ public final class JasperDesignCompiler {
                 lines * (int) Math.ceil(fontSize * 1.4)));
         text.setY(Math.max(0, background.getHeight() / 2
                 - text.getHeight() / 2));
-        text.setStyleNameReference("base");
-        text.setFontSize(fontSize);
-        text.setBold(true);
-        text.setForecolor(new Color(0xE2, 0xE8, 0xF0));
-        text.setHorizontalTextAlign(HorizontalTextAlignEnum.CENTER);
-        background.addElement(text);
+        JRDesignImage raster = new JRDesignImage(design);
+        raster.setExpression(expression(DOMAIN
+                + "ReportRotatedText.renderText("
+                + literal(watermark) + ", null, -24, "
+                + text.getWidth() + ", " + text.getHeight()
+                + ", \"\", " + fontSize + "f, true, false, "
+                + literal("#e6ebf1") + ", "
+                + literal("CENTER") + ")"));
+        raster.setScaleImage(
+                net.sf.jasperreports.engine.type.ScaleImageEnum
+                        .FILL_FRAME);
+        raster.setOnErrorType(OnErrorTypeEnum.BLANK);
+        int boundsWidth = ReportRotatedText.boundsWidthPt(
+                text.getWidth(), text.getHeight(), -24);
+        int boundsHeight = ReportRotatedText.boundsHeightPt(
+                text.getWidth(), text.getHeight(), -24);
+        raster.setX(text.getX()
+                - (boundsWidth - text.getWidth()) / 2);
+        raster.setY(Math.max(0, text.getY()
+                - (boundsHeight - text.getHeight()) / 2));
+        raster.setWidth(boundsWidth);
+        raster.setHeight(boundsHeight);
+        background.addElement(raster);
         design.setBackground(background);
     }
 
