@@ -49,7 +49,7 @@ import {
   evalSampleRow, isQuantityLikeField,
   SYSTEM_FIELD_KEYS,
   nextZoomStep,
-  subtotalLabelText, footerLabelSpan,
+  subtotalLabelText, footerLabelSpan, hasTableFooter,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
@@ -1415,7 +1415,7 @@ export default function ReportDesigner({
         const tStyle = tableStyleOf(element.table);
         const showStt = layout.rowNumberMm > 0;
         const percents = layoutPercents(layout);
-        const hasFooter = leaves.some((leaf) => leaf.column.footerExpression)
+        const hasFooter = hasTableFooter(element.table)
           && element.table?.footerMode !== "NONE";
         const footerLabel = element.table?.footerLabel;
         const footerSpan = footerLabelSpan(

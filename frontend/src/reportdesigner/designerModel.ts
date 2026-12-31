@@ -819,6 +819,24 @@ export function placementNotice(
   };
 }
 
+/** G2 batch E (case03): a table footer row exists when a column
+ *  carries a footer expression OR the author set a non-blank
+ *  footer label (blank-form "Cong" line with no total column);
+ *  a blank label is the explicit opt-out. Mirror of the server
+ *  JasperDesignCompiler.hasFooter. */
+export function hasTableFooter(
+  table: { columns?: TableColumn[]; footerLabel?: TableFooterLabel;
+    groupFooterLabel?: TableFooterLabel } | undefined,
+  groupFooter = false,
+): boolean {
+  if (!table) return false;
+  const label = groupFooter ? table.groupFooterLabel
+    : table.footerLabel;
+  if (label?.text?.trim()) return true;
+  return (table.columns ?? []).some((c) => groupFooter
+    ? c.groupFooterExpression : c.footerExpression);
+}
+
 /** G2 P2: footer label span. An authored colSpan is exact;
  *  absent colSpan auto-spans every leading column before the
  *  first total column, so "Cộng" / "Tổng cộng (Total):" is
@@ -3185,13 +3203,19 @@ function applyAddTableWizard(
     dataset: grouped.dataset,
     groups: grouped.groups ?? [],
   };
-  const bottom = detail.elements.reduce(
+  // G2 batch E (case12/16 multi-table): a palette click drops a
+  // blank placeholder table before the wizard opens; in add mode
+  // the wizard table supersedes that placeholder instead of
+  // leaving an unbound "Cot 1..3" table in the printout.
+  const kept = detail.elements.filter(
+    (e) => !isBlankTableElement(e));
+  const bottom = kept.reduce(
     (max, e) => Math.max(max, e.y.value + e.height.value), 0);
-  table.y = mm(detail.elements.length === 0 ? 0 : bottom + 4);
+  table.y = mm(kept.length === 0 ? 0 : bottom + 4);
   const next = updateBand(def, detail.key, {
     height: mm(Math.max(detail.height.value,
       table.y.value + table.height.value + 4)),
-    elements: [...detail.elements, table],
+    elements: [...kept, table],
   });
   return { def: orderBands(next),
     ref: { bandKey: detail.key, elementKey: table.key } };

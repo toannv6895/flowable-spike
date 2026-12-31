@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addElement,
+  addPaletteElement,
+  buildBlankTableElement,
   addTotal,
   allDatasetFields,
   fillPlaceholders,
@@ -14,6 +16,7 @@ import {
   duplicateElements,
   ensurePagelessView,
   expressionLabel,
+  hasTableFooter,
   FUNCTION_CATALOG,
   migrateFlowLayout,
   moveBand,
@@ -707,5 +710,55 @@ describe("R2 seeded amount-words binding", () => {
     ];
     const spi = defaultElement("SPI", def);
     expect(spi.spi?.properties?.field).toBe("thanhtien");
+  });
+});
+
+describe("G2 batch E footer label without total (case03)", () => {
+  const col = (extra: object = {}) => ({
+    key: "a", label: "A", width: mm(40),
+    expression: { kind: "FIELD", ref: "a" }, ...extra,
+  }) as never;
+  it("authored label alone prints footer; blank/absent does not", () => {
+    expect(hasTableFooter({ columns: [col()],
+      footerLabel: { text: "Cong" } })).toBe(true);
+    expect(hasTableFooter({ columns: [col()],
+      footerLabel: { text: " " } })).toBe(false);
+    expect(hasTableFooter({ columns: [col()] })).toBe(false);
+    expect(hasTableFooter(undefined)).toBe(false);
+  });
+  it("total expression still prints footer; group mirror", () => {
+    const total = col({ footerExpression:
+      { kind: "FUNCTION", function: "SUM", args: [] } });
+    expect(hasTableFooter({ columns: [total] })).toBe(true);
+    expect(hasTableFooter({ columns: [col()],
+      groupFooterLabel: { text: "Cong nhom" } }, true)).toBe(true);
+    expect(hasTableFooter({ columns: [col()],
+      footerLabel: { text: "Cong" } }, true)).toBe(false);
+  });
+});
+
+describe("G2 batch E wizard add drops blank placeholder (case12)", () => {
+  it("palette blank + wizard add leaves one bound table", () => {
+    const base = invoice();
+    const first = applyTableWizard(base, {
+      fieldKeys: ["item", "amount"], groupFieldKeys: [],
+      totals: [], repeatHeader: true,
+    }).def;
+    const withBlank = addPaletteElement(first, "detail",
+      buildBlankTableElement(first));
+    const detailTables = (d: ReportDefinition) => d.bands
+      .find((b) => b.type === "DETAIL")!.elements
+      .filter((e) => e.type === "TABLE");
+    expect(detailTables(withBlank)).toHaveLength(2);
+    const { def: next } = applyTableWizard(withBlank, {
+      mode: "add",
+      dataset: withBlank.dataset,
+      fieldKeys: ["item", "amount"], groupFieldKeys: [],
+      totals: [], repeatHeader: true,
+    });
+    const tables = detailTables(next);
+    expect(tables).toHaveLength(2);
+    expect(tables.every((t) => t.table?.columns.some(
+      (c) => c.expression?.kind === "FIELD"))).toBe(true);
   });
 });

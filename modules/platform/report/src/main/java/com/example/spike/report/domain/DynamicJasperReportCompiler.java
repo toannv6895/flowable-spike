@@ -844,11 +844,14 @@ public final class DynamicJasperReportCompiler {
         int spacing = (int) Math.round(spacingMm * MM_TO_PT);
         String footerMode = footerMode(table);
         boolean hasGrand = "SUMMARY".equals(footerMode)
-                && hasFooterExpression(parsed, columnByKey,
-                        "footerExpression");
+                && (hasFooterExpression(parsed, columnByKey,
+                        "footerExpression")
+                    || authoredFooterLabel(table, "footerLabel"));
         boolean hasGroupSubtotal = !"NONE".equals(footerMode)
-                && hasFooterExpression(parsed, columnByKey,
-                        "groupFooterExpression");
+                && (hasFooterExpression(parsed, columnByKey,
+                        "groupFooterExpression")
+                    || authoredFooterLabel(table,
+                        "groupFooterLabel"));
         FooterRowGeometry grand = footerRowGeometry(table,
                 tableElement, parsed, columns, columnByKey,
                 "footerLabel", "footerExpression", "footer",
@@ -865,7 +868,8 @@ public final class DynamicJasperReportCompiler {
             Map<String, Object> group = groups.get(i);
             boolean suppress = !hasGroupSubtotal
                     || (i == 0 && outermostGroupCount == 1
-                            && hasGrand);
+                            && hasFooterExpression(parsed,
+                                columnByKey, "footerExpression"));
             FooterRowGeometry row = footerRowGeometry(table,
                     tableElement, parsed, columns, columnByKey,
                     "groupFooterLabel", "groupFooterExpression",
@@ -901,6 +905,14 @@ public final class DynamicJasperReportCompiler {
                 spacing, Map.copyOf(groupGeometries), grand,
                 hasGrand, grandLabel, deferredNoteText,
                 deferredNoteHeight, footerStyle, noteStyle);
+    }
+
+    /** G2 batch E mirror: authored footer label alone (no total
+     *  column) still prints its footer row; blank = opt-out. */
+    private boolean authoredFooterLabel(Map<String, Object> table,
+            String labelKey) {
+        String text = str(map(table.get(labelKey)).get("text"));
+        return text != null && !text.isBlank();
     }
 
     private FooterRowGeometry footerRowGeometry(
