@@ -20,6 +20,7 @@ import {
   UnifiedPageSchema,
 } from '../formspike/schema';
 import { legacyPageToUnified } from '../formspike/pageUnify';
+import { blankDefinition } from '../formspike/pageformResidual';
 import { slaDefinitionsPage } from '../formspike/schema';
 import { AntdFormView } from './AntdFormView';
 import { FormBuilder } from './FormBuilder';
@@ -84,20 +85,13 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   // Preview duy nhất qua nút eye trong toolbar FormBuilder; không còn
   // section preview phía dưới editor (tránh duplicate layout).
   const initialForm: FormSchema = formKey === LOAN_FORM_KEY ? loanForm
-    : { ...loanForm, key: formKey, name: tr('formBuilder.newFormName') };
+    : blankDefinition(formKey, tr('formBuilder.newFormName'), 'form');
   // Fallback hardcode slaDefinitionsPage chỉ ở mode page (mở đúng page mẫu);
   // mode form/run không mang default SLA page theo (residue rò builder).
   const initialPage: UnifiedPageSchema = mode === 'page' && pageKey === SAMPLE_PAGE_KEY
     ? legacyPageToUnified(slaDefinitionsPage)
-    : {
-        // Definition chưa có (404): giấy trắng trung tính, không hiện
-        // key thô làm tiêu đề (finding Page builder UI9B).
-        key: pageKey, name: tr('formBuilder.newPageName'),
-        modelType: 'page', schemaVersion: 2,
-        components: [{ id: 'title', type: 'heading',
-          label: tr('formBuilder.newPageName') }],
-        outcomes: [],
-      };
+    : blankDefinition(
+        pageKey, tr('formBuilder.newPageName'), 'page') as UnifiedPageSchema;
   const [formSchema, setFormSchema] = useState<FormSchema>(initialForm);
   const [formSource, setFormSource] = useState(tr('formBuilder.hardcodedFallbackBackendNotLoadedYet'));
   const [submission, setSubmission] = useState<Submission | null>(null);

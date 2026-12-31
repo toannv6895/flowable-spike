@@ -166,6 +166,10 @@ import {
 import { supportsRecordBinding } from '../formspike/recordBinding';
 import { compilePattern } from '../formspike/validation';
 import {
+  applyValidationPreset, blankDefinition, samplePreviewValues,
+  withSamplePreviewSchema,
+} from '../formspike/pageformResidual';
+import {
   RecordBindingEditor, ValueSourceEditor,
 } from './RecordFieldEditors';
 import { KanbanCalendarEditor } from './elements/KanbanCalendarEditor';
@@ -573,7 +577,14 @@ export function FormBuilder({
     }
   };
 
-  const previewSchema = useDeferredValue(schema);
+  const deferredSchema = useDeferredValue(schema);
+  // R2: dữ liệu mẫu một chạm — chỉ bản preview/initialData cục bộ,
+  // schema thật không đổi, không gọi API ghi; xoá là về trống.
+  const [sampleData, setSampleData] = useState(false);
+  const previewSchema = useMemo(
+    () => (sampleData ? withSamplePreviewSchema(deferredSchema)
+      : deferredSchema),
+    [deferredSchema, sampleData]);
   // Property search (P1-B): query truyền xuống PropertyPanel,
   // section tự lọc xuyên section đóng + title-match + empty-state.
   const selected = findComponent(schema.components, selectedId);
@@ -596,11 +607,14 @@ export function FormBuilder({
   const previewSchemaRef = useRef<FormSchema | null>(null);
   const [previewNonce, setPreviewNonce] = useState(0);
   const previewInitialData = useMemo(
-    () => reconcilePreviewData(
-      previewDataRef.current, previewSchemaRef.current, previewSchema),
+    () => ({
+      ...reconcilePreviewData(
+        previewDataRef.current, previewSchemaRef.current, previewSchema),
+      ...(sampleData ? samplePreviewValues(previewSchema) : {}),
+    }),
     // Chỉ tính lại khi schema preview đổi; dữ liệu nhập nằm trong ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [previewSchema, previewNonce],
+    [previewSchema, previewNonce, sampleData],
   );
   useEffect(() => {
     previewSchemaRef.current = previewSchema;
@@ -938,17 +952,9 @@ export function FormBuilder({
       return;
     }
     const name = newName.trim() || key;
-    const blank: FormSchema = {
-      key,
-      name: { vi: name, en: name },
-      // Định nghĩa mới mặc định ngữ nghĩa biểu thức v2 (GĐ1); mở/sửa
-      // định nghĩa cũ không tự nâng cờ (thiếu cờ = v1).
-      expressionSemanticsVersion: 2,
-      components: [createComponent('text', [])],
-      outcomes: isPage ? []
-        : [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' }, primary: true }],
-      ...(isPage ? { modelType: 'page' as const, schemaVersion: 2 } : {}),
-    };
+    // R1: tạo trống thật, không tự chèn trường/bảng/Tiêu đề.
+    const blank: FormSchema = blankDefinition(
+      key, name, isPage ? 'page' : 'form');
     setDeployedVersion(null);
     setBaseline(null);
     setDraftSavedAt(null);
@@ -961,7 +967,7 @@ export function FormBuilder({
     onSchemaChange(blank, { dirty: true });
     refreshJsonEditor(blank);
     resetPreviewData();
-    setSelectedId(blank.components[0].id);
+    setSelectedId(null);
     setProblems(null);
     setMessage(tr('formBuilder.createdNewFormLocallyDeployToSave', [key])
       + tr('formBuilder.ifTheKeyAlreadyExistsDeployCreates'));
@@ -1981,6 +1987,15 @@ export function FormBuilder({
             value={viewAsCustom} placeholder="ke-toan, sales"
             onChange={(event) => setViewAsCustom(event.target.value)} />
         ) : null}
+        <Btn variant="secondary" size="sm" className="builder-mini"
+          aria-pressed={sampleData}
+          onClick={() => {
+            if (sampleData) { setSampleData(false); resetPreviewData(); }
+            else setSampleData(true);
+          }}>
+          {tr(sampleData
+            ? 'formBuilder.clearSampleData' : 'formBuilder.sampleData')}
+        </Btn>
         <Btn variant="secondary" size="sm" className="builder-mini" onClick={resetPreviewData}>
           {tr('formBuilder.clearTestInput')}
         </Btn>
@@ -1999,13 +2014,14 @@ export function FormBuilder({
         </p>
       ) : (
       <AntdFormView
-        key={`builder-preview-${previewNonce}-${previewLocale}-${identity.tenant}-${identity.user}-${viewAsGroups.join(',')}`}
+        key={`builder-preview-${previewNonce}-${sampleData}-${previewLocale}-${identity.tenant}-${identity.user}-${viewAsGroups.join(',')}`}
         identity={identity}
         displayGroups={viewAsGroups}
         schema={previewSchema}
         locale={previewLocale}
         handlers={handlers}
         dryRun
+        sampleData={sampleData}
         initialData={previewInitialData}
         onDataChange={(values) => {
           previewDataRef.current = previewDataFromValues(
@@ -2094,6 +2110,44 @@ function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
         onChange={(event) => onPatch({
           favorite: event.target.checked || undefined,
         })} />
+      {!isPage && (<>
+        <h4 className="builder-overview-title">
+          {tr('formBuilder.outcomes')}
+          <Hint text={tr('formBuilder.taskCompletionButtonEGApproveReject')} />
+        </h4>
+        {schema.outcomes.map((outcome, index) => (
+          <div key={index} className="builder-outcome">
+            <TextField aria-label={tr('formBuilder.outcomeValue')}
+              value={outcome.value}
+              onChange={(event) => onPatch({
+                outcomes: updateOutcome(schema.outcomes, index,
+                  { value: event.target.value }),
+              })} />
+            <TextField aria-label={tr('formBuilder.outcomeLabel')}
+              value={singleTextValue(outcome.label)}
+              placeholder={tr('common.label')}
+              onChange={(event) => onPatch({
+                outcomes: updateOutcome(schema.outcomes, index,
+                  { label: withSingleText(event.target.value) }),
+              })} />
+            <CheckboxField className="builder-check"
+              label={tr('formBuilder.primary')}
+              checked={Boolean(outcome.primary)}
+              onChange={(event) => onPatch({
+                outcomes: updateOutcome(schema.outcomes, index,
+                  { primary: event.target.checked || undefined }),
+              })} />
+            <DsIconBtn label={tr('formBuilder.deleteOutcome')} danger
+              onClick={() => onPatch({
+                outcomes: removeOutcome(schema.outcomes, index),
+              })} icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label={tr('formBuilder.addOutcome')}
+          onClick={() => onPatch({
+            outcomes: [...schema.outcomes, createOutcome(schema.outcomes)],
+          })} icon={<PlusOutlined />} dataIcon="plus" />
+      </>)}
       <dl className="builder-overview-stats">
         <div>
           <dt>{tr('common.status')}</dt>
@@ -6226,6 +6280,23 @@ function ValidationEditor({ component, onPatch }: {
   }
   return (
     <div>
+      {(component.type === 'text' || component.type === 'number'
+        || component.type === 'slider') && (
+        <div className="row" style={{ marginBottom: 8 }}>
+          {component.type === 'text' && (
+            <Btn variant="secondary" size="sm" className="builder-mini"
+              onClick={() => setRules(applyValidationPreset(rules, 'cccd'))}>
+              {tr('formBuilder.validationPresetCccd')}
+            </Btn>
+          )}
+          {component.type !== 'text' && (
+            <Btn variant="secondary" size="sm" className="builder-mini"
+              onClick={() => setRules(applyValidationPreset(rules, 'limit'))}>
+              {tr('formBuilder.validationPresetLimit')}
+            </Btn>
+          )}
+        </div>
+      )}
       {rules.map((rule, index) => (
         <div key={index} style={{ marginBottom: 10 }}>
           <div className="builder-option">

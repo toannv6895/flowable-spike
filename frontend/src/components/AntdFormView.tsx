@@ -203,6 +203,8 @@ interface Ctx {
   handlers?: FormHandlers;
   /** Preview designer dry-run: chặn mọi ghi/điều hướng, đọc vẫn chạy. */
   dryRun: boolean;
+  /** R2: dữ liệu mẫu preview — KPI/bảng hiện mẫu, không gọi API. */
+  sampleData: boolean;
   errors: { name: string; errors: string[] }[];
   /** Tăng mỗi lần nộp/action bị chặn validation: modal chứa trường lỗi
    *  mở lại cả khi lỗi giống hệt lần nộp trước (ui-4). */
@@ -1733,7 +1735,7 @@ function renderComponent(
         <div className={componentClassName(c, 'flw-styled')}
           style={componentCssStyle(c.style)}>
         <UnifiedPageDataView
-          identity={ctx.identity} pageKey={ctx.schema.key} component={c}
+          identity={ctx.identity} pageKey={ctx.schema.key} component={c} sampleData={ctx.sampleData}
           locale={ctx.locale} handlers={ctx.handlers}
           reloadKey={ctx.reloadKeys[c.id] ?? 0}
           parameters={resolveParameters(
@@ -1755,7 +1757,7 @@ function renderComponent(
     case 'chart':
       return c.pageDatasource ? (
         <UnifiedPageDataView
-          identity={ctx.identity} pageKey={ctx.schema.key} component={c}
+          identity={ctx.identity} pageKey={ctx.schema.key} component={c} sampleData={ctx.sampleData}
           locale={ctx.locale} handlers={ctx.handlers}
           reloadKey={ctx.reloadKeys[c.id] ?? 0}
           parameters={resolveParameters(
@@ -1874,7 +1876,7 @@ function renderComponent(
       if (c.pageDatasource) {
         return (
           <UnifiedPageDataView
-            identity={ctx.identity} pageKey={ctx.schema.key} component={c}
+            identity={ctx.identity} pageKey={ctx.schema.key} component={c} sampleData={ctx.sampleData}
             locale={ctx.locale} handlers={ctx.handlers}
             reloadKey={ctx.reloadKeys[c.id] ?? 0}
             parameters={resolveParameters(
@@ -2526,6 +2528,8 @@ export interface AntdFormViewProps {
    * runtime thật không đổi.
    */
   dryRun?: boolean;
+  /** R2: chỉ preview designer truyền; runtime thật không đổi. */
+  sampleData?: boolean;
   /**
    * Nhóm chỉ để mô phỏng hiển thị (xem theo vai trò ở preview):
    * quyết định tab/field/nút/outcome hiện hay ẩn, KHÔNG đổi identity
@@ -3043,6 +3047,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     registerPendingUploader,
     recordCallbacks,
     dryRun: props.dryRun === true,
+    sampleData: props.sampleData === true,
     reportOptionsState,
     staleFieldCount: staleOptions.size,
   };
@@ -3447,4 +3452,4 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   && prev.locale === next.locale
   && prev.submitUrl === next.submitUrl
   && prev.initialData === next.initialData
-  && prev.dryRun === next.dryRun);
+  && prev.dryRun === next.dryRun && prev.sampleData === next.sampleData);
