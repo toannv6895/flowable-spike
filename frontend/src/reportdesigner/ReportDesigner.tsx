@@ -433,6 +433,7 @@ export default function ReportDesigner({
     if (propSelectionRef.current !== propSelectionKey) {
       propSelectionRef.current = propSelectionKey;
       setPropQuery("");
+      setFontSizeInvalid(false);
     }
   }, [propSelectionKey]);
   const [exportFormat, setExportFormat] =

@@ -6100,7 +6100,10 @@ function BuilderItem(props: BuilderListProps & {
       aria-label={resolveLabel(component.label, locale) || component.type}
       aria-pressed={isSelected}
       onKeyDown={(event) => {
-        if (editingLabel !== null) return;
+        // Chỉ xử lý khi focus đúng khung element; phím gõ trong
+        // input/button con (Space, Enter, Backspace...) phải giữ
+        // nguyên hành vi của control đó, không chọn/xoá element.
+        if (editingLabel !== null || event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           event.stopPropagation();

@@ -7084,15 +7084,20 @@ html[data-a11y-focus="strong"] :focus-visible {
 .builder-item:focus-visible{
   outline:2px solid var(--ds-primary);outline-offset:1px;
 }
+/* Chỉ báo điểm thả phải thắng chrome hover/selected ở trên. */
+.builder-item.drop-before{box-shadow:0 -4px 0 var(--success)}
+.builder-item.drop-after{box-shadow:0 4px 0 var(--success)}
 
 /* UI loop R3 B3: viewport hẹp panel thu gọn, inspector xuống dưới,
    canvas không bị bóp còn 130px chữ vỡ dọc ở 768px. */
 @media (max-width:900px){
   .builder-layout,
-  .builder-layout.left-collapsed,
-  .builder-layout.right-collapsed,
-  .builder-layout.left-collapsed.right-collapsed{
+  .builder-layout.right-collapsed{
     grid-template-columns:180px minmax(0,1fr);
+  }
+  .builder-layout.left-collapsed,
+  .builder-layout.left-collapsed.right-collapsed{
+    grid-template-columns:44px minmax(0,1fr);
   }
   .builder-layout .builder-properties{
     grid-column:1/-1;position:static;max-height:none;
