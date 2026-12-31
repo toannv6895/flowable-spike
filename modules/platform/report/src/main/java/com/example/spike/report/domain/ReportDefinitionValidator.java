@@ -869,24 +869,45 @@ public final class ReportDefinitionValidator {
                         "Trường sắp xếp phải là trường đầu chứng từ trong nguồn dữ liệu");
             }
         }
-        // Fixed filters bind a declared parameter to a header
-        // field with an allowlisted operator; the resolver also
-        // refuses sensitive/masked fields at render time.
+        // Fixed filters bind a declared parameter OR a literal
+        // authored value (G2-next-C per-table section filter)
+        // to a header field with an allowlisted operator; the
+        // resolver also refuses sensitive/masked fields at
+        // render time. Exactly one of parameter/value.
         List<Map<String, Object>> filters = list(dataset.get("filters"));
         if (filters.size() > ReportLimits.MAX_DATASET_FILTERS) {
             ctx.error("REPORT_DATASET_FILTER", "$.dataset.filters",
                     "Báo cáo khai quá nhiều bộ lọc cố định");
         }
         for (Map<String, Object> filter : filters) {
+            boolean hasLiteral = filter.containsKey("value");
+            boolean hasParameter = filter.get("parameter") != null;
             if (!headerKeys.contains(str(filter.get("field")))
                     || !ReportParameterPolicy.FILTER_OPS.contains(
                         str(filter.getOrDefault("operator", "EQ")))
-                    || !ctx.parameters.contains(
-                        str(filter.get("parameter")))) {
+                    || hasLiteral == hasParameter
+                    || hasParameter && !ctx.parameters.contains(
+                        str(filter.get("parameter")))
+                    || hasLiteral
+                        && !literalFilterValueOk(filter.get("value"))) {
                 ctx.error("REPORT_DATASET_FILTER", "$.dataset.filters",
-                        "Bộ lọc cố định phải trỏ tới trường đầu chứng từ, toán tử cho phép và tham số đã khai");
+                        "Bộ lọc cố định phải trỏ tới trường đầu chứng từ, toán tử cho phép và đúng một trong tham số đã khai hoặc giá trị cố định");
             }
         }
+    }
+
+    /** G2-next-C literal filter value shape (scalar or
+     *  bounded scalar list), mirror of the resolver fence. */
+    private static boolean literalFilterValueOk(Object raw) {
+        java.util.function.Predicate<Object> scalar = v ->
+                v instanceof String text
+                        ? text.length() <= 500
+                        : v instanceof Number || v instanceof Boolean;
+        if (scalar.test(raw)) {
+            return true;
+        }
+        return raw instanceof List<?> list && list.size() <= 100
+                && list.stream().allMatch(scalar);
     }
 
     private void validateFieldSource(Ctx ctx,

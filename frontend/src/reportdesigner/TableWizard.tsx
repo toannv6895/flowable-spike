@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Button, Checkbox, Modal, Segmented, Select, Steps, Switch, Tooltip,
+  Button, Checkbox, Input, Modal, Segmented, Select, Steps,
+  Switch, Tooltip,
 } from "antd";
 import {
   ArrowDownOutlined, ArrowUpOutlined, CalculatorOutlined,
@@ -47,6 +48,11 @@ export function TableWizard({ open, def, onCancel, onOk,
   const [columns, setColumns] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [sortField, setSortField] = useState<string | undefined>();
+  // G2-next-C: fixed row filter for this table only.
+  const [rowFilterField, setRowFilterField]
+    = useState<string | undefined>();
+  const [rowFilterOp, setRowFilterOp] = useState("EQ");
+  const [rowFilterValue, setRowFilterValue] = useState("");
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">("ASC");
   const [totals, setTotals] = useState<TotalSpec[]>([]);
   const [repeatHeader, setRepeatHeader] = useState(true);
@@ -114,6 +120,9 @@ export function TableWizard({ open, def, onCancel, onOk,
     // R7 BLIND-07: unset sort = original order, never implicit.
     setSortField(sort?.field);
     setSortDir(sort?.direction ?? "ASC");
+    setRowFilterField(undefined);
+    setRowFilterOp("EQ");
+    setRowFilterValue("");
     setRepeatHeader(existing?.table?.repeatHeader ?? true);
     setRowNumber(existing?.table?.rowNumber?.enabled ?? false);
     setStylePreset(existing ? "keep" : "grid");
@@ -165,6 +174,8 @@ export function TableWizard({ open, def, onCancel, onOk,
     setGroups([]);
     setTotals([]);
     setSortField(undefined);
+    setRowFilterField(undefined);
+    setRowFilterValue("");
   };
 
   const finish = () => {
@@ -187,6 +198,22 @@ export function TableWizard({ open, def, onCancel, onOk,
       repeatHeader,
       rowNumber,
       stylePreset: stylePreset === "keep" ? undefined : stylePreset,
+      ...(rowFilterField && rowFilterValue.trim() !== "" ? {
+        rowFilter: {
+          field: rowFilterField,
+          operator: rowFilterOp,
+          value: (() => {
+            const field = fields.find(
+              (f) => f.key === rowFilterField);
+            const numeric = field?.type === "NUMBER"
+              || field?.type === "MONEY";
+            const parsed = Number(rowFilterValue.trim()
+              .replace(",", "."));
+            return numeric && Number.isFinite(parsed)
+              ? parsed : rowFilterValue.trim();
+          })(),
+        },
+      } : {}),
     };
     const { def: next, ref } = applyTableWizard(def, config);
     onOk(next, ref);
@@ -463,6 +490,38 @@ export function TableWizard({ open, def, onCancel, onOk,
                   { value: "ASC", label: t('reportPanels.tableAsc') },
                   { value: "DESC", label: t('reportPanels.tableDesc') },
                 ]} />
+            </span>
+          </label>
+          <label className="rd-row">
+            <span>{t('reportPanels.tableRowFilter')}</span>
+            <span className="rd-inline">
+              <Select size="small" allowClear showSearch
+                aria-label={t('reportPanels.tableRowFilterField')}
+                placeholder={t('reportPanels.tableRowFilterNone')}
+                className="rd-grow" value={rowFilterField}
+                options={fields
+                  .filter((f) => !f.sensitive)
+                  .map((f) => ({ value: f.key,
+                    label: businessFieldLabel(f.label) }))}
+                onChange={setRowFilterField} />
+              <Select size="small" disabled={!rowFilterField}
+                aria-label={t('reportPanels.tableRowFilterOp')}
+                value={rowFilterOp} onChange={setRowFilterOp}
+                options={[
+                  { value: "EQ", label: "=" },
+                  { value: "NE", label: "\u2260" },
+                  { value: "GT", label: ">" },
+                  { value: "GTE", label: "\u2265" },
+                  { value: "LT", label: "<" },
+                  { value: "LTE", label: "\u2264" },
+                  { value: "CONTAINS",
+                    label: t('reportPanels.tableRowFilterContains') },
+                ]} />
+              <Input size="small" disabled={!rowFilterField}
+                aria-label={t('reportPanels.tableRowFilterValue')}
+                placeholder={t('reportPanels.tableRowFilterValue')}
+                value={rowFilterValue}
+                onChange={(e) => setRowFilterValue(e.target.value)} />
             </span>
           </label>
           {!sortField && (

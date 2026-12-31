@@ -86,6 +86,38 @@ class ReportDefinitionValidatorTest {
         assertEquals(List.of(), validator.validate(invoice()));
     }
 
+    /** G2-next-C: literal fixed filter (per-table section)
+     *  validates; parameter+value together or neither fails. */
+    @Test
+    void literalDatasetFilterValidatesXorParameter() {
+        Map<String, Object> ok = invoice();
+        Map<String, Object> dataset = new LinkedHashMap<>(
+                (Map<String, Object>) ok.get("dataset"));
+        dataset.put("filters", List.of(Map.of(
+                "field", "itemName", "operator", "EQ",
+                "value", "thuchi")));
+        ok.put("dataset", dataset);
+        assertEquals(List.of(), validator.validate(ok));
+
+        Map<String, Object> both = invoice();
+        Map<String, Object> bothDataset = new LinkedHashMap<>(
+                (Map<String, Object>) both.get("dataset"));
+        bothDataset.put("filters", List.of(Map.of(
+                "field", "itemName", "operator", "EQ",
+                "parameter", "invoiceId", "value", "thuchi")));
+        both.put("dataset", bothDataset);
+        assertTrue(codes(both).contains("REPORT_DATASET_FILTER"));
+
+        Map<String, Object> neither = invoice();
+        Map<String, Object> neitherDataset = new LinkedHashMap<>(
+                (Map<String, Object>) neither.get("dataset"));
+        neitherDataset.put("filters", List.of(Map.of(
+                "field", "itemName", "operator", "EQ")));
+        neither.put("dataset", neitherDataset);
+        assertTrue(codes(neither)
+                .contains("REPORT_DATASET_FILTER"));
+    }
+
     @Test
     void danglingFieldRefFails() {
         Map<String, Object> def = invoice();

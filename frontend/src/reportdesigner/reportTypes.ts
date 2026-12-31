@@ -964,12 +964,18 @@ export type DatasetDetail = {
   fields: DatasetField[];
 };
 
-/** Fixed dataset filter bound to a declared parameter; values
- *  bind server-side, never concatenated into a query. */
+/** Fixed dataset filter: either bound to a declared parameter
+ *  (value supplied at run time) or a literal authored value
+ *  (G2-next-C: per-table section filter, e.g. each summary
+ *  table reads only its own section rows from a shared
+ *  source). Exactly one of parameter/value; both bind
+ *  server-side, never concatenated into a query. */
 export type DatasetFilter = {
   field: string;
   operator: FilterOperator | string;
-  parameter: string;
+  parameter?: string;
+  value?: string | number | boolean
+    | (string | number | boolean)[];
 };
 
 /** Per-report group ACL as authored in the designer. This block

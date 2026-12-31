@@ -470,6 +470,18 @@
         "filters": {
           "items": {
             "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "parameter"
+                ]
+              },
+              {
+                "required": [
+                  "value"
+                ]
+              }
+            ],
             "properties": {
               "field": {
                 "type": "string"
@@ -490,11 +502,42 @@
               },
               "parameter": {
                 "type": "string"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "maxLength": 500,
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    },
+                    "maxItems": 100,
+                    "type": "array"
+                  }
+                ]
               }
             },
             "required": [
-              "field",
-              "parameter"
+              "field"
             ],
             "type": "object"
           },

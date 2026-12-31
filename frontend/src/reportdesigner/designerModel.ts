@@ -2451,7 +2451,36 @@ export type TableWizardConfig = {
   rowNumber?: boolean;
   /** Wizard style step; absent keeps the authored table style. */
   stylePreset?: TableStylePresetKey;
+  /** G2-next-C fixed row filter for this table only: the
+   *  table gains its own dataset carrying a literal filter,
+   *  so several tables over one source each print only
+   *  their section rows instead of repeating every row. */
+  rowFilter?: {
+    field: string;
+    operator?: string;
+    value: string | number | boolean;
+  };
 };
+
+/** Dataset copy carrying the wizard row filter (replacing a
+ *  previous literal filter on the same field). */
+function withRowFilter(
+  dataset: ReportDefinition["dataset"],
+  rowFilter: TableWizardConfig["rowFilter"],
+): ReportDefinition["dataset"] {
+  if (!rowFilter
+      || !dataset.fields.some((f) => f.key === rowFilter.field)) {
+    return dataset;
+  }
+  const kept = (dataset.filters ?? []).filter(
+    (f) => !(f.field === rowFilter.field
+      && f.value !== undefined));
+  return { ...dataset, filters: [...kept, {
+    field: rowFilter.field,
+    operator: rowFilter.operator ?? "EQ",
+    value: rowFilter.value,
+  }] };
+}
 
 /** R10: a >20-column wizard table rotates to landscape and
  * tightens page margins (12mm -> 8mm sides) so each of 26
@@ -3252,7 +3281,8 @@ function applyAddTableWizard(
   config: TableWizardConfig,
 ): { def: ReportDefinition; ref: ElementRef | null } {
   def = wideTablePage(def, config.fieldKeys.length);
-  const dataset = config.dataset ?? def.dataset;
+  const dataset = withRowFilter(
+    config.dataset ?? def.dataset, config.rowFilter);
   const scoped: ReportDefinition = { ...def, dataset, groups: [] };
   const fieldKeys = config.fieldKeys.filter(
     (key) => dataset.fields.some((f) => f.key === key));
@@ -3449,6 +3479,15 @@ export function applyTableWizard(
     table.table = { ...table.table,
       style: applyTableStylePreset(table.table.style,
         config.stylePreset) };
+  }
+  // G2-next-C: a row filter on the (single) wizard table
+  // scopes it to its own dataset so the filter applies to
+  // this table only, not to every band reading the root
+  // dataset. Groups ride along unchanged.
+  if (config.rowFilter && table.table) {
+    table.table = { ...table.table,
+      dataset: withRowFilter(next.dataset, config.rowFilter),
+      groups: next.groups ?? [] };
   }
   next = updateBand(next, detail.key, {
     height: mm(Math.max(detail.height.value, 32)),
@@ -4246,14 +4285,38 @@ export function validateLocal(
       message: modelT("reportDesigner.validateDatasetDetail") });
   }
   const paramKeys = new Set((def.parameters ?? []).map((p) => p.key));
+  const filterOk = (
+    filter: NonNullable<ReportDefinition["dataset"]["filters"]>[number],
+    fields: { key: string }[],
+  ) => fields.some((f) => f.key === filter.field)
+    && (FILTER_OPERATORS as readonly string[])
+      .includes(filter.operator)
+    && ((filter.parameter != null
+          && paramKeys.has(filter.parameter)
+          && filter.value === undefined)
+        || (filter.parameter == null
+          && filter.value !== undefined));
   for (const filter of def.dataset.filters ?? []) {
-    if (!def.dataset.fields.some((f) => f.key === filter.field)
-        || !(FILTER_OPERATORS as readonly string[])
-          .includes(filter.operator)
-        || !paramKeys.has(filter.parameter)) {
+    if (!filterOk(filter, def.dataset.fields)) {
       issues.push({ code: "DATASET_FILTER", severity: "error",
         property: "dataset",
         message: modelT("reportDesigner.validateDatasetFilter") });
+    }
+  }
+  // G2-next-C: own-dataset table filters validate against
+  // that table's fields, same rule as the root dataset.
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      const own = element.table?.dataset;
+      if (!own) continue;
+      for (const filter of own.filters ?? []) {
+        if (!filterOk(filter, own.fields)) {
+          issues.push({ code: "DATASET_FILTER",
+            severity: "error", property: "dataset",
+            message: modelT(
+              "reportDesigner.validateDatasetFilter") });
+        }
+      }
     }
   }
   if ((def.dataset.filters ?? []).length > 20) {
