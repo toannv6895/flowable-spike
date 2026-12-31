@@ -94,11 +94,10 @@ class ReportFg2DevGTest {
         ReportFlowLayout.BandFlow flow =
                 ReportFlowLayout.bandFlow(band);
         assertEquals(12.0, flow.yByElementKey().get("money"), 0.01);
-        // Gap clamp 6mm reflows the note 34 -> 26.
-        assertEquals(26.0, flow.yByElementKey().get("note"), 0.01);
+        // F-minor C1: authored gap stands, note stays 34.
+        assertEquals(34.0, flow.yByElementKey().get("note"), 0.01);
         double lineY = flow.yByElementKey().get("line");
-        // Was 28: through the note text. Mapped into the gap.
-        assertTrue(lineY > 20 && lineY < 26, "lineY=" + lineY);
-        assertEquals(23.43, lineY, 0.05);
+        assertTrue(lineY > 20 && lineY < 34, "lineY=" + lineY);
+        assertEquals(28.0, lineY, 0.05);
     }
 }

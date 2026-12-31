@@ -3390,6 +3390,7 @@ public final class ReportDefinitionValidator {
                 Set.of("chartType", "categoryExpression", "valueExpression",
                         "seriesExpression", "title", "showLegend",
                         "legendPosition", "categoryAxisTitle",
+                        "categoryLabelAngle",
                         "valueAxisTitle", "showDataLabels",
                         "seriesColors", "startExpression",
                         "endExpression", "progressExpression",
@@ -3423,6 +3424,16 @@ public final class ReportDefinitionValidator {
                                 + ReportLimits.MAX_CHART_AXIS_TITLE_CHARS
                                 + " ký tự");
             }
+        }
+        if (chart.containsKey("categoryLabelAngle")
+                && (!(chart.get("categoryLabelAngle")
+                        instanceof Number angle)
+                    || !Double.isFinite(angle.doubleValue())
+                    || angle.doubleValue() < -90
+                    || angle.doubleValue() > 90)) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.categoryLabelAngle",
+                    "Góc nhãn trục nhóm phải từ -90 đến 90 độ");
         }
         boolean gantt = "GANTT".equals(str(chart.get("chartType")));
         requireNestedExpression(ctx, chart, "categoryExpression",

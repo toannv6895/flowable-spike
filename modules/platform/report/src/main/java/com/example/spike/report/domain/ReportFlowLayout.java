@@ -29,7 +29,7 @@ import java.util.Set;
  *       footer), never authored band order;</li>
  *   <li>rows inside a section: authored elements cluster into
  *       rows by vertical overlap, rows stack in authored order
- *       with the authored gap clamped, so an element authored
+ *       keeping the authored gap, so an element authored
  *       below a wrapping text can never print over it and an
  *       element authored past the band height can never clip;</li>
  *   <li>cells with solved x/width: table cells come from
@@ -62,8 +62,6 @@ public final class ReportFlowLayout {
     public static final String DEFAULT_HEADER_COLOR = "#0f172a";
     public static final String DEFAULT_BORDER_COLOR = "#94a3b8";
     public static final String DEFAULT_FOOTER_BACKGROUND = "#ffffff";
-    /** Authored row gap kept in flow, clamped to this ceiling. */
-    static final double MAX_ROW_GAP_MM = 6.0;
     static final double EPSILON_MM = 0.5;
 
     private static final Set<String> TEXT_BEARING = Set.of(
@@ -348,13 +346,13 @@ public final class ReportFlowLayout {
                     .mapToDouble(ReportFlowLayout::elementHeightMm)
                     .max().orElse(0);
             if (i == 0) {
-                boolean hasBackground = elements.stream().anyMatch(
-                        e -> isBackground(str(e.get("type"))));
-                cursor = hasBackground ? authoredTop
-                        : Math.min(authoredTop, MAX_ROW_GAP_MM);
+                cursor = authoredTop;
             } else {
+                // F-minor C1: authored gap stands (a 6mm clamp
+                // ate an authored note y); max(0) only stops
+                // overlap when the row above grew past it.
                 double gap = authoredTop - previousAuthoredBottom;
-                cursor += Math.max(0, Math.min(MAX_ROW_GAP_MM, gap));
+                cursor += Math.max(0, gap);
             }
             List<Cell> cells = new ArrayList<>();
             for (Map<String, Object> element : cluster) {
@@ -367,9 +365,12 @@ public final class ReportFlowLayout {
             }
             rows.add(new Row(str(band.get("key")) + "-row-" + i,
                     cursor, rowHeight, List.copyOf(cells)));
+            // Authored bottom, not print height (table viewport
+            // vs one print row: 4mm authored gap, not 28mm).
             previousAuthoredBottom = cluster.stream()
                     .mapToDouble(e -> lengthMm(map(e.get("y")))
-                            + elementHeightMm(e))
+                            + Math.max(0.5,
+                                    lengthMm(map(e.get("height")))))
                     .max().orElse(authoredTop + rowHeight);
             anchors.add(new double[]{authoredTop,
                     previousAuthoredBottom, cursor, cursor + rowHeight});
