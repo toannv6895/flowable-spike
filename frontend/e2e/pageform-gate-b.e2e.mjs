@@ -96,7 +96,7 @@ for (let i = 0; i < types.length; i += CHUNK) {
     if (m === "POST" && u.includes("/publish")
       && (u.includes("/api/forms/") || u.includes("/api/pages/"))) {
       publishStatus = resp.status();
-      publishBody = (await resp.text().catch(() => "")).slice(0, 8000);
+      publishBody = await resp.text().catch(() => "");
     }
   };
   page.on("response", onResp);
@@ -195,6 +195,7 @@ for (let i = 0; i < types.length; i += CHUNK) {
         r.publish = publishStatus >= 400 && publishStatus < 500 && hit
           ? "BLOCKED_STRUCTURED"
           : (publishStatus >= 200 && publishStatus < 300 ? "LEAKED" : "BLOCKED_WRONG");
+        if (r.publish !== "BLOCKED_STRUCTURED") r.publishBody = publishBody.slice(0, 600);
       } else if (chunkUnconfigured.length === 0) {
         r.publish = publishStatus >= 200 && publishStatus < 300
           ? "PUBLISHED" : "BLOCKED_WRONG";

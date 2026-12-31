@@ -25,6 +25,11 @@ await page.addInitScript(() => {
   }));
 });
 const calls = [];
+page.on("response", (resp) => {
+  const u = resp.url(); const m = resp.request().method();
+  if (m === "PUT" && u.includes("draft=true")) calls.push({ kind: "draft", method: m, url: u, status: resp.status() });
+  if (m === "POST" && u.includes("/publish")) calls.push({ kind: "publish", method: m, url: u, status: resp.status() });
+});
 let publishBlocked = true;
 if (!REAL) {
   await page.route("**/api/forms/**", async (route) => {
@@ -110,26 +115,33 @@ await page.waitForTimeout(500);
 // Lưu nháp: PASS dù chưa cấu hình.
 await page.locator("button").filter({ hasText: /^Lưu nháp$/ }).first().click();
 await page.waitForTimeout(1200);
-result.steps.draftCall = calls.some((c) => c.kind === "draft");
+result.steps.draftCall = calls.some((c) => c.kind === "draft" && c.status >= 200 && c.status < 300);
 await shot("03-draft-saved");
 
 // Xuất bản: bị chặn structured, thông báo nghiệp vụ.
 await page.locator(".builder-deploy").first().click();
 await page.waitForTimeout(1500);
 const bodyText = await page.locator("body").innerText();
-result.steps.publishCall = calls.some((c) => c.kind === "publish");
+result.steps.publishCall = calls.some((c) => c.kind === "publish" && c.status >= 400 && c.status < 500);
 result.steps.publishBlockedText = /Chưa xuất bản được|chưa có địa chỉ nhúng/
   .test(bodyText);
-result.steps.noRawCode = !/invalidIframe|HTTP 422|[0-9a-f]{8}-[0-9a-f]{4}-/
+result.steps.noRawCode = !/invalidIframe|HTTP 4\d\d|[0-9a-f]{8}-[0-9a-f]{4}-/
   .test(bodyText);
 await shot("04-publish-blocked");
 
-// Cấu hình đủ (mock publish PASS) -> xuất bản được.
+// Cấu hình đủ src iframe qua inspector thật -> xuất bản được.
 publishBlocked = false;
+await page.locator("[data-component-type='iframe']").first().click();
+await page.waitForTimeout(600);
+await page.locator("input[placeholder^='https://']").first()
+  .fill("https://example.com");
+await page.waitForTimeout(600);
 await page.locator(".builder-deploy").first().click();
 await page.waitForTimeout(1500);
 result.steps.publishAfterConfig = calls.filter(
-  (c) => c.kind === "publish").length >= 2;
+  (c) => c.kind === "publish").length >= 2
+  && calls.filter((c) => c.kind === "publish").at(-1).status >= 200
+  && calls.filter((c) => c.kind === "publish").at(-1).status < 300;
 await shot("05-publish-pass");
 
 result.pageerror = errors.length;
