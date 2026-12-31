@@ -422,6 +422,7 @@ export default function ReportDesigner({
   // R6: Basic/Advanced toggle beside search (Active), Basic
   // sections open (Bold); order never changes between modes.
   const [propMode, setPropMode] = useState<PropMode>("basic");
+  const [fontSizeInvalid, setFontSizeInvalid] = useState(false);
   const propSelectionKey = selection.length > 1
     ? `multi:${selection.map((r) => r.elementKey).join(",")}`
     : selection[0]
@@ -4625,11 +4626,26 @@ export default function ReportDesigner({
             { id: "text.font-family",
               changed: !!primaryStyle?.fontFamily })}
             {propRow(t('reportDesigner.fontSize'), (
+              <>
               <InputNumber size="small" min={7} max={36} disabled={locked}
-                className="rd-grow"
+                className="rd-grow" status={fontSizeInvalid ? "error" : undefined}
                 aria-label={t('reportDesigner.fontSizePt')} addonAfter="pt"
+                aria-invalid={fontSizeInvalid}
                 value={primaryStyle?.fontSizePt ?? 11}
-                onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
+                onChange={(v) => {
+                  if (v === null || v < 7 || v > 36) {
+                    setFontSizeInvalid(true);
+                    return;
+                  }
+                  setFontSizeInvalid(false);
+                  patchStyle({ fontSizePt: v });
+                }} />
+              {fontSizeInvalid && (
+                <span className="rd-field-error" role="alert">
+                  {t('reportDesigner.fontSizeInvalid')}
+                </span>
+              )}
+              </>
             ), (primaryStyle?.fontSizePt ?? 11) !== 11
               ? resetButton(t('reportDesigner.resetFontSize'),
                   () => patchStyle({ fontSizePt: 11 }))
@@ -4672,10 +4688,10 @@ export default function ReportDesigner({
             {(primary.type === "TEXT" || primary.type === "SIGNATURE")
               && (
                 <label className="rd-row rd-row-col">
-                  <span>{t('reportDesigner.content')}</span>
+                  <span>{t('reportDesigner.textContent')}</span>
                   <Input.TextArea size="small" className="rd-full"
-                    disabled={locked} rows={2} value={primary.text ?? ""}
-                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
+                    disabled={locked} rows={3} value={primary.text ?? ""}
+                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.textContent')}
                     onChange={(e) => patchPrimary(
                       { text: e.target.value },
                       `text:${primary.key}`)} />
