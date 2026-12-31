@@ -254,7 +254,7 @@ export type ExprCompletion = {
  *  never free text/code. Aggregates only where scope allows. */
 export function expressionCompletions(
   def: ReportDefinition, query: string, allowAggregate = false,
-  limit = 12,
+  limit = 12, allowCountIf = false,
 ): ExprCompletion[] {
   const q = normalizeSearch(query);
   if (!q) return [];
@@ -275,13 +275,18 @@ export function expressionCompletions(
       expression: { kind: "VARIABLE" as const, ref: v.key },
     })),
     ...FUNCTION_CATALOG
-      .filter((f) => allowAggregate || !f.aggregate)
+      .filter((f) => allowAggregate || !f.aggregate
+        || (allowCountIf && f.key === "COUNTIF"))
       .map((f) => ({
         kind: "function" as const, key: f.key, label: f.label,
         detail: f.description,
         expression: {
           kind: "FUNCTION" as const, function: f.key,
-          args: [fieldExpr(firstField)],
+          args: f.key === "COUNTIF"
+            ? [{ kind: "BINARY" as const, operator: "EQ",
+                args: [fieldExpr(firstField),
+                  { kind: "LITERAL" as const, value: "" }] }]
+            : [fieldExpr(firstField)],
         },
       })),
   ];

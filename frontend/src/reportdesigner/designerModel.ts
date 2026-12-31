@@ -1750,6 +1750,9 @@ export function functionCatalog(): FunctionCatalogEntry[] {
     { key: "COUNT", label: modelT("reportDesigner.aggregateCount"),
       description: modelT("reportDesigner.fnCountDesc"),
       type: number, aggregate: true },
+    { key: "COUNTIF", label: modelT("reportDesigner.fnCountIf"),
+      description: modelT("reportDesigner.fnCountIfDesc"),
+      type: number, aggregate: true },
     { key: "AVERAGE", label: modelT("reportDesigner.aggregateAverage"),
       description: modelT("reportDesigner.fnAverageDesc"),
       type: number, aggregate: true },
@@ -2163,6 +2166,10 @@ function evalSample(
     }
     case "FUNCTION": {
       const arg = expr.args?.[0];
+      if (expr.function === "COUNTIF") {
+        // Sample preview only: 1 when the sample row matches.
+        return arg && evalSample(def, arg, seenVariables) ? 1 : 0;
+      }
       if (AGGREGATES.includes(expr.function as Aggregate)) {
         const field = arg?.kind === "FIELD"
           ? def.dataset.fields.find((f) => f.key === arg.ref) : undefined;
@@ -2310,6 +2317,7 @@ function collectExpressionIssues(
   expr: Expression,
   aggregateScope: boolean,
   issues: string[],
+  countIfScope = false,
 ): void {
   // PARITY28-B: own-dataset table fields are valid refs.
   const fieldUniverse = [...allDatasetFields(def),
@@ -2336,6 +2344,9 @@ function collectExpressionIssues(
     if (AGGREGATES.includes(expr.function as Aggregate) && !aggregateScope) {
       issues.push(modelT("reportDesigner.issueAggregateScope"));
     }
+    if (expr.function === "COUNTIF" && !countIfScope) {
+      issues.push(modelT("reportDesigner.issueAggregateScope"));
+    }
     const argCount = (expr.args ?? []).length;
     if (argCount === 0) {
       issues.push(modelT("reportDesigner.issueFunctionNoArgs"));
@@ -2350,7 +2361,13 @@ function collectExpressionIssues(
     }
   }
   for (const arg of expr.args ?? []) {
-    collectExpressionIssues(def, arg, aggregateScope, issues);
+    // Inside COUNTIF the argument is a row-level condition:
+    // no aggregate and no nested COUNTIF.
+    const inCountIf = expr.kind === "FUNCTION"
+      && expr.function === "COUNTIF";
+    collectExpressionIssues(def, arg,
+      inCountIf ? false : aggregateScope, issues,
+      inCountIf ? false : countIfScope);
   }
 }
 
@@ -4693,7 +4710,8 @@ export function validateLocal(
         exprIssues.push(modelT("reportDesigner.issueFieldNotSelected"));
       }
       if (element.printWhen) {
-        collectExpressionIssues(def, element.printWhen, false, exprIssues);
+        collectExpressionIssues(def, element.printWhen, false,
+          exprIssues, true);
       }
       for (const message of [...new Set(exprIssues)]) {
         issues.push({ code: "BINDING", severity: "error", ...at,

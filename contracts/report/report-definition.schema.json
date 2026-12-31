@@ -776,7 +776,8 @@
             "FLOOR",
             "CEIL",
             "MOD",
-            "IS_NULL"
+            "IS_NULL",
+            "COUNTIF"
           ]
         },
         "kind": {

@@ -127,6 +127,9 @@ export function defaultFunctionArgs(
     case "COALESCE": return [field, { kind: "LITERAL", value: "" }];
     case "ROUND": return [field, { kind: "LITERAL", value: 0 }];
     case "MOD": return [field, { kind: "LITERAL", value: 1 }];
+    case "COUNTIF":
+      return [{ kind: "BINARY", operator: "EQ",
+        args: [field, { kind: "LITERAL", value: "" }] }];
     case "AMOUNT_WORDS_VI": {
       const total = totalVariable(def);
       return [total ? { kind: "VARIABLE", ref: total.key } : field];
@@ -140,7 +143,8 @@ export function defaultFunctionArgs(
  * is wrong. Returns null when valid. */
 export function validateExpressionPath(
     def: ReportDefinition, expr: Expression | undefined,
-    allowAggregate = false, locale: "vi" | "en" = "vi"): string | null {
+    allowAggregate = false, locale: "vi" | "en" = "vi",
+    allowCountIf = false): string | null {
   const msg = (key: keyof typeof EXPR_MESSAGES,
       ...args: string[]) => {
     let text: string = EXPR_MESSAGES[key][locale];
@@ -181,9 +185,14 @@ export function validateExpressionPath(
           return at(msg("functionNotAllowed",
             node.function ?? ""));
         }
+        const countIf = node.function === "COUNTIF";
         const aggregate = (AGGREGATES as readonly string[])
-          .includes(node.function ?? "");
-        if (aggregate && !allowAggregate && !insideAggregate) {
+          .includes(node.function ?? "") || countIf;
+        if (countIf && !allowCountIf && !insideAggregate) {
+          return at(msg("aggregateScope"));
+        }
+        if (!countIf && aggregate && !allowAggregate
+            && !insideAggregate) {
           return at(msg("aggregateScope"));
         }
         if (aggregate && insideAggregate) {
@@ -239,10 +248,12 @@ export function validateExpressionPath(
  * including the S15 scalars and a one-click amount-words-on-total
  * binding when a total variable exists (S14c/S15c). */
 export function completionItems(def: ReportDefinition, query: string,
-    allowAggregate = false, locale: "vi" | "en" = "vi"): ExprCompletion[] {
+    allowAggregate = false, locale: "vi" | "en" = "vi",
+    allowCountIf = false): ExprCompletion[] {
   const q = normalizeSearch(query);
   if (!q) return [];
-  const base = expressionCompletions(def, query, allowAggregate, 50)
+  const base = expressionCompletions(def, query, allowAggregate, 50,
+    allowCountIf)
     .filter((item) => item.kind !== "variable");
   const variables: ExprCompletion[] = (def.variables ?? []).map((v) => ({
     kind: "variable" as const, key: v.key, label: v.key,
@@ -284,7 +295,7 @@ const MAX_UI_DEPTH = 4;
 type OperandKind = Expression["kind"];
 function OperandPicker({ def, value, onChange, label,
   allowAggregateField, allowAggregate = false, insideAggregate = false,
-  depth = 0 }: {
+  allowCountIf = false, depth = 0 }: {
   def: ReportDefinition;
   value?: Expression;
   onChange: (next: Expression) => void;
@@ -292,6 +303,7 @@ function OperandPicker({ def, value, onChange, label,
   allowAggregateField?: boolean;
   allowAggregate?: boolean;
   insideAggregate?: boolean;
+  allowCountIf?: boolean;
   depth?: number;
 }) {
   const locale = useLocale();
@@ -306,7 +318,9 @@ function OperandPicker({ def, value, onChange, label,
       }));
   const catalog = [
     ...FUNCTION_CATALOG.filter((f) =>
-      (!f.aggregate || (allowAggregate && !insideAggregate))),
+      (!f.aggregate || (allowAggregate && !insideAggregate)
+        || (allowCountIf && !insideAggregate
+          && f.key === "COUNTIF"))),
     ...SCALAR_FUNCTIONS.map((f) => ({
       key: f.key, label: f.label[locale],
       description: f.description[locale], type: f.type[locale],
@@ -385,15 +399,19 @@ function OperandPicker({ def, value, onChange, label,
             }))}
             onChange={(fn) => onChange({
               kind: "FUNCTION", function: fn,
-              args: defaultFunctionArgs(def, fn).map(
-                (fallback, i) => args[i] ?? fallback),
+              args: fn === "COUNTIF"
+                ? defaultFunctionArgs(def, fn)
+                : defaultFunctionArgs(def, fn).map(
+                    (fallback, i) => args[i] ?? fallback),
             })} />
           {args.map((arg, i) => (
             <OperandPicker key={i} def={def}
               label={`${t('reportPanels.exprArgument')} ${i + 1}`}
               value={arg} depth={depth + 1}
               allowAggregate={allowAggregate}
+              allowCountIf={allowCountIf}
               insideAggregate={insideAggregate
+                || value?.function === "COUNTIF"
                 || (AGGREGATES as readonly string[])
                   .includes(value?.function ?? "")}
               onChange={(next) => setArg(i, next)} />
@@ -437,6 +455,7 @@ function OperandPicker({ def, value, onChange, label,
                 : t('reportPanels.exprRightOperand')}
               value={arg} depth={depth + 1}
               allowAggregate={allowAggregate}
+              allowCountIf={allowCountIf}
               insideAggregate={insideAggregate}
               onChange={(next) => setArg(i, next)} />
           ))}
@@ -450,6 +469,7 @@ function OperandPicker({ def, value, onChange, label,
                 t('reportPanels.exprElseShow')][i]}
               value={arg} depth={depth + 1}
               allowAggregate={allowAggregate}
+              allowCountIf={allowCountIf}
               insideAggregate={insideAggregate}
               onChange={(next) => setArg(i, next)} />
           ))}
@@ -465,12 +485,13 @@ function OperandPicker({ def, value, onChange, label,
 }
 
 export function ExpressionBuilder({ open, def, initial, title,
-  allowAggregate = false, onCancel, onOk }: {
+  allowAggregate = false, allowCountIf = false, onCancel, onOk }: {
   open: boolean;
   def: ReportDefinition;
   initial?: Expression | null;
   title: string;
   allowAggregate?: boolean;
+  allowCountIf?: boolean;
   onCancel: () => void;
   onOk: (expr: Expression | undefined) => void;
 }) {
@@ -529,7 +550,8 @@ export function ExpressionBuilder({ open, def, initial, title,
   };
 
   const functions = [
-    ...FUNCTION_CATALOG.filter((f) => allowAggregate || !f.aggregate),
+    ...FUNCTION_CATALOG.filter((f) => allowAggregate || !f.aggregate
+      || (allowCountIf && f.key === "COUNTIF")),
     ...SCALAR_FUNCTIONS.map((f) => ({
       key: f.key, label: f.label[locale],
       description: f.description[locale], type: f.type[locale],
@@ -544,12 +566,12 @@ export function ExpressionBuilder({ open, def, initial, title,
   // does not know the S15 scalars or aggregate scope yet, so its error
   // alone must not block a valid nested expression.
   const localError = validateExpressionPath(
-    def, draft, allowAggregate, locale)
+    def, draft, allowAggregate, locale, allowCountIf)
     ?? compileCheckExpression(def, draft, locale);
   const valid = !localError;
 
   const completions = completionItems(
-    def, completionQuery, allowAggregate, locale);
+    def, completionQuery, allowAggregate, locale, allowCountIf);
   const applyCompletion = (item: ExprCompletion) => {
     setDraft(item.expression);
     setMode(item.kind === "function" ? "function"
@@ -637,8 +659,12 @@ export function ExpressionBuilder({ open, def, initial, title,
             className={`rd-expr-fn${draft.function === fn.key ? " active" : ""}`}
             onClick={() => setDraft({
               kind: "FUNCTION", function: fn.key,
-              args: defaultFunctionArgs(def, fn.key).map(
-                (fallback, i) => draft.args?.[i] ?? fallback),
+              // COUNTIF's argument is a row condition; keeping a
+              // previous scalar argument would author COUNTIF(field).
+              args: fn.key === "COUNTIF"
+                ? defaultFunctionArgs(def, fn.key)
+                : defaultFunctionArgs(def, fn.key).map(
+                    (fallback, i) => draft.args?.[i] ?? fallback),
             })}>
             <FunctionOutlined aria-hidden />
             <span className="rd-expr-fn-main">
@@ -703,8 +729,10 @@ export function ExpressionBuilder({ open, def, initial, title,
                   <OperandPicker key={i} def={def}
                     label={`${t('reportPanels.exprArgument')} ${i + 1}`}
                     value={arg} allowAggregate={allowAggregate}
-                    insideAggregate={AGGREGATES.includes(
-                      draft.function as typeof AGGREGATES[number])}
+                    allowCountIf={allowCountIf}
+                    insideAggregate={draft.function === "COUNTIF"
+                      || AGGREGATES.includes(
+                        draft.function as typeof AGGREGATES[number])}
                     onChange={(next) => {
                       const args = [...(draft.args ?? [])];
                       args[i] = next;
@@ -739,7 +767,7 @@ export function ExpressionBuilder({ open, def, initial, title,
             )}
             {mode === "binary" && (
               <>
-                <OperandPicker def={def} allowAggregate={allowAggregate} label={t('reportPanels.exprLeftOperand')}
+                <OperandPicker def={def} allowAggregate={allowAggregate} allowCountIf={allowCountIf} label={t('reportPanels.exprLeftOperand')}
                   value={draft.args?.[0]}
                   onChange={(arg) => setDraft({
                     ...draft,
@@ -761,7 +789,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                     })} />
                 </label>
                 {draft.operator !== "NOT" && (
-                  <OperandPicker def={def} allowAggregate={allowAggregate} label={t('reportPanels.exprRightOperand')}
+                  <OperandPicker def={def} allowAggregate={allowAggregate} allowCountIf={allowCountIf} label={t('reportPanels.exprRightOperand')}
                     value={draft.args?.[1]}
                     onChange={(arg) => setDraft({
                       ...draft,
@@ -773,7 +801,7 @@ export function ExpressionBuilder({ open, def, initial, title,
             )}
             {mode === "conditional" && (
               <>
-                <OperandPicker def={def} allowAggregate={allowAggregate} label={t('reportPanels.exprIfField')}
+                <OperandPicker def={def} allowAggregate={allowAggregate} allowCountIf={allowCountIf} label={t('reportPanels.exprIfField')}
                   value={draft.args?.[0]?.args?.[0]}
                   onChange={(arg) => {
                     const cond = draft.args?.[0];
@@ -811,7 +839,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                       });
                     }} />
                 </label>
-                <OperandPicker def={def} allowAggregate={allowAggregate} label={t('reportPanels.exprWithValue')}
+                <OperandPicker def={def} allowAggregate={allowAggregate} allowCountIf={allowCountIf} label={t('reportPanels.exprWithValue')}
                   value={draft.args?.[0]?.args?.[1]}
                   onChange={(arg) => {
                     const cond = draft.args?.[0];
@@ -826,14 +854,14 @@ export function ExpressionBuilder({ open, def, initial, title,
                       ],
                     });
                   }} />
-                <OperandPicker def={def} allowAggregate={allowAggregate} label={t('reportPanels.exprThenShow')}
+                <OperandPicker def={def} allowAggregate={allowAggregate} allowCountIf={allowCountIf} label={t('reportPanels.exprThenShow')}
                   value={draft.args?.[1]}
                   onChange={(arg) => setDraft({
                     ...draft,
                     args: [draft.args?.[0] ?? { kind: "LITERAL", value: true },
                       arg, draft.args?.[2] ?? { kind: "LITERAL", value: "" }],
                   })} />
-                <OperandPicker def={def} allowAggregate={allowAggregate} label={t('reportPanels.exprElseShow')}
+                <OperandPicker def={def} allowAggregate={allowAggregate} allowCountIf={allowCountIf} label={t('reportPanels.exprElseShow')}
                   value={draft.args?.[2]}
                   onChange={(arg) => setDraft({
                     ...draft,

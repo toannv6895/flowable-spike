@@ -23,6 +23,7 @@ import org.w3c.dom.NodeList;
 
 import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.DynamicJasperReportCompiler;
+import com.example.spike.report.domain.ReportCountIf;
 import com.example.spike.report.domain.ReportTableSemantics;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportContentHash;
@@ -102,6 +103,7 @@ public final class ReportJrxmlService {
                     + "|(?:Math\\.(?:round|abs|min|max|floor|ceil)"
                     + "|String\\.valueOf|Boolean\\.TRUE"
                     + "|Boolean\\.FALSE|Boolean\\.valueOf"
+                    + "|java\\.lang\\.Boolean\\.(?:TRUE|FALSE)"
                     + "|new java\\.math\\.BigDecimal"
                     + "|new java\\.lang\\.(?:Integer|Long|Double"
                     + "|Boolean|String)"
@@ -124,7 +126,8 @@ public final class ReportJrxmlService {
                     + "|new java\\.util\\.Date"
                     + "|new java\\.text\\.SimpleDateFormat"
                     + "|\\.(?:format|parse)"
-                    + "|com\\.example\\.spike\\.report\\.domain\\.ReportMath\\.(?:coalesce|truthy|amountWordsVi|formatNumber|formatDateTime|add|subtract|multiply|divide|round|breakToken|checkboxText|ellipsis|toUtilDate)"
+                    + "|com\\.example\\.spike\\.report\\.domain\\.ReportMath\\.(?:coalesce|truthy|amountWordsVi|formatNumber|formatDateTime|add|subtract|multiply|divide|round|breakToken|checkboxText|ellipsis|toUtilDate|gt|gte|lt|lte|eq|abs|patternScale)"
+                    + "|com\\.example\\.spike\\.report\\.domain\\.ReportExpressionFunctions\\.(?:concat|mod)"
                     + "|new net\\.sf\\.jasperreports\\.engine\\.data\\.JRMapCollectionDataSource"
                     + "|ar\\.com\\.fdvs\\.dj\\.domain\\.CustomExpression"
                     + "|ar\\.com\\.fdvs\\.dj\\.core\\.DJDefaultScriptlet"
@@ -669,6 +672,12 @@ public final class ReportJrxmlService {
                     + "(FLATTEN) có đóng dấu tường minh, không phải "
                     + "bảng gốc: ô gộp dọc và nhãn (tiếp) qua trang "
                     + "do hệ thống dựng khi fill");
+        }
+        if (ReportCountIf.containsCountIf(definition)) {
+            losses.add("Điều kiện hiện COUNTIF trên toàn bộ dữ liệu "
+                    + "được hệ thống tính trước và cấp qua tham số ẩn "
+                    + "__countif_* khi fill; chạy JRXML ngoài hệ "
+                    + "thống phải tự cấp giá trị đếm đó");
         }
         if (ReportTableSemantics.tables(definition).size() > 1) {
             losses.add("Nhiều bảng: mỗi bảng có subDataset/nhóm/"

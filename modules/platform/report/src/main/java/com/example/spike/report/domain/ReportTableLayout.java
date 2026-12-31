@@ -781,7 +781,8 @@ public final class ReportTableLayout {
 
     private static final Set<String> NUMBER_FORMATS =
             Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0 ₫",
-                    "#,##0\" đ\"", "0.00%", "0.0%");
+                    "#,##0\" đ\"", "#,##0;(#,##0)",
+                    "#,##0;[Red](#,##0)", "0.00%", "0.0%");
     private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
             "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd",
             "HH:mm");

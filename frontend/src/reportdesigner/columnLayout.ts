@@ -71,7 +71,8 @@ export type ColumnLayout = {
   diagnostics: ColumnDiagnostic[];
 };
 
-const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00", "0.00%",
+const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00",
+  "#,##0;(#,##0)", "#,##0;[Red](#,##0)", "0.00%",
   "0.0%", "#,##0 ₫", '#,##0" đ"']);
 export const REPORT_DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
   "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm", "HH:mm:ss",

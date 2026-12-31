@@ -582,7 +582,7 @@ public final class ReportDependencyGraph {
             if (band.get("printWhen") instanceof Map) {
                 analyzeInto(bandId, map(band.get("printWhen")),
                         "$.bands." + bandKey + ".printWhen",
-                        new Context(false, phase));
+                        Context.printWhen(phase));
                 structuralOwners.add(bandId);
             }
             for (Map<String, Object> element : list(band.get("elements"))) {
@@ -607,7 +607,7 @@ public final class ReportDependencyGraph {
         addNode(id, NodeKind.ELEMENT, key, path, bandPhase);
         if (element.get("printWhen") instanceof Map) {
             analyzeInto(id, map(element.get("printWhen")),
-                    path + ".printWhen", new Context(false, bandPhase));
+                    path + ".printWhen", Context.printWhen(bandPhase));
             structuralOwners.add(id);
         }
         if (element.get("conditionalStyle") instanceof Map) {

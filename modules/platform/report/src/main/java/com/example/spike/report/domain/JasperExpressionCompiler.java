@@ -110,6 +110,12 @@ public final class JasperExpressionCompiler {
                 }
                 yield aggregateResolver.apply(expr);
             }
+            // COUNTIF is precomputed over the authorised rows and
+            // rewritten to a hidden parameter by the design
+            // compiler (ReportCountIf); reaching here means it was
+            // authored outside printWhen — fail closed.
+            case "COUNTIF" -> throw new IllegalStateException(
+                    "COUNTIF chỉ dùng trong điều kiện hiện (printWhen)");
             default -> throw new IllegalArgumentException("Hàm không hỗ trợ: " + function);
         };
     }
@@ -188,13 +194,19 @@ public final class JasperExpressionCompiler {
      * the first authorised row's field, masked fields stripped by
      * the renderer, so naming it directly gains an author nothing
      * a FIELD element in the same band would not already print.
-     * Other hidden parameters (__native_rows_*, __final_*,
-     * __chartdata_*, __sub_*) stay unnameable.
+     * The dataset-scope COUNTIF rewrite (ReportCountIf) likewise
+     * binds {@code __countif_<n>}; naming it directly only reads
+     * a count the authored printWhen already reveals, and with
+     * no COUNTIF in the definition the parameter is undeclared
+     * so compilation fails closed. Other hidden parameters
+     * (__native_rows_*, __final_*, __chartdata_*, __sub_*) stay
+     * unnameable.
      */
     private String parameterRef(Map<String, Object> expr) {
         String ref = str(expr.get("ref"));
-        if (ref != null && ref.matches(
-                "^__first_[A-Za-z][A-Za-z0-9_]{0,63}$")) {
+        if (ref != null && (ref.matches(
+                "^__first_[A-Za-z][A-Za-z0-9_]{0,63}$")
+                || ref.matches("^__countif_[0-9]{1,3}$"))) {
             return ref;
         }
         return ref(expr);

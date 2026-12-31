@@ -527,6 +527,7 @@ export default function ReportDesigner({
     useState<ReportVariable | null>(null);
   const [exprTarget, setExprTarget] = useState<{
     title: string; initial?: Expression | null; allowAggregate?: boolean;
+    allowCountIf?: boolean;
     apply: (expr: Expression | undefined) => void;
   } | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>(
@@ -4459,7 +4460,8 @@ export default function ReportDesigner({
   const expressionRow = (label: string,
     expr: Expression | null | undefined,
     apply: (next: Expression | undefined) => void,
-    allowAggregate = false, emptyLabel?: string) => propRow(label, (
+    allowAggregate = false, emptyLabel?: string,
+    allowCountIf = false) => propRow(label, (
     <button type="button"
       className={`rd-expr-chip${expr ? "" : " empty"}`}
       disabled={locked}
@@ -4472,7 +4474,7 @@ export default function ReportDesigner({
       onClick={() => setExprTarget({
         title: t('reportDesigner.editExpressionFor',
           [label.toLowerCase()]),
-        initial: expr, allowAggregate, apply })}>
+        initial: expr, allowAggregate, allowCountIf, apply })}>
       {expr ? expressionLabel(value, expr)
         : (emptyLabel ?? expressionLabel(value, expr))}
     </button>
@@ -4481,7 +4483,7 @@ export default function ReportDesigner({
       onExpression: () => setExprTarget({
         title: t('reportDesigner.editExpressionFor',
           [label.toLowerCase()]),
-        initial: expr, allowAggregate, apply }),
+        initial: expr, allowAggregate, allowCountIf, apply }),
       onReset: expr ? () => apply(undefined) : undefined } });
 
   const groupSortEditor = (
@@ -8055,7 +8057,7 @@ export default function ReportDesigner({
         title={t('reportDesigner.advanced')}>
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
           (expr) => patchPrimary({ printWhen: expr }), false,
-          t('reportDesigner.printWhenAlways'))}
+          t('reportDesigner.printWhenAlways'), true)}
         {propRow(t('reportDesigner.layerOrder'), (
           <>
             <Button size="small" disabled={locked}
@@ -8171,7 +8173,7 @@ export default function ReportDesigner({
           {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
               { printWhen: expr })), false,
-            t('reportDesigner.printWhenAlways'))}
+            t('reportDesigner.printWhenAlways'), true)}
       </PropSection>
       {selectedBand.elements.length > 0 && (
         <PropSection id="band-elements" searching={searching} query={propQuery} mode={propMode}
@@ -9112,6 +9114,7 @@ export default function ReportDesigner({
         title={exprTarget?.title ?? t('reportDesigner.expression')}
         initial={exprTarget?.initial}
         allowAggregate={exprTarget?.allowAggregate}
+        allowCountIf={exprTarget?.allowCountIf}
         onCancel={() => setExprTarget(null)}
         onOk={(expr) => {
           exprTarget?.apply(expr);

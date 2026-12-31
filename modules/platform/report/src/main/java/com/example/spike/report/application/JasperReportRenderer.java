@@ -21,6 +21,7 @@ import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.ElementImages;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportCountIf;
 import com.example.spike.report.domain.ReportFinalTotals;
 import com.example.spike.report.domain.ReportContentProfile;
 import com.example.spike.report.domain.ReportFlowLayout;
@@ -1532,6 +1533,10 @@ public final class JasperReportRenderer {
         // from the authorised rows only; client parameters cannot set
         // these renderer-owned names.
         params.putAll(ReportFinalTotals.compute(definition, rows, bound,
+                maskedFieldKeys));
+        // COUNTIF printWhen over the whole authorised dataset,
+        // precomputed like final totals (ReportCountIf).
+        params.putAll(ReportCountIf.compute(definition, rows, bound,
                 maskedFieldKeys));
         // Distinct outermost group count: a one-group subtotal
         // beside a grand total duplicates the same money, so the
@@ -3421,6 +3426,9 @@ public final class JasperReportRenderer {
                             new java.util.HashSet<>(chain),
                             format);
                     childParams.putAll(ReportFinalTotals.compute(
+                            childDef, childRows, Map.of(),
+                            childMasked));
+                    childParams.putAll(ReportCountIf.compute(
                             childDef, childRows, Map.of(),
                             childMasked));
                     java.util.Map<String, Object> childLowered =

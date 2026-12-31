@@ -196,7 +196,7 @@ public final class ReportExpressionEvaluator {
             case "IS_NULL" -> mapOne(args, ctx,
                     ReportExpressionFunctions::isNull);
             // Aggregates are computed by the engine over a scope, not per row.
-            case "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+            case "SUM", "COUNT", "COUNTIF", "AVERAGE", "MIN", "MAX",
                     "DISTINCT_COUNT", "STDDEV", "VARIANCE" ->
                     throw new IllegalStateException(
                             "Hàm tổng hợp phải chạy theo phạm vi, không theo dòng: "

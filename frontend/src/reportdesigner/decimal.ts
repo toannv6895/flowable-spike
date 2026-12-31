@@ -232,6 +232,19 @@ export function formatDecimalPattern(
 ): string | null {
   const canonical = canonicalDecimal(value);
   if (canonical === null) return null;
+  // Negative section "#,##0;[Red](#,##0)": parentheses instead of
+  // the minus sign (the [Red] colour is applied by the cell
+  // renderer / Jasper pattern, not by this text formatter).
+  const sections = pattern.split(";");
+  const negativeParen = sections.length > 1
+    && canonical.startsWith("-")
+    && sections[1].includes("(");
+  if (sections.length > 1) {
+    pattern = canonical.startsWith("-")
+      ? sections[1].replace(/\[[A-Za-z]+\]/g, "")
+          .replace(/[()]/g, "")
+      : sections[0];
+  }
   let parts = parseDecimalParts(canonical)!;
   const percent = pattern.includes("%");
   if (percent) {
@@ -257,7 +270,7 @@ export function formatDecimalPattern(
     scaled *= 10n ** BigInt(minDigits - scale);
     scale = minDigits;
   }
-  const sign = scaled < 0n ? "-" : "";
+  const sign = scaled < 0n && !negativeParen ? "-" : "";
   const digits = (scaled < 0n ? -scaled : scaled).toString()
     .padStart(scale + 1, "0");
   const intPart = scale === 0 ? digits : digits.slice(0, -scale);
@@ -267,6 +280,7 @@ export function formatDecimalPattern(
   }
   const grouped = intPart.replace(/^0+(?=\d)/, "")
     .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return sign + grouped + (frac ? `,${frac}` : "")
+  const body = sign + grouped + (frac ? `,${frac}` : "")
     + (percent ? "%" : "");
+  return negativeParen && scaled < 0n ? `(${body})` : body;
 }

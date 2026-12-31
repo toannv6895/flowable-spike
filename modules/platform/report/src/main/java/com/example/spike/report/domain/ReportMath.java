@@ -377,8 +377,12 @@ public final class ReportMath {
         // Excel/Bold-style #,##0" đ" quotes literals with double
         // quotes; DecimalFormat only honours single quotes and
         // would print the double quotes (PAIRED28-C1).
+        // "[Red]" is a colour directive, not DecimalFormat
+        // syntax: the conditional-style clone carries the red,
+        // the pattern must not print the token (F-minor C S5).
         String safePattern = pattern == null ? "#,##0"
-                : pattern.replace('"', '\'');
+                : pattern.replace("[Red]", "")
+                        .replace('"', '\'');
         DecimalFormat format = new DecimalFormat(
                 safePattern,
                 DecimalFormatSymbols.getInstance(Locale.forLanguageTag("vi-VN")));
