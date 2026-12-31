@@ -31,6 +31,7 @@ import {
 } from '../formspike/actions';
 import { DS_TOKENS } from '../designSystem';
 import { matchesSearch } from '../searchText';
+import { nearestInsertionIndex } from './canvasDrop';
 import {
   CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
   UpOutlined,
@@ -745,6 +746,36 @@ export function FormBuilder({
     setGridHighlight(null);
   };
 
+  // P1-C whole-paper DnD: kéo qua vùng trống của paper/stage (ngoài
+  // item/list, nơi handler riêng đã stopPropagation) vẫn ra điểm
+  // chèn gần nhất trong flow 12 cột ở cấp gốc, không absolute x/y.
+  const paperDropTarget = (event: DragEvent): DropTarget | null => {
+    const drag = dragRef.current;
+    if (!drag || !canInsertInto(null, drag.type)) return null;
+    const root = event.currentTarget as HTMLElement;
+    const rects = [...root.querySelectorAll<HTMLElement>(
+      '.builder-canvas > .builder-item')]
+      .map((el) => el.getBoundingClientRect());
+    return {
+      parentId: null,
+      index: nearestInsertionIndex(rects, event.clientX, event.clientY),
+    };
+  };
+  const onPaperDragOver = (event: DragEvent) => {
+    const target = paperDropTarget(event);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDropTarget(target);
+  };
+  const onPaperDrop = (event: DragEvent) => {
+    const target = paperDropTarget(event);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onDropAt(target);
+  };
+
   const openDefinition = async () => {
     if (!openKey) return;
     setBusy(true);
@@ -1286,8 +1317,10 @@ export function FormBuilder({
                 })}
               </nav>
             )}
-            <div className="builder-canvas-stage">
+            <div className="builder-canvas-stage"
+              onDragOver={onPaperDragOver} onDrop={onPaperDrop}>
             <div className={`builder-paper device-${previewDevice}`}
+              onDragOver={onPaperDragOver} onDrop={onPaperDrop}
               style={{ zoom: canvasZoom === 'fit' ? 1 : canvasZoom } as React.CSSProperties}>
             <BuilderList
               components={schema.components}
@@ -6277,30 +6310,39 @@ function BuilderList(props: BuilderListProps) {
     dropTarget, dragType,
   } = props;
   const blocked = dragType !== null && !canInsertInto(parentType ?? null, dragType);
-  const endTarget: DropTarget = {
-    parentId, tabIndex, listKey, index: components.length,
+  // Kéo qua vùng trống của list: điểm chèn gần nhất theo hình học
+  // flow (canvasDrop), không mặc định cuối danh sách.
+  const nearestTarget = (event: DragEvent): DropTarget => {
+    const list = event.currentTarget as HTMLElement;
+    const rects = [...list.querySelectorAll<HTMLElement>(
+      ':scope > .builder-item')]
+      .map((el) => el.getBoundingClientRect());
+    return {
+      parentId, tabIndex, listKey,
+      index: nearestInsertionIndex(rects, event.clientX, event.clientY),
+    };
   };
+  const activeDrop = dropTarget
+    && dropTarget.parentId === parentId
+    && dropTarget.tabIndex === tabIndex
+    && dropTarget.listKey === listKey ? dropTarget : null;
   return (
     <div
       className={(depth === 0 ? 'builder-canvas' : 'builder-nested')
         + (props.showGrid ? ' grid-on' : '')}
+      data-drop-index={activeDrop ? activeDrop.index : undefined}
       style={blocked ? { outline: '2px dashed var(--ds-danger-fill)' } : undefined}
       onDragOver={(event) => {
         event.preventDefault();
         event.stopPropagation();
         if (event.target === event.currentTarget) {
-          props.onDragOverTarget(endTarget);
+          props.onDragOverTarget(nearestTarget(event));
         }
       }}
       onDrop={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        props.onDropTarget(dropTarget
-          && dropTarget.parentId === parentId
-          && dropTarget.tabIndex === tabIndex
-          && dropTarget.listKey === listKey
-          ? dropTarget
-          : endTarget);
+        props.onDropTarget(activeDrop ?? nearestTarget(event));
       }}
       onDragLeave={(event) => {
         if (event.target === event.currentTarget) props.onDragOverTarget(null);

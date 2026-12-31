@@ -7075,6 +7075,19 @@ html[data-a11y-focus="strong"] :focus-visible {
   width:min(390px,100%)}
 .form-builder-root .builder-preview-frame.device-tablet{
   width:min(768px,100%)}
+.form-builder-root .builder-item:not(.flw-styled){
+  background:transparent;border-color:transparent;box-shadow:none}
+.form-builder-root .builder-item:hover{border-color:var(--ds-frame)}
+.form-builder-root .builder-item.selected{
+  border-color:var(--ds-primary);
+  outline:var(--ds-focus-width) solid var(--ds-focus-ring);
+  outline-offset:var(--ds-focus-offset)}
+.form-builder-root .builder-item.drop-before{
+  box-shadow:0 -3px 0 var(--ds-primary)}
+.form-builder-root .builder-item.drop-after{
+  box-shadow:0 3px 0 var(--ds-primary)}
+.form-builder-root .builder-canvas[data-drop-index="0"] .builder-empty{
+  border-color:var(--ds-primary)}
 @media (min-width:1280px){
   .form-builder-root .builder-layout{
     grid-template-columns:var(--ds-builder-palette-w) minmax(0,1fr) var(--ds-builder-inspector-w)}
