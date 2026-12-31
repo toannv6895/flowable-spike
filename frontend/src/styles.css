@@ -7136,3 +7136,6 @@ html[data-a11y-focus="strong"] :focus-visible {
 /* UI loop R31: tab inspector gọn hơn, đỡ quấn 2 hàng ở 292px */
 .builder-properties .builder-prop-tabs{gap:2px}
 .builder-properties button.builder-prop-tab{padding:5px 8px;font-size:12.5px}
+/* UI loop R33: toolbar nổi của element đầu tiên không bị cắt mép giấy */
+.builder-paper .builder-canvas{padding-top:20px}
+.builder-item .builder-floating-toolbar{z-index:20}
