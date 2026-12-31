@@ -3010,6 +3010,19 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
     'serviceButton', 'serviceModelTable', 'list', 'lookup', 'tagbox',
     'treeSelect', 'cardList'].includes(component.type);  const hasPageDatasource = ['datatable', 'kpi', 'chart', 'list']
     .includes(component.type);
+  // UI loop R7: ẩn tab rỗng thay vì hiện 7 tab luôn (tab Nguồn dữ
+  // liệu/Kiểm tra từng là ngõ cụt "không có..." với nhiều loại).
+  const showDatasourceTab = hasDatasource || hasPageDatasource
+    || supportsRecordBinding(component.type)
+    || ['kanban', 'calendar', 'allocationPanel', 'record']
+      .includes(component.type);
+  const showValidationTab = !display;
+  useEffect(() => {
+    if ((propTab === 'datasource' && !showDatasourceTab)
+      || (propTab === 'validation' && !showValidationTab)) {
+      setPropTab('basic');
+    }
+  }, [propTab, showDatasourceTab, showValidationTab]);
   return (
     <div>
       <p className="muted" style={{ marginTop: 0 }}>
@@ -3023,10 +3036,17 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
         {display && <Hint text={tr('formBuilder.displayDoesNotBindAVariableInto')} />}
       </p>
       <div className="builder-prop-tabs" role="tablist" aria-label={tr('formBuilder.propertyGroup')}>
-        {([['basic', tr('formBuilder.basic')], ['datasource', tr('formBuilder.datasource')],
-          ['condition', tr('common.condition')], ['validation', tr('formBuilder.validationTab')],
-          ['event', tr('formBuilder.event')], ['style', tr('formBuilder.display')],
-          ['advanced', tr('common.advanced')]] as const).map(([id, label]) => (
+        {([
+          ['basic', tr('formBuilder.basic')],
+          ...(showDatasourceTab
+            ? [['datasource', tr('formBuilder.datasource')]] : []),
+          ['condition', tr('common.condition')],
+          ...(showValidationTab
+            ? [['validation', tr('formBuilder.validationTab')]] : []),
+          ['event', tr('formBuilder.event')],
+          ['style', tr('formBuilder.display')],
+          ['advanced', tr('common.advanced')],
+        ] as Array<[typeof propTab, string]>).map(([id, label]) => (
           <Btn variant="ghost" key={id} role="tab" aria-selected={propTab === id} className={`builder-prop-tab${propTab === id ? ' active' : ''}`} onClick={() => setPropTab(id)}>{label}</Btn>
         ))}
       </div>
