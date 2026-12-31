@@ -1073,9 +1073,15 @@ export function FormBuilder({
               </div>
             )}
             {searchPalette(paletteQuery, modelType).length === 0 && (
-              <p className="muted" style={{ fontSize: 12 }}>
-                {tr('formBuilder.noMatchFor')}{paletteQuery}”.
-              </p>
+              <div className="builder-palette-nomatch" role="status">
+                <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                  {tr('formBuilder.noMatchFor')}{paletteQuery}”.
+                </p>
+                <Btn variant="ghost" size="sm"
+                  onClick={() => setPaletteQuery('')}>
+                  {tr('formBuilder.clearSearch')}
+                </Btn>
+              </div>
             )}
             </>)}
           </ScrollCue>

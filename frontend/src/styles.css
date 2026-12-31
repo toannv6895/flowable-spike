@@ -191,6 +191,8 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 /* UI loop R17: chấm tab inspector đã có cấu hình */
 .builder-prop-tab-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 5px; vertical-align: 2px; }
 .builder-prop-tab.active .builder-prop-tab-dot { background: var(--ds-surface); }
+/* UI loop R19: tìm palette không khớp có lối thoát một chạm */
+.builder-palette-nomatch { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 2px; }
 .builder-preview-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .builder-tool-active { border-color: var(--accent) !important; color: var(--accent) !important; font-weight: 700; }
 .builder-preview-frame { margin: 0 auto; transition: max-width .2s; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--bg); }
