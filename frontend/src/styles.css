@@ -7120,3 +7120,10 @@ html[data-a11y-focus="strong"] :focus-visible {
 /* Trang trống: hộp kéo-thả căn giữa giấy thay vì dính đỉnh. */
 .builder-canvas:has(>.builder-empty){align-content:center}
 .builder-canvas>.builder-empty{max-width:520px;margin:0 auto;width:100%}
+
+/* UI loop R28: segmented Cơ bản/Nâng cao — lớp DS sau đè nền nút
+   ghost làm trạng thái active mất màu khi bật Nâng cao (ảnh r27);
+   chốt lại ở cuối file với specificity cao hơn. */
+.builder-palette-mode button.builder-palette-mode-btn.active{
+  background:var(--accent);color:var(--ds-surface);
+}
