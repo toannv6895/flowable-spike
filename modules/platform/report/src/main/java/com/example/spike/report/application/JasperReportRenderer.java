@@ -2610,6 +2610,48 @@ public final class JasperReportRenderer {
         marked.put("page", page);
         byte[] out = renderInternal(marked, rows, parameters, format,
                 false, Map.of(), true, java.util.Set.of());
+        if (format == Format.HTML) {
+            String html = new String(out,
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String banner = "<div style=\"font-weight:bold;"
+                    + "font-size:20px;text-align:center\">"
+                    + SAMPLE_WATERMARK + "</div>";
+            html = html.replaceFirst("(?i)(<body[^>]*>)",
+                    "$1" + java.util.regex.Matcher
+                            .quoteReplacement(banner));
+            return html.getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8);
+        }
+        if (format == Format.RTF) {
+            String rtf = new String(out,
+                    java.nio.charset.StandardCharsets.UTF_8);
+            StringBuilder esc = new StringBuilder();
+            for (char c : SAMPLE_WATERMARK.toCharArray()) {
+                if (c < 128) {
+                    esc.append(c);
+                } else {
+                    esc.append("\\u").append((int) c).append('?');
+                }
+            }
+            String para = "{\\pard\\qc\\b\\fs32 " + esc
+                    + "\\par}";
+            int at = rtf.indexOf("{\\shp");
+            if (at < 0) {
+                at = rtf.indexOf("\\viewkind");
+            }
+            if (at >= 0) {
+                rtf = rtf.substring(0, at) + para + rtf.substring(at);
+            }
+            return rtf.getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8);
+        }
+        if (format == Format.XLSX || format == Format.DOCX
+                || format == Format.ODT || format == Format.PPTX) {
+            // Background-band watermark is dropped by the OOXML/ODF
+            // exporters; inject an explicit text marking so a sample
+            // file can never pass as real data.
+            return injectSampleMarking(out, format);
+        }
         if (format == Format.CSV || format == Format.TEXT) {
             // The diagonal watermark is a raster; text formats
             // cannot carry it, so the sample marking rides as an
@@ -2623,6 +2665,124 @@ public final class JasperReportRenderer {
             return joined;
         }
         return out;
+    }
+
+    /** Zip-entry text injection for sample marking (OOXML/ODF). */
+    private static byte[] injectSampleMarking(byte[] zip, Format format)
+            throws JRException {
+        try {
+            var bos = new ByteArrayOutputStream();
+            try (var zin = new java.util.zip.ZipInputStream(
+                    new java.io.ByteArrayInputStream(zip));
+                 var zout = new java.util.zip.ZipOutputStream(bos)) {
+                java.util.zip.ZipEntry e;
+                java.util.List<Object[]> entries =
+                        new java.util.ArrayList<>();
+                while ((e = zin.getNextEntry()) != null) {
+                    entries.add(new Object[] {e.getName(),
+                            zin.readAllBytes()});
+                }
+                // ODF mimetype must lead the archive.
+                entries.sort((a, b) -> Boolean.compare(
+                        !"mimetype".equals(a[0]),
+                        !"mimetype".equals(b[0])));
+                for (Object[] entry : entries) {
+                    byte[] data = (byte[]) entry[1];
+                    String name = (String) entry[0];
+                    String marked = markEntry(name, data, format);
+                    var ne = new java.util.zip.ZipEntry(name);
+                    if (name.equals("mimetype")) {
+                        // ODF: mimetype first + stored.
+                        ne.setMethod(java.util.zip.ZipEntry.STORED);
+                        ne.setSize(data.length);
+                        var crc = new java.util.zip.CRC32();
+                        crc.update(data);
+                        ne.setCrc(crc.getValue());
+                    }
+                    zout.putNextEntry(ne);
+                    zout.write(marked == null ? data : marked.getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                    zout.closeEntry();
+                }
+            }
+            return bos.toByteArray();
+        } catch (IOException ex) {
+            throw new JRException("sample marking failed", ex);
+        }
+    }
+
+    private static String markEntry(String name, byte[] data,
+                                    Format format) {
+        String xml = null;
+        switch (format) {
+            case XLSX -> {
+                if (!name.matches("xl/worksheets/sheet\\d+\\.xml")) {
+                    return null;
+                }
+                xml = new String(data,
+                        java.nio.charset.StandardCharsets.UTF_8);
+                if (xml.contains("<headerFooter")) {
+                    return null;
+                }
+                String hf = "<headerFooter><oddHeader>&amp;C&amp;"
+                        + "\"Arial,Bold\"&amp;14 " + SAMPLE_WATERMARK
+                        + "</oddHeader><oddFooter>&amp;C&amp;"
+                        + "\"Arial,Bold\"&amp;14 " + SAMPLE_WATERMARK
+                        + "</oddFooter></headerFooter>";
+                int at = xml.indexOf("<drawing");
+                if (at < 0) {
+                    at = xml.indexOf("</worksheet>");
+                }
+                return at < 0 ? null
+                        : xml.substring(0, at) + hf + xml.substring(at);
+            }
+            case DOCX -> {
+                if (!name.equals("word/document.xml")) {
+                    return null;
+                }
+                xml = new String(data,
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String para = "<w:p><w:r><w:rPr><w:b/>"
+                        + "<w:sz w:val=\"32\"/></w:rPr><w:t>"
+                        + SAMPLE_WATERMARK + "</w:t></w:r></w:p>";
+                return xml.replaceFirst("(<w:body[^>]*>)",
+                        "$1" + java.util.regex.Matcher
+                                .quoteReplacement(para));
+            }
+            case ODT -> {
+                if (!name.equals("content.xml")) {
+                    return null;
+                }
+                xml = new String(data,
+                        java.nio.charset.StandardCharsets.UTF_8);
+                return xml.replaceFirst("(<office:text[^>]*>)",
+                        "$1<text:p>" + SAMPLE_WATERMARK + "</text:p>");
+            }
+            case PPTX -> {
+                if (!name.matches("ppt/slides/slide\\d+\\.xml")) {
+                    return null;
+                }
+                xml = new String(data,
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String shape = "<p:sp><p:nvSpPr><p:cNvPr id=\"9999\""
+                        + " name=\"SampleMark\"/><p:cNvSpPr/><p:nvPr/>"
+                        + "</p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\""
+                        + " y=\"0\"/><a:ext cx=\"9144000\""
+                        + " cy=\"457200\"/></a:xfrm><a:prstGeom"
+                        + " prst=\"rect\"><a:avLst/></a:prstGeom>"
+                        + "</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>"
+                        + "<a:p><a:r><a:rPr lang=\"vi-VN\" sz=\"2400\""
+                        + " b=\"1\"/><a:t>" + SAMPLE_WATERMARK
+                        + "</a:t></a:r></a:p></p:txBody></p:sp>";
+                int at = xml.indexOf("</p:spTree>");
+                return at < 0 ? null
+                        : xml.substring(0, at) + shape
+                                + xml.substring(at);
+            }
+            default -> {
+                return null;
+            }
+        }
     }
 
     /** draftSample: chi cho preview/sample chua chon nguon du lieu. */
