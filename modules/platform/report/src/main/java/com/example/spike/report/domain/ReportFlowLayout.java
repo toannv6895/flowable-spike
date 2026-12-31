@@ -178,8 +178,54 @@ public final class ReportFlowLayout {
                 ? (int) Math.round(Math.max(0,
                         Math.min(8, n.doubleValue())))
                 : 2;
+        padV = headerPadV(table, role, padV);
         return Math.max(12,
                 (int) Math.ceil(fontPt * 1.35) + 2 * padV);
+    }
+
+
+    /** Dark header band (white-on-dark header): the band needs
+     *  one extra point of vertical padding at the default
+     *  density. Measured on the C3 invoice: at padV=2 the
+     *  printed band is ~5.7mm and full-page OCR segmentation
+     *  drops/breaks the header row even with band-coloured
+     *  pens; +1pt top/bottom (band +0.7mm) reads the header
+     *  at 200/300dpi. Authored padding other than the default
+     *  2pt is respected. */
+    static boolean darkHeaderBand(Map<String, Object> table) {
+        Map<String, Object> style = map(table.get("style"));
+        String band = str(style.get("headerBackgroundColor"));
+        if (band != null && darkColor(band)) {
+            return true;
+        }
+        List<Map<String, Object>> columns = list(table.get("columns"));
+        return !columns.isEmpty() && columns.stream().allMatch(c -> {
+            Object bg = ReportTableLayout.cellDef(c, "headerCell")
+                    .get("backgroundColor");
+            return bg instanceof String hex && darkColor(hex);
+        });
+    }
+
+    private static boolean darkColor(String hex) {
+        if (!hex.matches("#[0-9A-Fa-f]{6}")) {
+            return false;
+        }
+        double luminance = 0;
+        double[] weights = {0.2126, 0.7152, 0.0722};
+        for (int i = 0; i < 3; i++) {
+            double channel = Integer.parseInt(
+                    hex.substring(1 + i * 2, 3 + i * 2), 16) / 255.0;
+            channel = channel <= 0.03928 ? channel / 12.92
+                    : Math.pow((channel + 0.055) / 1.055, 2.4);
+            luminance += weights[i] * channel;
+        }
+        return luminance < 0.35;
+    }
+
+    private static int headerPadV(Map<String, Object> table,
+                                  String role, int padV) {
+        return ("header".equals(role) || "groupHeader".equals(role))
+                && padV == 2 && darkHeaderBand(table) ? padV + 1 : padV;
     }
 
     public static int tableRowHeightPt(Map<String, Object> tableElement,
@@ -203,6 +249,7 @@ public final class ReportFlowLayout {
                 ? (int) Math.round(Math.max(0,
                         Math.min(8, n.doubleValue())))
                 : 2;
+        padV = headerPadV(table, role, padV);
         int height = (int) Math.ceil(fontPt * 1.35) + 2 * padV;
         Object minHeight = ReportTableLayout.rowDef(table, role)
                 .get("minHeightMm");

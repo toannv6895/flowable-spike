@@ -26,6 +26,11 @@ describe("devB group scope label + header wrap warning", () => {
     const table = buildTableElement(def, ["sl", "tt"]);
     table.table!.columns[0].width = mm(22);
     table.table!.columns[1].width = mm(40);
+    // F-close S8: a fundable header is widened by the solver
+    // (print does the same), so it must not warn; fixed
+    // geometry cannot be funded and still warns.
+    table.table!.columns[0].fixed = true;
+    table.table!.columns[1].fixed = true;
     def.bands.find((b) => b.type === "DETAIL")!.elements.push(table);
     const warned = validateLocal(def)
       .filter((i) => i.code === "TABLE_HEADER_WRAP");

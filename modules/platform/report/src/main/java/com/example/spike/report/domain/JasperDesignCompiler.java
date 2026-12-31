@@ -3072,7 +3072,8 @@ public final class JasperDesignCompiler {
     /** Resolved table appearance; absent style = grid + light header so
      *  canvas, preview and export agree instead of printing borderless. */
     private record TableStyle(String borderPreset, LineStyleEnum borderStyle,
-                              Color borderColor, float borderWidthPt,
+                              Color borderColor, boolean borderColorAuthored,
+                              float borderWidthPt,
                               Color headerBackground, Color headerColor,
                               boolean headerBold, boolean headerItalic,
                               boolean zebra,
@@ -3111,6 +3112,14 @@ public final class JasperDesignCompiler {
         return new TableStyle(preset, lineStyle,
                 color(style.get("borderColor"),
                         ReportFlowLayout.DEFAULT_BORDER_COLOR),
+                // The panel stamps the default slate into some
+                // definitions; that is not an authored frame
+                // (canvas cannot distinguish it either, and
+                // canvas/print must agree on the band pens).
+                style.get("borderColor") instanceof String bc
+                        && !bc.equalsIgnoreCase(
+                                ReportFlowLayout
+                                        .DEFAULT_BORDER_COLOR),
                 number(style.get("borderWidthPt"), 0.5),
                 color(style.get("headerBackgroundColor"),
                         ReportFlowLayout.DEFAULT_HEADER_BACKGROUND),
@@ -3234,6 +3243,20 @@ public final class JasperDesignCompiler {
         int padV = cellDef.get("paddingVerticalPt") instanceof Number n
                 ? paddingPt(n, style.cellPaddingVerticalPt(), 8)
                 : style.cellPaddingVerticalPt();
+        // Dark header band at default density: +1pt top/bottom,
+        // matching ReportFlowLayout.headerPadV row height so the
+        // text stays centred in the taller band. Per-column
+        // authored padding is respected.
+        if (role == CellRole.HEADER
+                && cellDef.get("paddingVerticalPt") == null
+                && padV == 2) {
+            Color band = cellDef.get("backgroundColor") != null
+                    ? color(cellDef.get("backgroundColor"), "#ffffff")
+                    : style.headerBackground();
+            if (relativeLuminance(band) < 0.35) {
+                padV = padV + 1;
+            }
+        }
         cell.getLineBox().setLeftPadding(padH);
         cell.getLineBox().setRightPadding(padH);
         cell.getLineBox().setTopPadding(padV);
@@ -3306,10 +3329,99 @@ public final class JasperDesignCompiler {
                 right = b;
             }
         }
-        pen(cell.getLineBox().getTopPen(), style, top, cellDef);
-        pen(cell.getLineBox().getBottomPen(), style, bottom, cellDef);
-        pen(cell.getLineBox().getLeftPen(), style, left, cellDef);
-        pen(cell.getLineBox().getRightPen(), style, right, cellDef);
+        // F-close C3: a dark/saturated header band framed top
+        // and bottom by the default slate grid line reads as a
+        // muddy frame (and full-page OCR segmentation drops
+        // the white-on-colour header row entirely; measured
+        // psm3 0/6 -> 5/6, psm6 broken -> 6/6 when the two
+        // horizontal pens take the band colour). Coloured
+        // header bands in reference designers carry no dark
+        // horizontal frame. Only the default border colour is
+        // recoloured: an authored borderColor (cell or table),
+        // authored borderEdges, or an explicit borderSides
+        // top/bottom keep the author's frame exactly. Geometry,
+        // band colour and font are untouched.
+        Color headerBandPen = null;
+        boolean darkHeaderBand = false;
+        if ((role == CellRole.HEADER || role == CellRole.DETAIL)
+                && cellDef.get("borderColor") == null
+                && !style.borderColorAuthored()
+                && cellDef.get("borderEdges") == null) {
+            // Detail cells look at their column's headerCell:
+            // the first detail row's top pen coincides with
+            // the header band's bottom edge.
+            Map<String, Object> headerCell = column == null
+                    ? Map.of()
+                    : ReportTableLayout.cellDef(column,
+                            "headerCell");
+            Object bandRaw = role == CellRole.HEADER
+                    ? cellDef.get("backgroundColor")
+                    : headerCell.get("backgroundColor");
+            Color band = bandRaw != null
+                    ? color(bandRaw, "#ffffff")
+                    : style.headerBackground();
+            if (relativeLuminance(band) < 0.35) {
+                darkHeaderBand = true;
+                headerBandPen = band;
+            }
+        }
+        // The detail top pen would paint the default slate
+        // line back over the band-coloured header bottom edge
+        // (measured: header pens alone left OCR segmentation
+        // dropping the header row). Border-collapse instead:
+        // detail rows own their bottom edge, the header owns
+        // the shared edge. Horizontal grid between detail
+        // rows stays the bottom pen of the row above.
+        if (role == CellRole.DETAIL && darkHeaderBand) {
+            top = false;
+        }
+        Map<String, Object> sidesForPen = style.borderSides() == null
+                ? Map.of() : style.borderSides();
+        // The band-coloured horizontal pens are drawn wider
+        // (1.5pt): at the default 0.5pt the slate vertical
+        // pens' endpoints still tick through the band's top
+        // and bottom edge rows and OCR segmentation breaks
+        // the header row (measured: covering those edge rows
+        // with band colour reads 6/6 at 200/300dpi, pens at
+        // 0.5pt alone read 3/6). The wider pen is centred on
+        // the edge, so geometry is unchanged.
+        pen(cell.getLineBox().getTopPen(), style, top, cellDef,
+                role != CellRole.HEADER
+                        || sidesForPen.get("top")
+                                instanceof Boolean
+                        ? null : headerBandPen,
+                headerBandPen != null
+                        && role == CellRole.HEADER
+                        && !(sidesForPen.get("top")
+                                instanceof Boolean)
+                        ? 1.5f : null);
+        pen(cell.getLineBox().getBottomPen(), style, bottom, cellDef,
+                role != CellRole.HEADER
+                        || sidesForPen.get("bottom")
+                                instanceof Boolean
+                        ? null : headerBandPen,
+                headerBandPen != null
+                        && role == CellRole.HEADER
+                        && !(sidesForPen.get("bottom")
+                                instanceof Boolean)
+                        ? 1.5f : null);
+        // Vertical header pens also take the band colour: drawn
+        // after the horizontal pens, their slate endpoints tick
+        // through the band's edge rows and break OCR header
+        // segmentation even under a wider band pen (measured).
+        // A dark band prints as a solid band; detail grid
+        // verticals below stay slate. Authored borderSides
+        // left/right keep the author's frame.
+        pen(cell.getLineBox().getLeftPen(), style, left, cellDef,
+                role != CellRole.HEADER
+                        || sidesForPen.get("left")
+                                instanceof Boolean
+                        ? null : headerBandPen);
+        pen(cell.getLineBox().getRightPen(), style, right, cellDef,
+                role != CellRole.HEADER
+                        || sidesForPen.get("right")
+                                instanceof Boolean
+                        ? null : headerBandPen);
         if (role == CellRole.HEADER) {
             cell.setMode(ModeEnum.OPAQUE);
             cell.setBackcolor(style.headerBackground());
@@ -3375,14 +3487,43 @@ public final class JasperDesignCompiler {
     private void pen(net.sf.jasperreports.engine.base.JRBoxPen pen,
                      TableStyle style, boolean visible,
                      Map<String, Object> cellDef) {
+        pen(pen, style, visible, cellDef, null);
+    }
+
+    private void pen(net.sf.jasperreports.engine.base.JRBoxPen pen,
+                     TableStyle style, boolean visible,
+                     Map<String, Object> cellDef, Color override) {
+        pen(pen, style, visible, cellDef, override, null);
+    }
+
+    private void pen(net.sf.jasperreports.engine.base.JRBoxPen pen,
+                     TableStyle style, boolean visible,
+                     Map<String, Object> cellDef, Color override,
+                     Float minWidthPt) {
         float width = cellDef.get("borderWidthPt") instanceof Number n
                 ? (float) Math.max(0, Math.min(3, n.doubleValue()))
                 : style.borderWidthPt();
+        if (minWidthPt != null) {
+            width = Math.max(width, minWidthPt);
+        }
         pen.setLineWidth(visible ? width : 0f);
         pen.setLineStyle(style.borderStyle());
-        pen.setLineColor(cellDef.get("borderColor") == null
+        pen.setLineColor(override != null ? override
+                : cellDef.get("borderColor") == null
                 ? style.borderColor()
                 : color(cellDef.get("borderColor"), "#cbd5e1"));
+    }
+
+    /** WCAG relative luminance, for the dark header band test. */
+    private static double relativeLuminance(Color colour) {
+        java.util.function.DoubleUnaryOperator linear = channel -> {
+            double c = channel / 255.0;
+            return c <= 0.03928 ? c / 12.92
+                    : Math.pow((c + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear.applyAsDouble(colour.getRed())
+                + 0.7152 * linear.applyAsDouble(colour.getGreen())
+                + 0.0722 * linear.applyAsDouble(colour.getBlue());
     }
 
     /**
@@ -3849,7 +3990,8 @@ public final class JasperDesignCompiler {
                     element);
             stt.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX + "__stt");
             applyTableCell(stt, style, CellRole.DETAIL, true,
-                    leaves.isEmpty());
+                    leaves.isEmpty(), null,
+                    commonHeaderColumn(element));
             group.accept(stt);
             Map<String, Object> sttSummary =
                     summaryRowOf(element);
@@ -4446,6 +4588,13 @@ public final class JasperDesignCompiler {
                     span.xMm() + span.widthMm() >= totalMm - 0.01);
             label.setFontSize((float) span.headerFontPt());
             band.addElement(label);
+            if ((span.xMm() > 0.01 || sttWidth > 0)
+                    && darkHeaderDivider(style, null)) {
+                band.addElement(headerDivider(style, cell.x(),
+                        depthY[span.depth()],
+                        Math.max(1, depthLines[span.depth()])
+                                * groupRowHeight));
+            }
         }
         for (int i = 0; i < leaves.size(); i++) {
             ReportColumnLayout.Leaf leaf = leaves.get(i);
@@ -4514,6 +4663,12 @@ public final class JasperDesignCompiler {
                     str(column.get("verticalAlign")), column);
             label.setFontSize((float) leaf.headerFontPt());
             band.addElement(label);
+            if ((i > 0 || sttWidth > 0)
+                    && darkHeaderDivider(style, column)) {
+                band.addElement(headerDivider(style, cell.x(),
+                        coveredTop,
+                        totalHeaderHeight - coveredTop));
+            }
         }
         addBroughtForwardRow(ctx, tableElement, band, parsed,
                 style, totalHeaderHeight);
@@ -7231,6 +7386,47 @@ public final class JasperDesignCompiler {
                 width, group, null, null, null, children);
     }
 
+
+    /** Dark header band divider: internal column boundaries
+     *  print as slate verticals inset from the band's top and
+     *  bottom edges. Full-height slate verticals tick through
+     *  the edge rows and break full-page OCR header
+     *  segmentation; no verticals at all also breaks it
+     *  (measured psm6 0/6 solid band, 6/6 inset dividers at
+     *  200/300dpi). Only the default border is redrawn this
+     *  way; authored border colour/edges keep the frame. */
+    private boolean darkHeaderDivider(TableStyle style,
+                                      Map<String, Object> column) {
+        if (!"GRID".equals(style.borderPreset())
+                || style.borderColorAuthored()) {
+            return false;
+        }
+        Map<String, Object> headerCell = column == null
+                ? Map.of()
+                : ReportTableLayout.cellDef(column, "headerCell");
+        if (headerCell.get("borderColor") != null
+                || headerCell.get("borderEdges") != null) {
+            return false;
+        }
+        Color band = headerCell.get("backgroundColor") != null
+                ? color(headerCell.get("backgroundColor"), "#ffffff")
+                : style.headerBackground();
+        return relativeLuminance(band) < 0.35;
+    }
+
+    private JRDesignLine headerDivider(TableStyle style, int x,
+                                       int y, int height) {
+        JRDesignLine line = new JRDesignLine();
+        line.setX(x);
+        line.setY(y + 2);
+        line.setWidth(1);
+        line.setHeight(Math.max(1, height - 4));
+        line.getLinePen().setLineWidth(style.borderWidthPt());
+        line.getLinePen().setLineColor(style.borderColor());
+        line.setKey("thead:__divider");
+        return line;
+    }
+
     private DesignCell nativeCell(JRDesignElement element, int height) {
         DesignCell cell = new DesignCell();
         cell.setHeight(Math.max(1, height));
@@ -7457,7 +7653,13 @@ public final class JasperDesignCompiler {
             applyTableCell(label, style, CellRole.HEADER,
                     node.start() == 0, node.end() >= leafCount);
             label.setFontSize((float) span.headerFontPt());
-            return nativeCell(label, height);
+            DesignCell spanCell = nativeCell(label, height);
+            if (node.start() > 0
+                    && darkHeaderDivider(style, null)) {
+                spanCell.addElement(
+                        headerDivider(style, 0, 0, height));
+            }
+            return spanCell;
         }
         int height = geometry.totalHeight() - coveredAbove;
         if (node.leaf() == null) {
@@ -7505,7 +7707,13 @@ public final class JasperDesignCompiler {
                 str(column.get("verticalAlign")), column);
         label.setFontSize((float) node.leaf().headerFontPt());
         if (!ReportTableSemantics.broughtForward(table)) {
-            return nativeCell(label, height);
+            DesignCell leafCell = nativeCell(label, height);
+            if (node.start() > 0
+                    && darkHeaderDivider(style, column)) {
+                leafCell.addElement(
+                        headerDivider(style, 0, 0, height));
+            }
+            return leafCell;
         }
         int broughtHeight = rowHeightPt(table, "footer");
         label.setHeight(Math.max(1, height - broughtHeight));
@@ -7647,7 +7855,8 @@ public final class JasperDesignCompiler {
                     "CENTER", table);
             stt.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX + "__stt");
             applyTableCell(stt, style, CellRole.DETAIL, true,
-                    leafCount <= 1);
+                    leafCount <= 1, null,
+                    commonHeaderColumn(table));
             DesignCell sttCell = nativeCell(stt, height);
             Map<String, Object> sttSummary = summaryRowOf(table);
             if (sttSummary != null) {

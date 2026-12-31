@@ -792,7 +792,13 @@ export function contentProfileFromRows(
   const table = element.table;
   // AUTHORED still profiles: geometry stays authored, but the
   // CONTENT_UNDERFUNDED warning must fire there too (BE mirror).
-  if (!table || rows.length === 0) {
+  // Empty rows still profile the header alone (F-close S8):
+  // print always solves with a content profile, so a no-sample
+  // designer solve must fund feasible one-line headers the same
+  // way instead of warning TABLE_HEADER_WRAP for headers that
+  // print on one line. Per-column empty widths below already
+  // yield exactly that header-only desired/floor.
+  if (!table) {
     return out;
   }
   const paddingMm = 2
@@ -847,9 +853,21 @@ export function contentProfileFromRows(
         .map((seg) => measureTextMm(seg, true, colHeaderFontPt)
           + paddingMm + headerSafetyMm(colHeaderFontPt)));
     if (widths.length === 0) {
+      // No content evidence: desired must never pull a column
+      // below its authored width (that would rescue a real
+      // overflow / landscape case by shrinking to the header
+      // floor). Only a feasible one-line header may expand it,
+      // exactly the AUTHORED header-funding contract; the
+      // floor stays the header floor so a text donor can still
+      // release surplus to fund a neighbour's header (S8).
+      const authored = column.preferredWidth?.value
+        ?? column.width.value;
       const floor = Math.max(5, Math.min(headerMm, 45));
-      out.set(column.key, { desiredMm: floor, floorMm: floor, numeric,
-        headerMm, headerFloorMm: headerFloor, headerFitMm });
+      const desired = Math.max(authored,
+        Math.min(headerMm, 45), headerFitMm);
+      out.set(column.key, { desiredMm: desired, floorMm: floor,
+        numeric, headerMm, headerFloorMm: headerFloor,
+        headerFitMm });
       continue;
     }
     widths.sort((a, b) => a - b);
@@ -922,6 +940,20 @@ export function headerKeepMm(
 ): number {
   if (!content?.headerFitMm || content.headerFitMm <= 0) return 0;
   return Math.min(authored, content.headerFitMm);
+}
+
+/**
+ * Header-only content profile for a table with no rows yet
+ * (designer before sample data is loaded, empty export).
+ * Mirrors the print solve, which always profiles content and
+ * therefore funds a feasible one-line header from donor
+ * surplus; without it validation measured authored widths
+ * alone and warned about wraps print never produces (S8).
+ */
+export function headerOnlyProfile(
+  element: ReportElement, fields: DatasetField[],
+): Map<string, ColumnContent> {
+  return contentProfileFromRows(element, fields, []);
 }
 
 export function solveTableLayout(
@@ -1032,7 +1064,14 @@ export function solveTableLayout(
   // DEV-C mirror: AUTHORED funds feasible one-line headers
   // from donor surplus only (desired' = max(header, authored)).
   const authoredMode = table?.widthMode === "AUTHORED";
-  let effectiveProfile = contentProfile;
+  // No rows profiled (sampleRows null in the designer): fall
+  // back to the header-only profile so canvas, validation and
+  // print solve the same geometry (S8 false header-wrap
+  // warning). An explicitly empty profile means the same.
+  const headerOnly = !(contentProfile
+    && contentProfile.size > 0);
+  let effectiveProfile = headerOnly
+    ? headerOnlyProfile(element, fields) : contentProfile;
   if (authoredMode && effectiveProfile && effectiveProfile.size > 0) {
     const adjusted = new Map(effectiveProfile);
     specs.forEach((spec, i) => {
@@ -1115,6 +1154,14 @@ export function solveTableLayout(
         Math.min(authoredWidth * 0.6, cap), headerKeep);
       target[i] = Math.max(floorBound,
         Math.min(content.desiredMm, cap));
+      // Header-only: no content evidence, so a target may
+      // expand a column to its one-line header but never
+      // shrink it below authored (the wrap cap below would
+      // otherwise rescue a real overflow / landscape case).
+      // Donor transfer below may still release surplus.
+      if (headerOnly) {
+        target[i] = Math.max(authoredWidth, target[i]);
+      }
       spec.min = Math.min(target[i], Math.max(
         Math.min(Math.max(content.floorMm,
           content.headerFloorMm ?? 0), cap),
@@ -1275,7 +1322,7 @@ export function solveTableLayout(
   let landscapeSuggested = false;
   const pageOf = specs.map(() => 0);
   let ok = !diagnostics.some((d) => d.error);
-  if (sum(width) > usable + EPS && contentAware
+  if (sum(width) > usable + EPS && contentAware && !headerOnly
       && policy !== "SPLIT_HORIZONTAL" && policy !== "LANDSCAPE") {
     // Tiered shrink: wrapping text first, numbers last.
     for (let tier = 2; tier >= 0; tier--) {
@@ -1355,7 +1402,8 @@ export function solveTableLayout(
       });
     }
   }
-  if (ok && contentAware && policy !== "SPLIT_HORIZONTAL"
+  if (ok && contentAware && !headerOnly
+      && policy !== "SPLIT_HORIZONTAL"
       && sum(width) < usable - EPS) {
     for (let tier = 2; tier >= 0; tier--) {
       const surplus = usable - sum(width);

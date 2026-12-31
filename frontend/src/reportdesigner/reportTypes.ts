@@ -466,8 +466,60 @@ export function tableCellCss(
   // and PDF must not drift on cell font size. The table-level
   // style font is the default; column cell defs override it.
   const tableFontPt = tableStyle?.fontSizePt ?? DEFAULT_TABLE_FONT_PT;
-  if (!def) return { fontSize: `${tableFontPt}pt` };
   const css: Record<string, string | number> = {};
+  // F-close C3 mirror of the Jasper compiler: a dark header
+  // band takes band-coloured top/bottom borders instead of
+  // the default slate frame (authored border colour/edges
+  // keep the author's frame). Canvas/Pageless/print agree.
+  if (role === "headerCell") {
+    const band = def?.backgroundColor
+      ?? tableStyle?.headerBackgroundColor;
+    const authoredBorder = def?.borderColor !== undefined
+      || (tableStyle?.borderColor !== undefined
+        && tableStyle.borderColor !== "#94a3b8");
+    // Dark band at default density gets +1pt vertical padding
+    // (mirror of ReportFlowLayout.headerPadV): the taller band
+    // is what full-page OCR segmentation needs to keep the
+    // header row; canvas/Pageless/print heights agree.
+    if (band && isDarkBandColor(band)
+      && def?.paddingVerticalPt === undefined
+      && (tableStyle?.cellPaddingVerticalPt ?? 2) === 2) {
+      css.paddingTop = "3pt";
+      css.paddingBottom = "3pt";
+    }
+    if (band && isDarkBandColor(band) && !authoredBorder) {
+      // 1.5pt minimum mirrors the print pen width that covers
+      // the vertical grid endpoints at the band edges.
+      const line = `${tableBorderWidthPx(Math.max(1.5,
+        def?.borderWidthPt ?? tableStyle?.borderWidthPt ?? 0.5))}px `
+        + `solid ${band}`;
+      if (def?.borderEdges?.top === undefined) {
+        css.borderTop = line;
+      }
+      if (def?.borderEdges?.bottom === undefined) {
+        css.borderBottom = line;
+      }
+      if (def?.borderEdges?.left === undefined) {
+        css.borderLeft = line;
+        // Inset slate divider at the left edge, mirroring the
+        // print divider (full-height verticals tick through
+        // the band edge rows). Background layer, not border,
+        // so it can stop short of the edges.
+        if ((tableStyle?.borderPreset ?? "GRID") === "GRID") {
+          css.backgroundImage = "linear-gradient("
+            + `${tableStyle?.borderColor ?? "#94a3b8"}, `
+            + `${tableStyle?.borderColor ?? "#94a3b8"})`;
+          css.backgroundSize = "1px calc(100% - 4pt)";
+          css.backgroundPosition = "left center";
+          css.backgroundRepeat = "no-repeat";
+        }
+      }
+      if (def?.borderEdges?.right === undefined) {
+        css.borderRight = line;
+      }
+    }
+  }
+  if (!def) return { fontSize: `${tableFontPt}pt`, ...css };
   if (def.paddingPt !== undefined || def.paddingVerticalPt !== undefined) {
     css.padding = `${def.paddingVerticalPt ?? 2}pt ${def.paddingPt ?? 4}pt`;
   }
@@ -492,6 +544,18 @@ export function tableCellCss(
     if (right !== undefined) css.borderRight = right;
     if (bottom !== undefined) css.borderBottom = bottom;
     if (left !== undefined) css.borderLeft = left;
+  }
+  // Re-insert longhands last: background/padding shorthands
+  // above would otherwise wipe the divider image and the
+  // dark-band vertical padding when React applies style
+  // properties in key order.
+  for (const key of ["backgroundImage", "paddingTop",
+      "paddingBottom"] as const) {
+    if (css[key] !== undefined) {
+      const value = css[key];
+      delete css[key];
+      css[key] = value;
+    }
   }
   return css;
 }
@@ -612,6 +676,23 @@ export function commonHeaderCell(
 export function tableBorderWidthPx(borderWidthPt: number): number {
   if (!(borderWidthPt > 0)) return 0;
   return Math.max(1, Math.round(borderWidthPt * 96 / 72 * 100) / 100);
+}
+
+/** WCAG relative luminance below 0.35: a dark/saturated band
+ *  (white header text territory), mirror of the compiler. */
+export function isDarkBandColor(hex: string): boolean {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return false;
+  const value = parseInt(match[1], 16);
+  const linear = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92
+      : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const luminance = 0.2126 * linear((value >> 16) & 255)
+    + 0.7152 * linear((value >> 8) & 255)
+    + 0.0722 * linear(value & 255);
+  return luminance < 0.35;
 }
 
 export function tableBorderCss(
