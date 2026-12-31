@@ -167,11 +167,12 @@ describe("R3 switchRow changed", () => {
   });
 
   it("every switchRow call site declares its default", () => {
-    // zebra/interactive x4/rowNumber/visible/dynamic/
-    // headerBold/footerBold = 10 call sites, each with a
+    // zebra/interactive x4/rowNumber/cellBold/cellItalic/
+    // visible/dynamic/headerBold/headerItalic/headerBorder/
+    // footerBold/footerBorder = 15 call sites, each with a
     // changed: comparing against its seeded default.
     const calls = designer.split("{switchRow(").slice(1);
-    expect(calls.length).toBe(10);
+    expect(calls.length).toBe(15);
     for (const call of calls) {
       expect(call.slice(0, 700)).toContain("changed:");
     }

@@ -6485,12 +6485,18 @@ export default function ReportDesigner({
                   selected.cell?.bold ?? false,
                   (bold) => patchColumn(selectedIndex, {
                     cell: { ...selected.cell, bold } }),
-                  "chữ đậm cột bold column")}
+                  { id: "column.cell-bold",
+                    searchText: "chữ đậm cột bold column",
+                    changed: switchChanged(
+                      selected.cell?.bold ?? false, false) })}
                 {switchRow(t("reportTable.cellItalic"),
                   selected.cell?.italic ?? false,
                   (italic) => patchColumn(selectedIndex, {
                     cell: { ...selected.cell, italic } }),
-                  "chữ nghiêng cột italic column")}
+                  { id: "column.cell-italic",
+                    searchText: "chữ nghiêng cột italic column",
+                    changed: switchChanged(
+                      selected.cell?.italic ?? false, false) })}
                 {propRow(t("reportTable.cellLineSpacing"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0.8} max={3} step={0.1} disabled={locked}
@@ -6646,13 +6652,21 @@ export default function ReportDesigner({
                 {switchRow(t("reportTable.headerItalic"),
                   tStyle.headerItalic,
                   (headerItalic) => patchTableStyle({ headerItalic }),
-                  "tiêu đề nghiêng header italic")}
+                  { id: "table.header-italic",
+                    searchText: "tiêu đề nghiêng header italic",
+                    changed: switchChanged(
+                      tStyle.headerItalic, false) })}
                 {switchRow(t("reportTable.headerBorder"),
                   tStyle.borderSides?.top
                     ?? tStyle.borderPreset !== "NONE",
                   (on) => patchTableStyle({ borderSides: {
                     ...tStyle.borderSides, top: on } }),
-                  "viền tiêu đề header border")}
+                  { id: "table.header-border",
+                    searchText: "viền tiêu đề header border",
+                    changed: switchChanged(
+                      tStyle.borderSides?.top
+                        ?? tStyle.borderPreset !== "NONE",
+                      true) })}
                 <PropSection id="table-footer" sub
                   searching={searching} query={propQuery} mode={propMode}
                   title={t("reportTable.footer")}>
@@ -6676,7 +6690,12 @@ export default function ReportDesigner({
                     ?? tStyle.borderPreset !== "NONE",
                   (on) => patchTableStyle({ borderSides: {
                     ...tStyle.borderSides, bottom: on } }),
-                  "viền chân bảng footer border")}
+                  { id: "table.footer-border",
+                    searchText: "viền chân bảng footer border",
+                    changed: switchChanged(
+                      tStyle.borderSides?.bottom
+                        ?? tStyle.borderPreset !== "NONE",
+                      true) })}
                 {propRow(t("reportTable.footerSpacing"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={20} step={1} disabled={locked}
