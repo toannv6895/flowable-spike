@@ -7287,3 +7287,50 @@ body.builder-dragging{cursor:grabbing;user-select:none}
   background:var(--ds-surface-2);border:1px solid var(--ds-frame)}
 .builder-item .mock-heading{font-size:19px;letter-spacing:-.01em}
 .builder-item .mock-kpi{color:var(--ds-primary)}
+
+/* UI loop R43 visible-first Stitch: KPI/bang nguon dong hien preview
+   mau co nhan ro, vung tha lap day phan giay con lai thay khoang
+   dotted trong >180px, the tom tat cuoi inspector khi chon element,
+   mat do canvas Form ro nhom truong hon. Giu DnD + element phang. */
+.builder-paper{display:flex;flex-direction:column}
+.builder-paper .builder-canvas{min-height:0}
+.builder-drop-hint{flex:1 1 auto;min-height:120px;display:flex;
+  align-items:center;justify-content:center;margin-top:16px}
+.builder-item .mock-kpi-sample{display:flex;flex-direction:column;
+  gap:4px;width:100%;min-height:92px;padding:6px 4px}
+.mock-kpi-row{display:flex;align-items:center;gap:8px}
+.mock-kpi-sample .mock-kpi{font-size:34px;line-height:1.05;
+  font-variant-numeric:tabular-nums}
+.mock-sample-chip{display:inline-flex;align-items:center;
+  padding:1px 8px;border-radius:999px;font-size:11px;font-weight:650;
+  color:var(--ds-primary);white-space:nowrap;
+  background:color-mix(in srgb,var(--ds-primary) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--ds-primary) 35%,transparent)}
+.mock-kpi-bars{display:flex;align-items:flex-end;gap:5px;height:30px}
+.mock-kpi-bars i{flex:1;max-width:26px;border-radius:3px 3px 0 0;
+  background:color-mix(in srgb,var(--ds-primary) 55%,transparent)}
+.mock-kpi-bars i:last-child{background:var(--ds-primary)}
+.mock-sample-note{font-size:11px;color:var(--ds-text-muted)}
+.mock-table-sample{min-height:34px;align-items:center;
+  font-variant-numeric:tabular-nums}
+.mock-table-foot{display:flex;align-items:center;gap:8px;
+  padding:6px 10px;font-size:11.5px;color:var(--ds-text-muted);
+  background:var(--ds-surface-2)}
+.builder-selected-summary{margin-top:16px;padding:10px;
+  border:1px solid var(--ds-frame);border-radius:8px;
+  background:var(--ds-surface-2);display:flex;flex-direction:column;
+  gap:7px}
+.builder-selected-summary-title{font-size:11px;font-weight:700;
+  letter-spacing:.04em;text-transform:uppercase;
+  color:var(--ds-text-muted)}
+.builder-selected-chips{display:flex;flex-wrap:wrap;gap:5px}
+.builder-selected-chips .builder-overview-item-type{
+  background:var(--ds-surface)}
+@media (min-width:761px){
+  .builder-paper .builder-canvas{row-gap:14px}
+  .builder-item .mock-input,.builder-item .mock-textarea{
+    min-height:36px}
+}
+.mock-kpi-bars{width:100%;max-width:190px;margin:2px auto 0}
+.mock-kpi-bars i{display:block;flex:1 1 0;min-width:14px}
+.mock-kpi-row{justify-content:center}

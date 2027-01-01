@@ -2196,3 +2196,9 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-row:has(.rd-fit-btn){grid-template-columns:minmax(0,1fr)}
 .rd-row:has(.rd-fit-btn)>span:first-child{display:none}
 .rd-outline-item{min-height:36px}
+
+/* UI loop R43: outline/inspector Report khong cat day panel,
+   palette trai co dem cuoi de nhom cuoi khong bi cat mep. */
+.rd-properties{padding-bottom:28px;scroll-padding-bottom:28px}
+.rd-left{padding-bottom:24px;scroll-padding-bottom:24px}
+.rd-outline{padding-bottom:6px}

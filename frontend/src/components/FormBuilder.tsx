@@ -3971,6 +3971,38 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
           onChange={(condition) => onPatch({ requiredWhen: condition })} />
       )}
       </>)}
+      {/* R43 thẻ tóm tắt cuối inspector: đáy panel khi chọn element
+          có thông tin thật từ schema (loại/độ rộng/biến/bắt buộc)
+          thay khoảng trống, ít chữ dạng chip. */}
+      <div className="builder-selected-summary"
+        aria-label={tr('formBuilder.selectedSummary')}>
+        <span className="builder-selected-summary-title">
+          {tr('formBuilder.selectedSummary')}
+        </span>
+        <span className="builder-selected-chips">
+          <span className="builder-overview-item-type">
+            {shortPaletteLabel(
+              PALETTE.find((item) => item.type === component.type)
+                ?? { type: component.type,
+                  label: { vi: component.type, en: component.type } },
+              locale)}
+          </span>
+          <span className="builder-overview-item-type">
+            {component.span ?? 12}/12
+            {component.offset ? ` · +${component.offset}` : ''}
+          </span>
+          {component.variable && (
+            <span className="builder-overview-item-type">
+              {component.variable}
+            </span>
+          )}
+          {component.required && (
+            <span className="builder-overview-item-type">
+              {tr('common.required')}
+            </span>
+          )}
+        </span>
+      </div>
     </div>
   );
 }
@@ -7027,10 +7059,31 @@ function CanvasMock({ component, locale, currentUser }: {
           </span>
         );
       }
+      // R43: nguồn động ở trạng thái thiết kế hiện preview mẫu có
+      // nhãn rõ (Stitch KPI focal) thay "— Chưa có dữ liệu" trơ;
+      // số mẫu không phải số thật, chip nói rõ chỉ xem trước.
+      const sampleSeed = [...component.id]
+        .reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+      const sampleValue = component.aggregate === 'sum' ? '1.250'
+        : component.aggregate === 'avg' ? '86'
+          : ['128', '86', '42', '256'][sampleSeed % 4];
       return (
-        <span data-mock className="builder-mock mock-empty-data">
-          <span className="mock-kpi">—</span>
-          <span className="muted">{tr('common.noData')}</span>
+        <span data-mock className="builder-mock mock-kpi-sample"
+          aria-label={`${tr('formBuilder.sampleData')} — ${tr('formBuilder.samplePreview')}`}>
+          <span className="mock-kpi-row">
+            <span className="mock-kpi">{sampleValue}</span>
+            <span className="mock-sample-chip">
+              {tr('formBuilder.sampleData')}
+            </span>
+          </span>
+          <span className="mock-kpi-bars" aria-hidden="true">
+            {[38, 55, 44, 68, 58, 82].map((height, index) => (
+              <i key={index} style={{ height: `${Math.round(height * 0.3)}px` }} />
+            ))}
+          </span>
+          <span className="mock-sample-note">
+            {tr('formBuilder.samplePreview')}
+          </span>
         </span>
       );
     }
@@ -7135,10 +7188,49 @@ function CanvasMock({ component, locale, currentUser }: {
                 </span>
               ))}
             </span>
-          )) : [0, 1, 2].map((index) => (
-            <span key={index} className="mock-table-row mock-table-skeleton"
-              aria-hidden><i /></span>
-          ))}
+          )) : (<>
+            {/* R43: nguồn động hiện hàng mẫu có badge trạng thái +
+                chân bảng nhãn mẫu rõ ràng, thay 3 dòng skeleton
+                trống; giá trị suy từ tên cột, không phải dữ liệu thật. */}
+            {[0, 1, 2, 3].map((rowIndex) => (
+              <span key={rowIndex} className="mock-table-row mock-table-sample">
+                {columns.map((column) => {
+                  const key = `${column.name} ${resolveLabel(column.label, locale)}`
+                    .toLowerCase();
+                  if (/status|trạng thái|trang thai/.test(key)) {
+                    const states = [
+                      ['info', 'Đang xử lý'], ['warning', 'Chờ bổ sung'],
+                      ['success', 'Hoàn thành'], ['info', 'Đang xử lý'],
+                    ] as const;
+                    const [level, text] = states[rowIndex];
+                    return (
+                      <span key={column.name}>
+                        <span className={`badge ${level}`}>{text}</span>
+                      </span>
+                    );
+                  }
+                  const sample = /code|mã|ma |id/.test(key)
+                    ? `HS-00${rowIndex + 1}`
+                    : /branch|chi nhánh|chi nhanh/.test(key)
+                      ? `Chi nhánh mẫu ${rowIndex + 1}`
+                      : /amount|tiền|tien|giá|gia/.test(key)
+                        ? `${(rowIndex + 2) * 125}.000.000`
+                        : /date|ngày|ngay/.test(key)
+                          ? `0${rowIndex + 2}/01/2027`
+                          : /name|tên|ten/.test(key)
+                            ? `Hồ sơ mẫu ${rowIndex + 1}`
+                            : `${tr('formBuilder.sampleData')} ${rowIndex + 1}`;
+                  return <span key={column.name}>{sample}</span>;
+                })}
+              </span>
+            ))}
+            <span className="mock-table-foot">
+              <span className="mock-sample-chip">
+                {tr('formBuilder.sampleData')}
+              </span>
+              <span>{tr('formBuilder.samplePreview')}</span>
+            </span>
+          </>)}
         </span>
       );
     }
