@@ -6,7 +6,7 @@ import {
 } from "./reportTypes";
 
 /** Matrix fixture (test data, not UI text): item-name grouping in
- * both display modes with all 24 element types + watermark, bold
+ * both display modes with all 25 element types + watermark, bold
  * company header with logo, parameter, calculated field and group
  * subtotal. The screenshot harness uses the same definition. */
 
@@ -174,7 +174,7 @@ function groupItemNameFixture(
           el("gfNote", "TEXT", 0, 7, 186, 6,
             { text: "Ghi chú: {{note}}" }),
         ] },
-      { key: "summary", type: "SUMMARY", height: mm(196), elements: [
+      { key: "summary", type: "SUMMARY", height: mm(206), elements: [
         el("chart", "CHART", 0, 0, 92, 52, {
           chart: { chartType: "COLUMN",
             categoryExpression: field("itemName"),
@@ -228,6 +228,9 @@ function groupItemNameFixture(
         el("line", "LINE", 0, 182, 92, 2,
           { direction: "HORIZONTAL" }),
         el("pageBreak", "PAGE_BREAK", 0, 188, 92, 4),
+        el("amountWords", "SPI", 0, 196, 186, 8, {
+          spi: { key: "amount-words-vi", version: 1,
+            properties: { field: "amount", suffix: "đồng" } } }),
       ] },
       { key: "noData", type: "NO_DATA", height: mm(10), elements: [
         el("noDataText", "TEXT", 0, 1, 186, 6,
@@ -248,7 +251,7 @@ function groupItemNameFixture(
 
 describe("group item-name matrix fixture", () => {
   it.each(["MERGE_ROWS", "MASTER_DETAIL"] as const)(
-    "%s covers all 24 elements + watermark, no local errors",
+    "%s covers all 25 elements + watermark, no local errors",
     (mode) => {
       const def = groupItemNameFixture(mode);
       const types = new Set<string>();

@@ -1117,7 +1117,7 @@ export const designerMessages = {
     'reportDesigner.secondaryJoinField': "Join field (secondary)",
     'reportDesigner.secondaryMasterField': "Main field to join on",
     'reportDesigner.secondaryJoinNone': "No join",
-    'reportDesigner.formatCustomHint': "Pick a preset, e.g. 12,345 đ",
+    'reportDesigner.formatCustomHint': "Pick a preset, e.g. 12,345 VND",
     'reportDesigner.marginNarrow': "Narrow",
     'reportDesigner.marginNormal': "Normal",
     'reportDesigner.marginPreset': "Page margin preset",

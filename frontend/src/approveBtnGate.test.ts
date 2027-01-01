@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync('src/styles.css', 'utf8');
-const block = css.slice(css.indexOf('Approve button variant 2026-12-24'));
+const blockStart = css.indexOf('Approve button variant 2026-12-24');
+const blockEnd = css.indexOf('/* =====', blockStart + 10);
+const block = css.slice(blockStart, blockEnd === -1 ? undefined : blockEnd);
 const panel = readFileSync(
   'src/components/hub/RolesPanel.tsx', 'utf8');
 const rule = readFileSync(

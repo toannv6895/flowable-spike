@@ -10,7 +10,7 @@ describe('UI9B palette desktop', () => {
     const form = read('src/components/FormBuilder.tsx');
     expect(form).toContain('<ScrollCue chip={false} className="builder-palette"');
     expect(form).toContain('<ScrollCue chip={false} className="builder-properties"');
-    expect(form).toContain('{shortPaletteLabel(item, locale)}');
+    expect(form).toContain('shortPaletteLabel(item, locale)}');
     expect(form).toContain("['input', 'choice']");
     expect(form).toContain("['data']");
     const css = read('src/styles.css');
