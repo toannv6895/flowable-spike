@@ -4714,6 +4714,16 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
               {tr('formBuilder.legacyTypeHint')}
             </div>
           )}
+          {/* R59: thiếu cấu hình nguồn hiện ngay dưới hàng Nguồn dữ
+              liệu ở Chung, không chờ tới deploy mới biết. */}
+          {deployConfigIssues([component])
+            .filter((issue) => issue.message.includes('Nguồn dữ liệu'))
+            .map((issue) => (
+              <div key={issue.message} className="builder-prop-error"
+                role="alert" data-ds-config-error>
+                {issue.message}
+              </div>
+            ))}
         </div>
       )}
       {baseType === 'text' && component.textConfig?.multiline && (
