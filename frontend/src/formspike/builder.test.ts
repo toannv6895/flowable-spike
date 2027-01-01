@@ -5,12 +5,17 @@ import {
   buildSimpleCondition,
   collectVariables,
   createComponent,
+  columnProblems,
   createOutcome,
   duplicateComponent,
   insertComponent,
   isComplexCondition,
   localizedValue,
+  moveColumn,
   moveComponent,
+  moveOutcome,
+  nextColumnName,
+  outcomeProblems,
   patchSection,
   PALETTE,
   parseSimpleCondition,
@@ -207,6 +212,54 @@ describe('builder: outcomes', () => {
     expect(next[0].ignorePayload).toBe(true);
     const cleared = updateOutcome(next, 0, { navigationUrl: undefined });
     expect(cleared[0].navigationUrl).toBeUndefined();
+  });
+
+  it('moveOutcome reorders, bounds keep identity', () => {
+    const outcomes = [
+      { value: 'approve', label: 'Approve' },
+      { value: 'reject', label: 'Reject' },
+      { value: 'hold', label: 'Hold' },
+    ];
+    expect(moveOutcome(outcomes, 2, -1).map((o) => o.value))
+      .toEqual(['approve', 'hold', 'reject']);
+    expect(moveOutcome(outcomes, 0, 1).map((o) => o.value))
+      .toEqual(['reject', 'approve', 'hold']);
+    expect(moveOutcome(outcomes, 0, -1)).toBe(outcomes);
+    expect(moveOutcome(outcomes, 2, 1)).toBe(outcomes);
+  });
+
+  it('outcomeProblems flags blank + duplicate (trim, case-sensitive)', () => {
+    expect(outcomeProblems([
+      { value: 'approve', label: 'A' },
+      { value: ' approve ', label: 'B' },
+      { value: '  ', label: 'C' },
+      { value: 'Approve', label: 'D' },
+    ])).toEqual([
+      { index: 1, kind: 'duplicate' },
+      { index: 2, kind: 'blank' },
+    ]);
+    expect(outcomeProblems([{ value: 'ok', label: 'OK' }])).toEqual([]);
+  });
+
+  it('column add/move/problems: delete-then-add never duplicates name', () => {
+    const columns = [
+      { name: 'column1', label: 'A' },
+      { name: 'column2', label: 'B' },
+    ];
+    const afterDelete = columns.filter((_, i) => i !== 0);
+    expect(nextColumnName(afterDelete)).toBe('column3');
+    expect(nextColumnName([])).toBe('column1');
+    expect(moveColumn(columns, 1, -1).map((c) => c.name))
+      .toEqual(['column2', 'column1']);
+    expect(moveColumn(columns, 0, -1)).toBe(columns);
+    expect(columnProblems([
+      { name: 'amount', label: 'A' },
+      { name: ' amount ', label: 'B' },
+      { name: '', label: 'C' },
+    ])).toEqual([
+      { index: 1, kind: 'duplicate' },
+      { index: 2, kind: 'blank' },
+    ]);
   });
 });
 

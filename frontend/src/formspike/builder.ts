@@ -14,6 +14,7 @@ import {
   isDisplayComponent, isPageOnlyComponent,
   Locale,
   LocalizedText,
+  PageColumn,
 } from './schema';
 
 // Logic cây component thuần cho builder kéo-thả: không React, không fetch,
@@ -1664,4 +1665,84 @@ export function updateOutcome(
 
 export function removeOutcome(outcomes: FormOutcome[], index: number): FormOutcome[] {
   return outcomes.filter((_, i) => i !== index);
+}
+
+/** Đổi thứ tự outcome (thứ tự = thứ tự nút khi nộp); biên thì giữ nguyên. */
+export function moveOutcome(
+  outcomes: FormOutcome[], index: number, direction: -1 | 1,
+): FormOutcome[] {
+  const target = index + direction;
+  if (index < 0 || index >= outcomes.length
+    || target < 0 || target >= outcomes.length) return outcomes;
+  const next = [...outcomes];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
+export interface OutcomeProblem {
+  index: number;
+  kind: 'blank' | 'duplicate';
+}
+
+/**
+ * Lỗi outcome thấy ngay trong editor (khớp validator publish phía
+ * server: value không rỗng + không trùng) để không chờ tới lúc
+ * publish mới biết. So sánh sau trim, phân biệt hoa/thường như server.
+ */
+export function outcomeProblems(outcomes: FormOutcome[]): OutcomeProblem[] {
+  const seen = new Set<string>();
+  const problems: OutcomeProblem[] = [];
+  outcomes.forEach((outcome, index) => {
+    const value = (outcome.value ?? '').trim();
+    if (!value) {
+      problems.push({ index, kind: 'blank' });
+    } else if (seen.has(value)) {
+      problems.push({ index, kind: 'duplicate' });
+    } else {
+      seen.add(value);
+    }
+  });
+  return problems;
+}
+
+/** Tên cột mới không trùng cột hiện có (xoá cột rồi thêm không tái dùng tên). */
+export function nextColumnName(columns: PageColumn[]): string {
+  const taken = new Set(columns.map((column) => column.name));
+  let n = columns.length + 1;
+  while (taken.has(`column${n}`)) n += 1;
+  return `column${n}`;
+}
+
+/** Đổi thứ tự cột (thứ tự = thứ tự hiển thị); biên thì giữ nguyên. */
+export function moveColumn(
+  columns: PageColumn[], index: number, direction: -1 | 1,
+): PageColumn[] {
+  const target = index + direction;
+  if (index < 0 || index >= columns.length
+    || target < 0 || target >= columns.length) return columns;
+  const next = [...columns];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
+export interface ColumnProblem {
+  index: number;
+  kind: 'blank' | 'duplicate';
+}
+
+/** Cột trùng/rỗng tên: runtime đọc theo name nên trùng là mất cột lặng lẽ. */
+export function columnProblems(columns: PageColumn[]): ColumnProblem[] {
+  const seen = new Set<string>();
+  const problems: ColumnProblem[] = [];
+  columns.forEach((column, index) => {
+    const name = (column.name ?? '').trim();
+    if (!name) {
+      problems.push({ index, kind: 'blank' });
+    } else if (seen.has(name)) {
+      problems.push({ index, kind: 'duplicate' });
+    } else {
+      seen.add(name);
+    }
+  });
+  return problems;
 }
