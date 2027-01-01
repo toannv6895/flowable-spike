@@ -21,7 +21,7 @@ import {
   MailOutlined,
   QrcodeOutlined,
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
-  SwapOutlined, BorderOutlined,
+  SwapOutlined, BorderOutlined, HolderOutlined, AppstoreAddOutlined,
 } from '@ant-design/icons';
 import { Drawer, Modal, Tag, Tooltip } from 'antd';
 import { DataSourcePicker } from './datasource/DataSourcePicker';
@@ -367,6 +367,7 @@ export function FormBuilder({
   const [newName, setNewName] = useState('');
   const [problems, setProblems] = useState<FormProblem[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState('');
   useToastNotice(message, null, 'info');
   const [busy, setBusy] = useState(false);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -2070,6 +2071,7 @@ export function FormBuilder({
                   selectedId ? [selectedId] : [])}>Bỏ chọn nhiều</Btn>
               </div>
             )}
+            <span className="builder-sr-only" role="status" aria-live="polite">{announce}</span>
             <div className="builder-canvas-stage">
             <div className={`builder-paper device-${previewDevice}`}
               style={{ zoom: canvasZoom === 'fit' ? 1 : canvasZoom } as React.CSSProperties}>
@@ -2115,8 +2117,28 @@ export function FormBuilder({
                   span: span >= 12 ? undefined : span,
                   offset: offset === 0 ? undefined : offset,
                 }))}
-              onMoveSibling={(id, direction) => applyComponents(
-                moveSibling(schema.components, id, direction))}
+              onMoveSibling={(id, direction) => {
+                applyComponents(moveSibling(schema.components, id, direction));
+                setAnnounce(direction < 0 ? 'Đã chuyển thành phần lên' : 'Đã chuyển thành phần xuống');
+              }}
+              onAddAfter={(id) => {
+                const loc = findParentList(schema.components, id);
+                if (!loc) return;
+                const created = createComponent('text', schema.components);
+                applyComponents(insertComponentAt(schema.components, created,
+                  loc.parent?.id ?? null, loc.index + 1, loc.tabIndex,
+                  loc.listKey));
+                setSelectedId(created.id);
+                setSelectedIds([created.id]);
+                setAnnounce('Đã thêm ô nhập mới bên dưới');
+              }}
+              onSaveCustom={() => { void saveSelectedAsBlock(); }}
+              onOpenProperties={() => {
+                setRightCollapsed(false);
+                window.setTimeout(() => document.querySelector<HTMLElement>(
+                  '.builder-properties input, .builder-properties select,'
+                  + ' .builder-properties button')?.focus(), 60);
+              }}
               onRename={(id, label) => {
                 const target = findComponent(schema.components, id);
                 if (target) {
@@ -8700,6 +8722,9 @@ interface BuilderListProps {
   onResize: (id: string, span: number) => void;
   onResizeLeft?: (id: string, span: number, offset: number) => void;
   onMoveSibling: (id: string, direction: -1 | 1) => void;
+  onAddAfter?: (id: string) => void;
+  onSaveCustom?: () => void;
+  onOpenProperties?: () => void;
   onRename: (id: string, label: string) => void;
 }
 
@@ -8899,7 +8924,7 @@ function BuilderItem(props: BuilderListProps & {
     <div data-align-item data-component-type={component.type}
       data-component-id={component.id}
       data-custom-block={component.customBlock ? 'true' : undefined}
-      className={`builder-item${isSelected ? ' selected' : ''}`
+      className={`builder-item${isSelected ? ' selected' : ''}${component.labelPosition ? ` label-${component.labelPosition}` : ''}`
         + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
         + `${resizingSpan !== null ? ' resizing' : ''}`
         + `${['panel', 'tabs', 'accordion', 'wizard', 'subform', 'datatable',
@@ -9017,8 +9042,33 @@ function BuilderItem(props: BuilderListProps & {
       {isSelected && (
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label={tr('formBuilder.componentActions')}>
-          <DsIconBtn label={tr('common.duplicate')} icon={<CopyOutlined />} dataIcon="copy" size="sm" onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }} />
-          <DsIconBtn label={tr('form.clear')} icon={<DeleteIcon />} dataIcon="trash" size="sm" danger onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }} />
+          <span className="builder-toolbar-grip" title="Kéo để di chuyển"
+            aria-hidden="true"
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              props.onPointerDragItem?.(event, component);
+            }}><HolderOutlined /></span>
+          <span className="builder-toolbar-name"
+            title={`${resolveLabel(component.label, locale)} · ${component.type}`}>
+            {resolveLabel(component.label, locale) || component.type}
+            <small>{component.type}</small>
+          </span>
+          <DsIconBtn label="Chuyển lên (Alt+↑)" icon={<ArrowUpOutlined />} dataIcon="chevronUp" size="sm" onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }} />
+          <DsIconBtn label="Chuyển xuống (Alt+↓)" icon={<ArrowDownOutlined />} dataIcon="chevronDown" size="sm" onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }} />
+          <DsIconBtn label="Thu hẹp cột" icon={<MinusOutlined />} dataIcon="domain:minus" size="sm" disabled={span <= 1} onClick={(event) => { event.stopPropagation(); props.onResize(component.id, Math.max(1, span - 1)); }} />
+          <span className="builder-toolbar-span" aria-label={`Rộng ${span} trên 12 cột`}>{span}/12</span>
+          <DsIconBtn label="Mở rộng cột" icon={<PlusOutlined />} dataIcon="plus" size="sm" disabled={span >= 12} onClick={(event) => { event.stopPropagation(); props.onResize(component.id, Math.min(12, span + 1)); }} />
+          {props.onAddAfter && (
+            <DsIconBtn label="Thêm ô nhập bên dưới" icon={<FileAddOutlined />} dataIcon="plus" size="sm" onClick={(event) => { event.stopPropagation(); props.onAddAfter?.(component.id); }} />
+          )}
+          {props.onSaveCustom && (
+            <DsIconBtn label="Lưu thành Custom" icon={<AppstoreAddOutlined />} dataIcon="save" size="sm" onClick={(event) => { event.stopPropagation(); props.onSaveCustom?.(); }} />
+          )}
+          {props.onOpenProperties && (
+            <DsIconBtn label="Mở thuộc tính (Alt+I)" icon={<SettingOutlined />} dataIcon="gear" size="sm" onClick={(event) => { event.stopPropagation(); props.onOpenProperties?.(); }} />
+          )}
+          <DsIconBtn label={`${tr('common.duplicate')} (Ctrl+D)`} icon={<CopyOutlined />} dataIcon="copy" size="sm" onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }} />
+          <DsIconBtn label={`${tr('form.clear')} (Delete)`} icon={<DeleteIcon />} dataIcon="trash" size="sm" danger onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }} />
         </span>
       )}
       {((component.type === 'subform' && !component.matrixConfig)

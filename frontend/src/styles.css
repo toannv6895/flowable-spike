@@ -7811,3 +7811,21 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-palette-group:first-of-type{border-top:0;margin-top:0}
 .builder-palette-section-title{font-size:11px;font-weight:750;
   letter-spacing:.04em;text-transform:uppercase;color:var(--ds-text-muted)}
+
+/* R64 selection toolbar (Appsmith/Retool/EComposer/Webflow/Figma/Notion) */
+.builder-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.builder-floating-toolbar{align-items:center;max-width:min(560px,92vw)}
+.builder-toolbar-grip{display:inline-flex;align-items:center;justify-content:center;width:18px;height:24px;cursor:grab;color:var(--ds-text-3,#64748b);touch-action:none}
+.builder-toolbar-grip:active{cursor:grabbing}
+.builder-toolbar-name{display:inline-flex;align-items:baseline;gap:5px;max-width:150px;padding:0 4px;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.builder-toolbar-name small{font-size:10px;font-weight:400;color:var(--ds-text-3,#64748b)}
+.builder-toolbar-span{font-size:11px;font-variant-numeric:tabular-nums;color:var(--ds-text-3,#64748b);min-width:30px;text-align:center}
+@media (max-width:900px){.builder-toolbar-name{display:none}}
+
+/* R64 nhãn Trái/Ẩn trên canvas khớp runtime */
+.builder-item.label-hidden>.builder-item-label{display:none}
+.builder-item.label-left{display:grid;grid-template-columns:32% minmax(0,1fr);column-gap:10px;align-items:center}
+.builder-item.label-left>.builder-item-label{grid-column:1;text-align:right}
+.builder-item.label-left>.builder-mock{grid-column:2;min-width:0;width:auto}
+.builder-item.label-left>.builder-nested-wrap{grid-column:1/-1}
+@media (max-width:640px){.builder-item.label-left{grid-template-columns:minmax(0,1fr)}.builder-item.label-left>.builder-item-label,.builder-item.label-left>.builder-mock{grid-column:1}.builder-item.label-left>.builder-item-label{text-align:left}}
