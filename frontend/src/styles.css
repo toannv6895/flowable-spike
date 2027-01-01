@@ -8405,3 +8405,122 @@ body.builder-dragging .builder-grid-column{
   flex:1 1 100%!important;width:100%!important;max-width:100%}
 .builder-paper.device-mobile .builder-item-label{text-align:left!important}
 .builder-paper.device-tablet .builder-canvas{row-gap:16px}
+
+/* R78 panel phải đẹp như Figma (Robert 20:04: follow mà xấu
+   hơn). So pixel ảnh Figma 19:05: nền trắng trung tính,
+   divider mảnh full-bleed, section sentence-case 12.5/600,
+   label 11px xám, input xám nhạt var(--prop-input) bo 6 không viền
+   nặng, segmented track xám active trắng bóng nhẹ chữ đen,
+   khoảng đều 8px, chữ ít. Bỏ nhuộm teal khắp panel (tint
+   segmented/tab/label đậm) — teal chỉ còn focus/switch/link.
+   Token nền: --prop-bg/--prop-input/--prop-track/--prop-divider
+   đổi 1 chỗ là thử phương án khác; quay phong cách cũ =
+   --prop-bg:#f2f8f6;--prop-input:#fff;--prop-track:var(--ds-primary-tint)
+   hoặc xoá toàn block R78. */
+.builder-properties{--prop-bg:#fff;--prop-input:#f5f5f5;--prop-input-hover:#efefef;--prop-track:#f0f0f0;--prop-divider:#e6e6e6;--prop-label:#757575;--prop-text:#1e1e1e;background:var(--prop-bg);padding:14px 16px 28px;
+  font-size:12.5px;color:var(--prop-text);--prop-gutter:44px}
+.builder-properties>h3{display:none}
+.builder-properties>.ds-field:has(>.builder-palette-search),
+.builder-properties>.builder-palette-search{top:-14px;
+  padding:14px 0 8px;background:var(--prop-bg)}
+.builder-properties .builder-palette-search input,
+.builder-properties input.builder-palette-search{
+  background:var(--prop-input);border:1px solid transparent;border-radius:6px;
+  height:32px;min-height:32px;padding:0 10px;font-size:12.5px}
+.builder-prop-head{top:40px;background:var(--prop-bg);padding:4px 0 2px;gap:0}
+.builder-prop-head-name{font-size:13px;font-weight:600;color:var(--prop-text);
+  line-height:1.35}
+.builder-prop-head-meta{font-size:11px;color:#8a8a8a;line-height:1.35}
+.builder-properties .builder-prop-tabs{top:88px;background:var(--prop-bg);
+  gap:16px;border-bottom:1px solid var(--prop-divider);margin-bottom:2px}
+.builder-properties button.builder-prop-tab{min-height:30px;
+  padding:4px 1px;font-size:12.5px;font-weight:500;color:var(--prop-label)}
+.builder-properties button.builder-prop-tab:hover{color:var(--prop-text)}
+.builder-properties button.builder-prop-tab.active{color:var(--prop-text);
+  font-weight:600;box-shadow:inset 0 -2px 0 var(--prop-text)}
+.form-builder-root .builder-prop-section{min-height:36px;
+  margin:0 -16px;padding:12px 16px 4px;
+  border-top:1px solid var(--prop-divider);font-size:12.5px;font-weight:600;
+  color:var(--prop-text)}
+.form-builder-root .builder-prop-section .builder-prop-chevron{
+  color:#b3b3b3;font-size:10px}
+.form-builder-root .builder-prop-section-body{padding:6px 0 12px}
+.builder-properties .field{margin:0 0 8px}
+.builder-properties .field>label,
+.builder-properties .ds-field>label,
+.builder-properties .builder-style-editor .field>label{
+  font-size:11px;font-weight:400;line-height:1.4;color:var(--prop-label);
+  margin:0 0 2px;gap:3px}
+.builder-properties .field>label .anticon,
+.builder-properties .field>label svg{opacity:.45;font-size:11px}
+.builder-properties input,.builder-properties select,
+.builder-properties textarea{background:var(--prop-input);
+  border:1px solid transparent;border-radius:6px;color:var(--prop-text);
+  font-size:12.5px;box-shadow:none}
+.builder-properties input,.builder-properties select{
+  height:32px;min-height:32px;padding:0 8px}
+.builder-properties textarea{padding:6px 8px;min-height:56px}
+.builder-properties input:hover,.builder-properties select:hover,
+.builder-properties textarea:hover{background:var(--prop-input-hover)}
+.builder-properties input:focus,.builder-properties select:focus,
+.builder-properties textarea:focus{background:var(--prop-bg);
+  border-color:var(--ds-primary,#0f766e);outline:none;
+  box-shadow:0 0 0 1px var(--ds-primary,#0f766e)}
+.builder-properties input::placeholder,
+.builder-properties textarea::placeholder{color:#b3b3b3}
+.builder-properties .builder-prop-segmented{gap:2px;padding:2px;
+  background:var(--prop-track);border:0;border-radius:6px}
+.builder-properties .builder-prop-segmented button{min-height:24px;
+  padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;
+  color:var(--prop-label);background:transparent;box-shadow:none}
+.builder-properties .builder-prop-segmented button:hover{color:var(--prop-text)}
+.builder-properties .builder-prop-segmented button.active{
+  background:var(--prop-bg);color:var(--prop-text);font-weight:600;
+  box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.builder-properties .grid-2,.builder-properties .grid-3{gap:8px}
+.builder-properties strong{font-size:12.5px;font-weight:600;
+  color:var(--prop-text);margin:12px 0 6px}
+.builder-properties .builder-check{min-height:28px;margin:0 0 4px}
+.builder-properties .ds-checkbox__label{font-size:12.5px;
+  font-weight:400;color:var(--prop-text)}
+.builder-properties .builder-prop-gutter{flex:0 0 40px;width:40px;
+  color:#b3b3b3}
+.builder-properties .builder-prop-fx-btn,
+.builder-properties .builder-prop-reset{color:#b3b3b3;font-size:11px}
+.builder-properties .builder-prop-fx-btn:hover,
+.builder-properties .builder-prop-reset:hover{color:var(--prop-text)}
+.builder-properties .builder-option{background:#fafafa;
+  border:1px solid #ececec;border-radius:8px;padding:8px}
+.builder-properties .builder-style-heading{margin:12px -16px 8px;
+  padding:12px 16px 0;border-top:1px solid var(--prop-divider);
+  font-size:12.5px;font-weight:600;color:var(--prop-text)}
+.builder-properties .builder-style-editor>.builder-style-heading:first-of-type{
+  margin-top:2px;padding-top:2px;border-top:0}
+.builder-properties .muted{color:#8a8a8a;font-size:11.5px}
+.builder-properties::-webkit-scrollbar-thumb{background:#d9d9d9}
+.builder-properties .ds-btn:not(.ds-btn--primary){
+  background:var(--prop-input);border:1px solid transparent;border-radius:6px;
+  color:var(--prop-text);box-shadow:none}
+.builder-properties .ds-btn:not(.ds-btn--primary):hover{background:var(--prop-input-hover)}
+/* R78b thắng specificity ds-5 input:not(...) + bỏ hộp xám tab/section */
+.builder-properties input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+.builder-properties select,.builder-properties textarea{
+  background:var(--prop-input);border:1px solid transparent;
+  border-radius:6px;min-height:32px}
+.builder-properties input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):hover,
+.builder-properties select:hover,.builder-properties textarea:hover{
+  background:var(--prop-input-hover)}
+.builder-properties input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):focus,
+.builder-properties select:focus,.builder-properties textarea:focus{
+  background:var(--prop-bg);border-color:var(--ds-primary,#0f766e);
+  box-shadow:0 0 0 1px var(--ds-primary,#0f766e);outline:none}
+.builder-properties button.builder-prop-tab,
+.form-builder-root .builder-prop-section{background:transparent;
+  box-shadow:none}
+.builder-properties button.builder-prop-tab.active{background:transparent}
+.builder-properties button.builder-prop-tab,
+.builder-properties button.builder-prop-tab.active,
+.form-builder-root button.builder-prop-section{
+  background:transparent!important;box-shadow:none!important}
+.builder-properties button.builder-prop-tab.active{
+  box-shadow:inset 0 -2px 0 var(--prop-text)!important}
