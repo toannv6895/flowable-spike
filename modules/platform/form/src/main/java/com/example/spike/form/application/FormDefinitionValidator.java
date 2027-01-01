@@ -888,6 +888,14 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
                     "Component labelPosition must be one of top, left, hidden"));
         }
+        JsonNode tooltipPosition = component.get("tooltipPosition");
+        if (tooltipPosition != null && !tooltipPosition.isNull()
+                && (!tooltipPosition.isString()
+                        || !java.util.Set.of("top", "bottom", "left", "right")
+                                .contains(tooltipPosition.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component tooltipPosition must be one of top, bottom, left, right"));
+        }
         JsonNode headingLevel = component.get(FormFields.HEADING_LEVEL);
         if (headingLevel != null && !headingLevel.isNull()
                 && (!headingLevel.isIntegralNumber()

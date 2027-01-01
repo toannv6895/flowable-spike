@@ -93,6 +93,15 @@ export function componentCssStyle(
   }
   if (style.italic === true) css.fontStyle = 'italic';
   if (style.underline === true) css.textDecoration = 'underline';
+  if (isHexColor(style.hoverBackground)) {
+    (css as Record<string,string>)['--flw-hover-bg'] = style.hoverBackground;
+  }
+  if (isHexColor(style.hoverTextColor)) {
+    (css as Record<string,string>)['--flw-hover-text'] = style.hoverTextColor;
+  }
+  if (isHexColor(style.hoverBorderColor)) {
+    (css as Record<string,string>)['--flw-hover-border'] = style.hoverBorderColor;
+  }
   if (style.shadow === 'sm') css.boxShadow = '0 1px 4px rgba(15,60,55,.14)';
   if (style.shadow === 'md') css.boxShadow = '0 6px 20px rgba(15,60,55,.18)';
   return css;
@@ -102,7 +111,8 @@ export function componentClassName(
   component: Pick<FormComponent, 'style'>,
   base?: string,
 ): string | undefined {
-  const classes = [base, styleClassName(component.style?.styleClass)]
+  const classes = [base, styleClassName(component.style?.styleClass),
+    hasHoverColors(component.style) ? 'flw-button-custom' : undefined]
     .filter(Boolean);
   return classes.length ? classes.join(' ') : undefined;
 }
@@ -138,5 +148,43 @@ export function mockButtonClass(
     `mock-button-${buttonVariant(component)}`,
     `mock-button-${buttonSize(component)}`,
     styleClassName(component.style?.styleClass),
+    hasHoverColors(component.style) ? 'flw-button-custom' : undefined,
   ].filter(Boolean).join(' ');
+}
+
+/** R81: WCAG contrast ratio between two hex colors (null if invalid). */
+export function contrastRatio(a: unknown, b: unknown): number | null {
+  const lum = (hex: unknown): number | null => {
+    if (!isHexColor(hex)) return null;
+    let h = hex.slice(1);
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    const [r, g, bl] = [0, 2, 4].map((i) => {
+      const v = parseInt(h.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const la = lum(a); const lb = lum(b);
+  if (la === null || lb === null) return null;
+  const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+export type ButtonPreset = 'primary' | 'secondary' | 'danger' | 'custom';
+/** R81 preset Chính/Phụ/Nguy hiểm/Tuỳ chỉnh suy từ variant + màu tuỳ chỉnh. */
+export function buttonPreset(
+  component: Pick<FormComponent, 'variant' | 'style'>,
+): ButtonPreset {
+  const st = component.style ?? {};
+  if (st.background || st.textColor || st.borderColor
+    || st.hoverBackground || st.hoverTextColor || st.hoverBorderColor) {
+    return 'custom';
+  }
+  if (component.variant === 'primary') return 'primary';
+  if (component.variant === 'danger') return 'danger';
+  return 'secondary';
+}
+export function hasHoverColors(style: ComponentStyle | undefined): boolean {
+  return Boolean(style && (isHexColor(style.hoverBackground)
+    || isHexColor(style.hoverTextColor) || isHexColor(style.hoverBorderColor)));
 }

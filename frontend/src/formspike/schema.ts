@@ -183,6 +183,10 @@ export interface ComponentStyle {
   /** R75 Appli Text B/I/U. */
   italic?: boolean;
   underline?: boolean;
+  /** R81 button hover colors (hex, sanitized like base colors). */
+  hoverBackground?: string;
+  hoverTextColor?: string;
+  hoverBorderColor?: string;
 }
 
 /** R57 chart series/axis/legend/format (kiểu Retool/Appsmith). */
@@ -1449,6 +1453,8 @@ export interface FormComponent {
   disabled?: boolean;
   /** Trợ giúp (help) cạnh label; tên lưu trữ cũ của contract. */
   tooltip?: LocalizedText;
+  /** R81 vị trí tooltip khi rê chuột vào icon ?. */
+  tooltipPosition?: 'top' | 'bottom' | 'left' | 'right';
   /** Hướng dẫn (instructions) dưới field, text thuần; tên lưu trữ
    *  cũ của contract FieldWrapper. */
   description?: LocalizedText;

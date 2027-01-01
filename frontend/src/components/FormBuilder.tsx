@@ -22,7 +22,7 @@ import {
   QrcodeOutlined,
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
   SwapOutlined, BorderOutlined, HolderOutlined,
-  EllipsisOutlined,
+  EllipsisOutlined, QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { Drawer, Modal, Tag, Tooltip } from 'antd';
 import { DataSourcePicker } from './datasource/DataSourcePicker';
@@ -142,7 +142,6 @@ import {
   layoutOffset,
   layoutSpan,
   Locale,
-  BUTTON_SIZES, BUTTON_VARIANTS, ButtonSize, ButtonVariant,
   ComponentStyle, PickerKind, resolveLabel, STYLE_CLASSES, StyleClass,
   ComponentValidation, FormAction, FORM_ACTION_KINDS, VALIDATION_TYPES,
   ATTACHMENT_ALLOW_DELETE, ATTACHMENT_PREVIEW_TYPES,
@@ -152,8 +151,8 @@ import {
   PropertyFieldType, SplitterConfig, TabConfig,
 } from '../formspike/schema';
 import {
-  componentClassName, componentCssStyle, isButtonComponent,
-  mockButtonClass, supportsStyle,
+  buttonPreset, componentClassName, componentCssStyle, contrastRatio,
+  isButtonComponent, mockButtonClass, supportsStyle,
 } from '../formspike/styling';
 import { AntdFormView } from './AntdFormView';
 import { GridOverlay, GridHighlight } from './GridOverlay';
@@ -3078,7 +3077,8 @@ function StyleEditor({ component, onPatch }: {
     onPatch({ style: Object.keys(next).length ? next : undefined });
   };
   const colorField = (
-    label: string, field: 'background' | 'borderColor' | 'textColor',
+    label: string, field: 'background' | 'borderColor' | 'textColor'
+      | 'hoverBackground' | 'hoverTextColor' | 'hoverBorderColor',
     fallback: string,
   ) => (
     <div className="field">
@@ -3149,40 +3149,85 @@ function StyleEditor({ component, onPatch }: {
               style.underline ? undefined : true })}><u>U</u></button>
         </span>
       </div>
-      {(isButtonComponent(component.type) || component.type === 'modal') && (
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="prop-variant">{tr('formBuilder.variant')}</label>
-            <SelectField id="prop-variant" value={component.variant ?? 'default'}
-              onChange={(event) => onPatch({
-                variant: event.target.value === 'default'
-                  ? undefined : event.target.value as ButtonVariant,
-              })}>
-              {BUTTON_VARIANTS.map((variant) => (
-                <option key={variant} value={variant}>{variant}</option>
+      {(isButtonComponent(component.type) || component.type === 'modal') && (<>
+        <div className="field">
+          <label>Kiểu nút</label>
+          <span className="builder-prop-segmented" role="group" aria-label="Kiểu nút">
+            {([['primary', 'Chính'], ['secondary', 'Phụ'],
+              ['danger', 'Cảnh báo'], ['custom', 'Tuỳ chỉnh']] as const)
+              .map(([v, l]) => (
+                <button key={v} type="button"
+                  className={buttonPreset(component) === v ? 'active' : ''}
+                  aria-pressed={buttonPreset(component) === v}
+                  onClick={() => {
+                    if (v === 'custom') {
+                      onPatch({ variant: undefined, style: {
+                        ...style,
+                        background: style.background ?? '#0f766e',
+                        textColor: style.textColor ?? '#ffffff',
+                        borderColor: style.borderColor ?? '#0f766e',
+                        hoverBackground: style.hoverBackground ?? '#115e59',
+                        hoverTextColor: style.hoverTextColor ?? '#ffffff',
+                        hoverBorderColor: style.hoverBorderColor ?? '#115e59',
+                        borderRadius: style.borderRadius ?? 8,
+                      } });
+                    } else {
+                      const { background, textColor, borderColor,
+                        hoverBackground, hoverTextColor, hoverBorderColor,
+                        ...rest } = style;
+                      onPatch({
+                        variant: v === 'secondary' ? undefined : v,
+                        style: Object.keys(rest).length ? rest : undefined,
+                      });
+                    }
+                  }}>{l}</button>
               ))}
-            </SelectField>
-          </div>
-          <div className="field">
-            <label htmlFor="prop-size">{tr('formBuilder.size')}</label>
-            <SelectField id="prop-size" value={component.size ?? 'middle'}
-              onChange={(event) => onPatch({
-                size: event.target.value === 'middle'
-                  ? undefined : event.target.value as ButtonSize,
-              })}>
-              {BUTTON_SIZES.map((size) => (
-                <option key={size} value={size}>{size}</option>
-              ))}
-            </SelectField>
-          </div>
+          </span>
         </div>
-      )}
+        <div className="field">
+          <label>{tr('formBuilder.size')}</label>
+          <span className="builder-prop-segmented" role="group"
+            aria-label={tr('formBuilder.size')}>
+            {([['small', 'Nhỏ'], ['middle', 'Vừa'], ['large', 'Lớn']] as const)
+              .map(([v, l]) => (
+                <button key={v} type="button"
+                  className={(component.size ?? 'middle') === v ? 'active' : ''}
+                  aria-pressed={(component.size ?? 'middle') === v}
+                  onClick={() => onPatch({
+                    size: v === 'middle' ? undefined : v })}>{l}</button>
+              ))}
+          </span>
+        </div>
+      </>)}
       <h4 className="builder-style-heading">Nền · Viền · Chữ</h4>
       <div className="builder-style-colors">
         {colorField(tr('formBuilder.background'), 'background', DS_TOKENS.color.surface)}
         {colorField(tr('formBuilder.border'), 'borderColor', DS_TOKENS.color.borderSubtle)}
         {colorField(tr('formBuilder.text'), 'textColor', DS_TOKENS.color.text)}
       </div>
+      {(isButtonComponent(component.type) || component.type === 'modal') && (<>
+        <div className="builder-style-colors">
+          {colorField('Nền khi rê chuột', 'hoverBackground', '#115e59')}
+          {colorField('Viền khi rê chuột', 'hoverBorderColor', '#115e59')}
+          {colorField('Chữ khi rê chuột', 'hoverTextColor', '#ffffff')}
+        </div>
+        {(() => {
+          const bg = style.background ?? (component.variant === 'primary'
+            ? '#0f766e' : component.variant === 'danger' ? '#dc2626' : '#ffffff');
+          const fg = style.textColor ?? (component.variant === 'primary'
+            || component.variant === 'danger' ? '#ffffff' : '#1e1e1e');
+          const ratio = contrastRatio(bg, fg);
+          return ratio !== null && ratio < 4.5 ? (
+            <p className="builder-contrast-warn" role="alert">
+              Tương phản chữ/nền {ratio.toFixed(2)}:1, dưới chuẩn AA 4.5:1
+            </p>
+          ) : ratio !== null ? (
+            <p className="builder-contrast-ok">
+              Tương phản chữ/nền {ratio.toFixed(2)}:1, đạt AA
+            </p>
+          ) : null;
+        })()}
+      </>)}
       <div className="grid-3">
         <div className="field">
           <label htmlFor="prop-align">{tr('formBuilder.align')}</label>
@@ -5395,17 +5440,20 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
         onChange={(value) => onPatch({ label: withSingleText(value) })}
         onReset={() => onPatch({ label: defaults.label })} />
       <div className="field">
-        <label htmlFor="prop-label-pos">{tr('field.labelPosition')}</label>
-        <SelectField id="prop-label-pos" value={component.labelPosition ?? ''}
-          onChange={(event) => onPatch({
-            labelPosition: (event.target.value || undefined) as
-              FormComponent['labelPosition'],
-          })}>
-          <option value="">{tr('form.reset')}</option>
-          <option value="top">{tr('formBuilder.top')}</option>
-          <option value="left">{tr('formBuilder.left')}</option>
-          <option value="hidden">{tr('field.labelHidden')}</option>
-        </SelectField>
+        <label>{tr('field.labelPosition')}</label>
+        <span className="builder-prop-segmented" role="group"
+          aria-label={tr('field.labelPosition')}>
+          {([['', 'Mặc định'], ['top', 'Trên'], ['left', 'Trái'],
+            ['hidden', 'Ẩn']] as const).map(([v, l]) => (
+            <button key={v || 'default'} type="button"
+              className={(component.labelPosition ?? '') === v ? 'active' : ''}
+              aria-pressed={(component.labelPosition ?? '') === v}
+              onClick={() => onPatch({
+                labelPosition: (v || undefined) as
+                  FormComponent['labelPosition'],
+              })}>{l}</button>
+          ))}
+        </span>
       </div>
       {component.type === 'heading' && (
         <div className="field">
@@ -5748,12 +5796,27 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       <div className="builder-prop-section-body" style={{ order: 15 }}>
       <div className="grid-2">
         <div className="field">
-          <label htmlFor="prop-tooltip">{tr('formBuilder.tooltip')}<Hint text={tr('formBuilder.showAIconNextToTheLabel')} /></label>
+          <label htmlFor="prop-tooltip">Chú thích (tooltip)<Hint text={tr('formBuilder.showAIconNextToTheLabel')} /></label>
           <TextField id="prop-tooltip" value={singleTextValue(component.tooltip)}
+            placeholder="Giải thích khi rê chuột vào icon ?"
             onChange={(event) => onPatch({
               tooltip: event.target.value
                 ? withSingleText(event.target.value) : undefined,
             })}  />
+        </div>
+        <div className="field">
+          <label>Vị trí chú thích</label>
+          <span className="builder-prop-segmented" role="group"
+            aria-label="Vị trí chú thích">
+            {([['top', 'Trên'], ['bottom', 'Dưới'], ['left', 'Trái'],
+              ['right', 'Phải']] as const).map(([v, l]) => (
+              <button key={v} type="button"
+                className={(component.tooltipPosition ?? 'top') === v ? 'active' : ''}
+                aria-pressed={(component.tooltipPosition ?? 'top') === v}
+                onClick={() => onPatch({
+                  tooltipPosition: v === 'top' ? undefined : v })}>{l}</button>
+            ))}
+          </span>
         </div>
         <div className="field">
           <label htmlFor="prop-desc">{tr('common.description')}<Hint text={tr('formBuilder.helperTextUnderTheFieldEG')} /></label>
@@ -9182,9 +9245,11 @@ function BuilderItem(props: BuilderListProps & {
             if (event.key === 'Escape') setEditingLabel(null);
             event.stopPropagation();
           }}  />
-      ) : ['heading','label','textDisplay','divider','blankSpace','checkbox','switch',
+      ) : ['heading','label','textDisplay','divider','blankSpace',
         'button','actionButton','createInstanceButton','userEventListenerButton',
-        'expressionButton','serviceButton','link','badge','alert'].includes(component.type) ? null : (
+        'expressionButton','serviceButton','link','badge','alert'].includes(component.type)
+        || ((component.type === 'checkbox' || component.type === 'switch')
+          && !component.labelPosition) ? null : (
         <span className="builder-item-label"
           title={tr('formBuilder.doubleClickToEditLabel')}
           onDoubleClick={(event) => {
@@ -9194,9 +9259,40 @@ function BuilderItem(props: BuilderListProps & {
           {canvasDisplayText(resolveLabel(component.label, locale),
             props.currentUser) || '—'}
           {component.required ? ' *' : ''}
+          {component.tooltip && (
+            <Tooltip title={resolveLabel(component.tooltip, locale)}
+              placement={component.tooltipPosition ?? 'top'}>
+              <span className="builder-tooltip-icon" role="img"
+                aria-label={resolveLabel(component.tooltip, locale)}
+                onClick={(event) => event.stopPropagation()}>
+                <QuestionCircleOutlined />
+              </span>
+            </Tooltip>
+          )}
         </span>
       )}
-      <CanvasMock component={component} locale={locale} currentUser={props.currentUser} />
+      {component.tooltip && (['heading','label','textDisplay','divider',
+        'blankSpace','button','actionButton','createInstanceButton',
+        'userEventListenerButton','expressionButton','serviceButton','link',
+        'badge','alert'].includes(component.type)
+        || ((component.type === 'checkbox' || component.type === 'switch')
+          && !component.labelPosition)) ? (
+        <span className="builder-mock-row">
+          <CanvasMock component={component} locale={locale}
+            currentUser={props.currentUser} />
+          <Tooltip title={resolveLabel(component.tooltip, locale)}
+            placement={component.tooltipPosition ?? 'top'}>
+            <span className="builder-tooltip-icon" role="img"
+              aria-label={resolveLabel(component.tooltip, locale)}
+              onClick={(event) => event.stopPropagation()}>
+              <QuestionCircleOutlined />
+            </span>
+          </Tooltip>
+        </span>
+      ) : (
+        <CanvasMock component={component} locale={locale}
+          currentUser={props.currentUser} />
+      )}
       {isSelected && (
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label={tr('formBuilder.componentActions')}>
@@ -9447,7 +9543,8 @@ function CanvasMock({ component, locale, currentUser }: {
           className="builder-mock mock-check">
           <MockPart part="handle" slot={0}
             className={`mock-checkbox${component.defaultValue ? ' is-checked' : ''}`} />
-          <MockPart part="value" slot={1}>{label}</MockPart>
+          {!component.labelPosition && (
+            <MockPart part="value" slot={1}>{label}</MockPart>)}
         </MockControl>
       );
     case 'switch':
@@ -9459,7 +9556,8 @@ function CanvasMock({ component, locale, currentUser }: {
             className={`mock-switch${component.defaultValue ? ' is-on' : ''}`}>
             <i />
           </MockPart>
-          <MockPart part="value" slot={1}>{label}</MockPart>
+          {!component.labelPosition && (
+            <MockPart part="value" slot={1}>{label}</MockPart>)}
         </MockControl>
       );
     case 'radio': case 'checkboxGroup':

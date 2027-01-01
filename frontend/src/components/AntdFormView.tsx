@@ -7,7 +7,8 @@ import {
 import {
   Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker, Spin,
   Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
-  Rate, Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
+  Rate, Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Tooltip,
+  Typography, theme,
 } from 'antd';
 import type { FormInstance } from 'antd';
 import viVN from 'antd/locale/vi_VN';
@@ -69,7 +70,7 @@ import {
   parseGridXlsx, resolveGridColumns, resolveGridToolbar,
 } from '../formspike/grid';
 import {
-  PlusOutlined, UploadOutlined,
+  PlusOutlined, QuestionCircleOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import {
   AttachmentListView, ChartView, DisplayDescription,
@@ -750,6 +751,15 @@ function ActionButtonView(props: {
       >
         {resolveLabel(c.label, ctx.locale)}
       </Button>
+      {c.tooltip && (
+        <Tooltip title={resolveLabel(c.tooltip, ctx.locale)}
+          placement={c.tooltipPosition ?? 'top'}>
+          <span className="builder-tooltip-icon" role="img"
+            aria-label={resolveLabel(c.tooltip, ctx.locale)}>
+            <QuestionCircleOutlined />
+          </span>
+        </Tooltip>
+      )}
       {status ? (
         <Alert
           type={status.type} showIcon message={status.text} closable
@@ -1123,7 +1133,10 @@ function formItemLabelProps(
       : resolved.labelPosition === 'hidden'
         ? <span className="sr-only">{resolved.label}</span>
         : resolved.label,
-    tooltip: resolved.help,
+    tooltip: resolved.help ? {
+      title: resolved.help,
+      placement: resolved.tooltipPosition ?? 'top',
+    } : undefined,
     extra,
     labelCol: resolved.labelPosition === 'left' ? { span: 8 } : undefined,
     wrapperCol: resolved.labelPosition === 'left' ? { span: 16 } : undefined,
@@ -1311,10 +1324,16 @@ function FieldControl(props: {
     case 'checkbox':
       return (
         <Checkbox disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(e) => props.onChange?.(e.target.checked)}>
-          {resolveLabel(c.label, ctx.locale)}
+          {!c.labelPosition ? resolveLabel(c.label, ctx.locale) : null}
         </Checkbox>
       );
-    case 'switch': return <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
+    case 'switch':
+      return !c.labelPosition ? (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />
+          <span>{resolveLabel(c.label, ctx.locale)}</span>
+        </span>
+      ) : <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
     case 'slider':
       // R53: rating serialize thành slider + rating{} khi deploy
       // (backend chưa nhận type rating); runtime render sao.
@@ -2618,7 +2637,8 @@ function renderComponent(
           <Form.Item
             {...formItemLabelProps(
               { ...resolveFieldWrapper(c, ctx.locale), label },
-              { hideLabel: c.type === 'checkbox' },
+              { hideLabel: (c.type === 'checkbox' || c.type === 'switch')
+                && !c.labelPosition },
             )}
           >
             <Input
@@ -2666,7 +2686,8 @@ function renderComponent(
               }),
               label,
             },
-            { hideLabel: c.type === 'checkbox' },
+            { hideLabel: (c.type === 'checkbox' || c.type === 'switch')
+                && !c.labelPosition },
           )}
           name={namePath ? [...namePath, c.variable] : c.variable}
           dependencies={dependencies.length > 0 ? dependencies : undefined}

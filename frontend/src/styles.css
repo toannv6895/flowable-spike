@@ -8673,3 +8673,13 @@ th,td{border-bottom:1px solid var(--a-divider)}
 .builder-properties .field>textarea{width:100%!important;box-sizing:border-box}
 .ant-drawer input:not([type="checkbox"]):not([type="radio"]),.ant-modal input:not([type="checkbox"]):not([type="radio"]),
 .ant-drawer select,.ant-modal select{height:32px;min-height:32px;box-sizing:border-box}
+
+/* R81 button hover colors + contrast note (Appsmith/Figma style tab) */
+.flw-button-custom:hover{background:var(--flw-hover-bg,inherit)!important;color:var(--flw-hover-text,inherit)!important;border-color:var(--flw-hover-border,inherit)!important}
+.builder-contrast-warn{margin:6px 0 0;font-size:11.5px;color:#b3261e}
+.builder-contrast-ok{margin:6px 0 0;font-size:11.5px;color:var(--ds-text-muted)}
+
+/* R81 tooltip icon ? cạnh label */
+.builder-tooltip-icon{display:inline-flex;align-items:center;margin-left:5px;color:var(--ds-text-muted);cursor:help;vertical-align:-1px}
+.builder-tooltip-icon:hover{color:var(--ds-primary)}
+.builder-mock-row{display:inline-flex;align-items:center;align-self:flex-start}

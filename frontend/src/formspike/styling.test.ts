@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  antdButtonProps, componentClassName, componentCssStyle, mockButtonClass,
+  antdButtonProps, buttonPreset, componentClassName, componentCssStyle,
+  contrastRatio, mockButtonClass,
   supportsStyle,
 } from './styling';
 import { normalizeUnifiedPageDefinition } from './normalize';
@@ -57,6 +58,21 @@ describe('component styling', () => {
     expect(deep.paddingLeft).toBe(12);
     expect(deep.opacity).toBe(1);
     expect(deep.boxShadow).toContain('20px');
+  });
+
+  it('R81 button preset, hover vars, AA contrast', () => {
+    expect(buttonPreset({ variant: 'primary' })).toBe('primary');
+    expect(buttonPreset({})).toBe('secondary');
+    expect(buttonPreset({ variant: 'danger' })).toBe('danger');
+    expect(buttonPreset({ style: { background: '#123456' } })).toBe('custom');
+    const css = componentCssStyle({ hoverBackground: '#115e59' }) as
+      Record<string, string>;
+    expect(css['--flw-hover-bg']).toBe('#115e59');
+    expect(componentClassName({ style: { hoverBackground: '#115e59' } }))
+      .toContain('flw-button-custom');
+    expect(contrastRatio('#ffffff', '#0f766e')).toBeGreaterThan(4.5);
+    expect(contrastRatio('#ffffff', '#f5f5f5')).toBeLessThan(4.5);
+    expect(contrastRatio('red', '#fff')).toBeNull();
   });
 
   it('normalize keeps variant/style on unified page components', () => {

@@ -58,7 +58,9 @@ public final class ComponentStyling {
                 problems.add("style must be an object");
             } else {
                 for (String field : List.of(FormFields.BACKGROUND,
-                        FormFields.BORDER_COLOR, FormFields.TEXT_COLOR)) {
+                        FormFields.BORDER_COLOR, FormFields.TEXT_COLOR,
+                        "hoverBackground", "hoverTextColor",
+                        "hoverBorderColor")) {
                     JsonNode color = style.get(field);
                     if (color != null && !color.isNull()
                             && (!color.isString()
@@ -118,7 +120,9 @@ public final class ComponentStyling {
                             FormFields.STYLE_CLASS, "fontSize", "fontWeight",
                             "paddingTop", "paddingRight", "paddingBottom",
                             "paddingLeft", "marginTop", "marginBottom",
-                            "opacity", "shadow", "italic", "underline")
+                            "opacity", "shadow", "italic", "underline",
+                            "hoverBackground", "hoverTextColor",
+                            "hoverBorderColor")
                                 .contains(entry.getKey())) {
                         problems.add("style." + entry.getKey() + " is not supported");
                     }
