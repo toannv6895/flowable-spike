@@ -125,21 +125,53 @@ public class AuditOutboxRelay {
                 client.ensureIndex();
                 indexEnsured = true;
             }
-            String ndjson = claimed.stream()
-                    .map(AuditOutboxEntity::getPayloadJson)
-                    .collect(Collectors.joining("\n"));
-            client.ingest(ndjson);
         } catch (RuntimeException e) {
-            // Force re-ensure next pass: the index may have been
-            // dropped/recreated while Quickwit was down.
+            // Infrastructure down (index unreachable): whole batch
+            // reschedules, this is not a poison row.
             indexEnsured = false;
             rescheduleAll(claimed, e);
             return 0;
+        }
+        String ndjson = claimed.stream()
+                .map(AuditOutboxEntity::getPayloadJson)
+                .collect(Collectors.joining("\n"));
+        try {
+            client.ingest(ndjson);
+        } catch (RuntimeException batchFailure) {
+            // Poison isolation (L78): one bad payload must not fail
+            // the whole batch into FAILED. Bisect to per-row ingest;
+            // good rows go SENT, only the poison row reschedules.
+            return deliverPerRow(claimed, batchFailure);
         }
         List<Long> ids = claimed.stream()
                 .map(AuditOutboxEntity::getId).toList();
         repository.markSent(ids, QuickwitConstants.SENT, Instant.now());
         return ids.size();
+    }
+
+    private int deliverPerRow(List<AuditOutboxEntity> claimed,
+                              RuntimeException batchFailure) {
+        List<Long> sentIds = new ArrayList<>();
+        List<AuditOutboxEntity> failed = new ArrayList<>();
+        for (AuditOutboxEntity row : claimed) {
+            try {
+                client.ingest(row.getPayloadJson());
+                sentIds.add(row.getId());
+            } catch (RuntimeException e) {
+                failed.add(row);
+            }
+        }
+        if (!sentIds.isEmpty()) {
+            repository.markSent(sentIds, QuickwitConstants.SENT,
+                    Instant.now());
+        }
+        if (!failed.isEmpty()) {
+            rescheduleAll(failed, batchFailure);
+        }
+        LOG.warn("Audit outbox batch ingest failed; per-row isolation"
+                + " sent {} of {}, {} rescheduled",
+                sentIds.size(), claimed.size(), failed.size());
+        return sentIds.size();
     }
 
     private void rescheduleAll(List<AuditOutboxEntity> claimed,
@@ -153,7 +185,8 @@ public class AuditOutboxRelay {
                     exhausted ? QuickwitConstants.FAILED
                             : QuickwitConstants.PENDING,
                     attempts,
-                    now.plusSeconds(backoffSeconds(attempts)),
+                    now.plusSeconds(backoffSeconds(attempts)
+                            + jitterSeconds(attempts)),
                     error, now);
         }
         LOG.warn("Audit outbox ingest failed for {} row(s), rescheduled: {}",
@@ -169,6 +202,12 @@ public class AuditOutboxRelay {
         if (!ids.isEmpty()) {
             repository.deleteByIds(ids);
         }
+    }
+
+    /** Jitter 0..base seconds so relays do not retry in lockstep (L76). */
+    static long jitterSeconds(int attempts) {
+        return java.util.concurrent.ThreadLocalRandom.current()
+                .nextLong(BACKOFF_BASE_SECONDS + 1);
     }
 
     /** 5s, 10s, 20s, ... capped at 5 minutes. */

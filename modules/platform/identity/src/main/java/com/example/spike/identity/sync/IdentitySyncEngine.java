@@ -870,7 +870,10 @@ public class IdentitySyncEngine {
                 last = e;
                 if (attempt < attempts && backoff > 0) {
                     try {
-                        Thread.sleep(backoff * attempt);
+                        // L76: exponential + jitter, no lockstep retry
+                    Thread.sleep(backoff * (1L << (attempt - 1))
+                            + java.util.concurrent.ThreadLocalRandom
+                                    .current().nextLong(backoff + 1));
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
                         throw e;

@@ -42,8 +42,13 @@ public class SlaEngineConfig {
             // (seconds, default 10) is an engine-config value, so
             // it is set here: a PT1S retry cycle must retry in ~1s,
             // not after the 10s default wait.
-            configuration.setAsyncFailedJobWaitTime(1);
-            configuration.setDefaultFailedJobWaitTime(1);
+            // L76: see FlowableConfig; 5s own-decision default
+            // instead of the 1s retry hammer, env-tunable via
+            // system property spike.reliability.failed-job-wait-seconds.
+            int wait = Integer.getInteger(
+                    "spike.reliability.failed-job-wait-seconds", 5);
+            configuration.setAsyncFailedJobWaitTime(wait);
+            configuration.setDefaultFailedJobWaitTime(wait);
         };
     }
 }

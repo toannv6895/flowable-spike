@@ -1,6 +1,10 @@
 package com.example.spike.content.infrastructure.storage;
 
 import java.net.URI;
+import java.time.Duration;
+
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.core.retry.RetryPolicy;
 
 import com.example.spike.content.api.ContentConstants;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,7 +45,15 @@ public class ContentFileStorageConfiguration {
             throw new IllegalStateException(ContentConstants.FILE_STORAGE_PROPERTY + "=s3 requires "
                     + ContentConstants.FILE_S3_BUCKET_PROPERTY + " (FORM_FILES_S3_BUCKET)");
         }
-        S3ClientBuilder builder = S3Client.builder();
+        // L76: explicit SDK deadline/retry instead of SDK defaults
+        // (unbounded-feeling retries against a sick endpoint).
+        S3ClientBuilder builder = S3Client.builder()
+                .overrideConfiguration(ClientOverrideConfiguration.builder()
+                        .apiCallTimeout(Duration.ofSeconds(30))
+                        .apiCallAttemptTimeout(Duration.ofSeconds(10))
+                        .retryPolicy(RetryPolicy.builder()
+                                .numRetries(2).build())
+                        .build());
         if (region != null && !region.isBlank()) {
             builder.region(Region.of(region.trim()));
         }

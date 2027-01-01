@@ -80,6 +80,14 @@ public class EmailQueueEntity {
     @Column(name = "sent_at")
     private Instant sentAt;
 
+    /** Automatic recovery attempts so far (L78); manual retry keeps it. */
+    @Column(nullable = false)
+    private int attempts;
+
+    /** When the recovery worker may next attempt (or claim lease end). */
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
     protected EmailQueueEntity() {
     }
 
@@ -105,6 +113,7 @@ public class EmailQueueEntity {
         this.status = EmailStatuses.SENT;
         this.sentAt = sentAt;
         this.error = null;
+        this.nextAttemptAt = null;
     }
 
     /** Back to resting QUEUED (retry while SMTP is still unconfigured). */
@@ -114,10 +123,21 @@ public class EmailQueueEntity {
     }
 
     public void markFailed(String error) {
+        markFailed(error, this.attempts, this.nextAttemptAt);
+    }
+
+    /** FAILED with recovery bookkeeping (L78). */
+    public void markFailed(String error, int attempts,
+                           Instant nextAttemptAt) {
         this.status = EmailStatuses.FAILED;
         this.error = error == null ? null
                 : error.substring(0, Math.min(error.length(), 2000));
+        this.attempts = attempts;
+        this.nextAttemptAt = nextAttemptAt;
     }
+
+    public int getAttempts() { return attempts; }
+    public Instant getNextAttemptAt() { return nextAttemptAt; }
 
     public Long getId() { return id; }
     public String getTenantId() { return tenantId; }

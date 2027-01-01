@@ -117,9 +117,11 @@ public class NotificationService {
                 bodyType));
         switch (result.status()) {
             case SENT -> entity.markSent(Instant.now());
-            case FAILED -> entity.markFailed(result.detail());
+            case FAILED -> entity.markFailed(result.detail(), 1,
+                    Instant.now().plusSeconds(30));
             case QUEUED_NOT_CONFIGURED -> {
-                // rests in QUEUED, by configuration
+                // rests in QUEUED; recovery worker drains it once
+                // SMTP is enabled (L78), no manual retry needed
             }
         }
         return new QueuedEmail(repository.save(entity), result);

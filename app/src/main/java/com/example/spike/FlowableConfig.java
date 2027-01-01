@@ -28,8 +28,13 @@ public class FlowableConfig {
             // (flowable.cmmn.async.executor.*), bound after this
             // configurer -- see SlaEngineConfig. Failed-job wait
             // (seconds, default 10) is set here like BPMN.
-            configuration.setAsyncFailedJobWaitTime(1);
-            configuration.setDefaultFailedJobWaitTime(1);
+            // L76: 1s failed-job wait hammered a failing dependency;
+            // 5s own-decision default, env-tunable. Timer acquire
+            // cadence stays 1s (application.properties).
+            int wait = Integer.getInteger(
+                    "spike.reliability.failed-job-wait-seconds", 5);
+            configuration.setAsyncFailedJobWaitTime(wait);
+            configuration.setDefaultFailedJobWaitTime(wait);
             configuration.setDisableCmmnXmlValidation(true);
             configuration.setEnableSafeCmmnXml(false);
         };

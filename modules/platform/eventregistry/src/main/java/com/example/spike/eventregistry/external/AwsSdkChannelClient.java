@@ -146,9 +146,22 @@ public class AwsSdkChannelClient implements AwsChannelClient {
                         .build()).queueUrl());
     }
 
+    /** L76: explicit SDK deadline/retry, not SDK defaults. */
+    private static software.amazon.awssdk.core.client.config
+            .ClientOverrideConfiguration sdkOverride() {
+        return software.amazon.awssdk.core.client.config
+                .ClientOverrideConfiguration.builder()
+                .apiCallTimeout(java.time.Duration.ofSeconds(30))
+                .apiCallAttemptTimeout(java.time.Duration.ofSeconds(10))
+                .retryPolicy(software.amazon.awssdk.core.retry
+                        .RetryPolicy.builder().numRetries(2).build())
+                .build();
+    }
+
     private SqsClient sqs(ChannelDefinition channel) {
         return sqsClients.computeIfAbsent(clientKey(channel), key -> {
-            var builder = SqsClient.builder().region(region(channel));
+            var builder = SqsClient.builder().region(region(channel))
+                    .overrideConfiguration(sdkOverride());
             endpoint(channel).ifPresent(builder::endpointOverride);
             credentials(channel).ifPresent(builder::credentialsProvider);
             return builder.build();
@@ -157,7 +170,8 @@ public class AwsSdkChannelClient implements AwsChannelClient {
 
     private SnsClient sns(ChannelDefinition channel) {
         return snsClients.computeIfAbsent(clientKey(channel), key -> {
-            var builder = SnsClient.builder().region(region(channel));
+            var builder = SnsClient.builder().region(region(channel))
+                    .overrideConfiguration(sdkOverride());
             endpoint(channel).ifPresent(builder::endpointOverride);
             credentials(channel).ifPresent(builder::credentialsProvider);
             return builder.build();
