@@ -634,6 +634,12 @@
                         <!-- -pl <module> -am -Dtest=X must not fail
                              modules that do not contain X. -->
                         <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
+                        <!-- L60: app default profile is prod;
+                             tests opt into dev as default only
+                             (explicit @ActiveProfiles wins). -->
+                        <systemPropertyVariables>
+                            <spring.profiles.default>dev</spring.profiles.default>
+                        </systemPropertyVariables>
                     </configuration>
                 </plugin>
                 <plugin>

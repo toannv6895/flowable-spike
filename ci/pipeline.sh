@@ -199,6 +199,8 @@ arch_index() {
   cd "$SRC" && tools/arch/check-index --check
 }
 stage supplychain-gate python3 "$CI_DIR/supplychain-gate.py" "$SRC" || finish 1
+stage api-typed-gate python3 "$CI_DIR/api-typed-gate.py" "$SRC" || finish 1
+stage env-inventory bash -c "cd \"$SRC\" && python3 \"$CI_DIR/env-inventory.py\"" || finish 1
 stage arch-index arch_index || finish 1
 
 # ---------- tests ----------
@@ -329,6 +331,25 @@ rel = {"release_id": release, "source": src,
 json.dump(rel, open(f"{stage}/release.json", "w"), indent=2)
 json.dump(rel, open(f"{work}/release.json", "w"), indent=2)
 print(json.dumps(rel, indent=2))
+PY
+  python3 - "$WORK_DIR" "$RELEASE_ID" "$stage_dir" <<'PY'
+import json, sys, datetime, os
+work, release, stage = sys.argv[1:4]
+# SLSA-shaped provenance (unsigned; signing is an owner decision,
+# docs/supplychain-decisions.md). Records what built what, from
+# which source, so a future signer attests this exact manifest.
+prov = {"_type": "https://in-toto.io/Statement/v1",
+        "subject": [{"name": "app.jar"}],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {"buildDefinition": {
+            "buildType": "ci/pipeline.sh",
+            "externalParameters": {"release_id": release,
+                                   "test_tier": os.environ.get("TEST_TIER", "module")}},
+            "runDetails": {"builder": {"id": "local-ec2-pipeline"},
+                           "metadata": {"invocationId": release,
+                                        "finishedOn": datetime.datetime.now(datetime.timezone.utc).isoformat()}}}}
+json.dump(prov, open(f"{stage}/provenance.json", "w"), indent=2)
+print("provenance.json written (unsigned)")
 PY
   (cd "$stage_dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
   local bundle="$WORK_DIR/artifacts/flowable-$RELEASE_ID.tgz"

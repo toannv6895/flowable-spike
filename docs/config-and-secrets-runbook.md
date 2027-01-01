@@ -6,8 +6,9 @@ derived from the placeholder default: no default = must be set when
 the owning feature/profile is used. This is the L61 inventory floor;
 typed @Validated config for every key remains open work.
 
+<!-- ENV-INVENTORY:BEGIN -->
 | Env var | Property | Requirement |
-|---|---|---|
+|---|---|---
 | AUDIT_CHAIN_ENABLED | spike.audit.chain.enabled | default: true |
 | AUDIT_DIFF_HMAC_KEY | spike.audit.chain.diff-hmac-key | default: empty |
 | AUDIT_RETENTION_CRON | spike.audit.retention.cron | default: 0 30 3 * * * |
@@ -164,9 +165,9 @@ typed @Validated config for every key remains open work.
 | SLA_TIMER_MODE | sla.timer.mode | default: poller |
 | SPIKE_ENVIRONMENT_HOST_ROUTING | spike.environment.host-routing | default: auto |
 | SPIKE_IDENTITY_MODE | spike.identity.mode | default: oidc |
-| SPRING_DATASOURCE_PASSWORD | spring.datasource.password | required-no-default |
-| SPRING_DATASOURCE_URL | spring.datasource.url | required-no-default |
-| SPRING_DATASOURCE_USERNAME | spring.datasource.username | required-no-default |
+| SPRING_DATASOURCE_PASSWORD | spring.datasource.password | default: empty |
+| SPRING_DATASOURCE_URL | spring.datasource.url | default: empty |
+| SPRING_DATASOURCE_USERNAME | spring.datasource.username | default: empty |
 | TENANT_SECRET_ENCRYPTION_KEY_ID | spike.secrets.tenant.encryption-key-id | default: current |
 | TENANT_SECRET_ENCRYPTION_KEY_REF | spike.secrets.tenant.encryption-key-ref | default: empty |
 | TENANT_SECRET_PREVIOUS_KEY_ID | spike.secrets.tenant.previous-key-id | default: previous |
@@ -178,10 +179,14 @@ typed @Validated config for every key remains open work.
 | VAULT_NAMESPACE | spike.secrets.vault.namespace | default: empty |
 | VAULT_PATH_PREFIX | spike.secrets.vault.path-prefix | default: empty |
 | VAULT_TOKEN_REF | spike.secrets.vault.token-ref | default: empty |
+<!-- ENV-INVENTORY:END -->
 
 ## Production fail-closed contract (L60)
-- Docker image defaults SPRING_PROFILES_ACTIVE=prod; forgetting the
-  profile boots prod guards, never the dev stack.
+- No explicit profile = prod (spring.profiles.default=prod, T5
+  2027-01-01); Docker also sets SPRING_PROFILES_ACTIVE=prod and
+  Terraform sets postgres -- ProdConfigGuard treats prod and
+  postgres-without-dev identically. Local dev opts in explicitly:
+  SPRING_PROFILES_ACTIVE=dev. Tests get dev as surefire default.
 - prod refuses to start with: identity mode other than oidc,
   insecure session cookie, missing session encryption key reference
   (secret://), missing AUDIT_DIFF_HMAC_KEY, dev seed directory,
@@ -196,6 +201,18 @@ references resolved via the secret store. No bootstrap secret may
 be added to the repo, image, or pipeline logs; credential-scan is
 the gate.
 
+Bootstrap order for a new environment (each step fail-closed):
+1. Provision DB + datasource env (SPRING_DATASOURCE_*); password
+   from the cloud secret manager, never a file.
+2. Generate session + tenant KEKs in the secret store; set
+   IDENTITY_SESSION_ENCRYPTION_KEY_REF / TENANT_SECRET_ENCRYPTION_KEY_REF
+   to secret:// references (prod refuses to boot without them).
+3. Set AUDIT_DIFF_HMAC_KEY (prod refuses to boot without it).
+4. Configure OIDC issuer + client id; client secret as secret://.
+5. Boot with SPRING_PROFILES_ACTIVE=prod; health UP + login smoke
+   before traffic. First admin comes from the IdP group mapping,
+   never a seeded dev user (dev seed is dev-profile only).
+
 ## Rotation (L62)
 Session encryption: set new spike.identity.session.encryption-key-ref
 + key-id, keep previous-key-ref/previous-key-id readable during the
@@ -205,6 +222,15 @@ diff hashes remain verifiable only with the old key, so record the
 rotation point in the audit log. Tenant/platform keys follow the
 secret store TTL/fingerprint mechanics; runbook ownership and
 rotation cadence are an operator policy decision (decision-blocked).
+
+Rotation checklist (per secret): create new version in store ->
+point the secret:// reference/key-id at it -> keep previous
+readable for the overlap window (session TTL / cache TTL 300s) ->
+verify health + audit trail shows no secret-resolution failures ->
+revoke old version -> record rotation point (who/when/what) in the
+ops log. Database password: rotate in cloud secret manager, roll
+tasks, verify pool reconnects. OIDC client secret: dual-secret
+window at the IdP, then drop the old one.
 
 ## Gates and triggers (L63/L64, no GitHub CI by owner decision)
 - ci/pipeline.sh on local/EC2 is the pipeline; TEST_TIER=release is

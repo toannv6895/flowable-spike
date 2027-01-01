@@ -30,6 +30,15 @@ class ProdConfigGuardTest {
         env.setProperty("spike.identity.mode", "oidc");
         env.setProperty("spike.identity.oidc.session-cookie-secure",
                 "true");
+        env.setProperty("spring.datasource.url",
+                "jdbc:postgresql://db:5432/spike");
+        env.setProperty("spike.identity.session.encryption-key-ref",
+                "secret://env/SESSION_KEK");
+        env.setProperty("spike.secrets.tenant.encryption-key-ref",
+                "secret://env/TENANT_KEK");
+        env.setProperty("spike.identity.oidc.issuer-uri",
+                "https://idp.example.com");
+        env.setProperty("spike.identity.oidc.client-id", "client-1");
         assertThat(ProdConfigGuard.errors(env)).isEmpty();
     }
 
@@ -41,7 +50,19 @@ class ProdConfigGuardTest {
         env.setProperty("spike.identity.mode", "dev-header");
         env.setProperty("spike.identity.oidc.session-cookie-secure",
                 "false");
-        assertThat(ProdConfigGuard.errors(env)).hasSize(2);
+        assertThat(ProdConfigGuard.errors(env).size()).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
+    void postgresWithoutDevFailsClosedLikeProd() {
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("postgres");
+        assertThat(ProdConfigGuard.errors(env))
+                .anyMatch(e -> e.contains("datasource"))
+                .anyMatch(e -> e.contains("diff-hmac-key"));
+        MockEnvironment devDb = new MockEnvironment();
+        devDb.setActiveProfiles("dev", "postgres");
+        assertThat(ProdConfigGuard.errors(devDb)).isEmpty();
     }
 
     @Test

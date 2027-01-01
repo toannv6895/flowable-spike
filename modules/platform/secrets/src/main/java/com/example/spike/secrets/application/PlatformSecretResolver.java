@@ -174,8 +174,7 @@ public class PlatformSecretResolver implements SecretLookup {
      */
     static boolean resolveEnforce(Environment environment,
                                   SecretVaultProperties properties) {
-        boolean dev = environment.acceptsProfiles(Profiles.of("dev"))
-                || environment.getActiveProfiles().length == 0;
+        boolean dev = environment.acceptsProfiles(Profiles.of("dev"));
         String configured = environment.getProperty(
                 "spike.secrets.tenant-scope.enforce");
         Boolean explicit;
