@@ -2237,3 +2237,14 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-band.drop .rd-band-pill{background:var(--ds-primary);
   color:var(--ds-surface)}
 .rd-element.overlap-warn{outline:1.5px dashed #d97706;outline-offset:1px}
+
+/* R55: same fresh teal system, slimmer modern controls/icons. */
+.rd-root{font-family:var(--ds-font-family)}
+.rd-toolbar,.rd-left-panel,.rd-properties{box-shadow:var(--ds-shadow-sm)}
+.rd-icon-btn{width:32px;height:32px;border-radius:8px;font-size:16px}
+.rd-icon-btn:hover:not(:disabled){background:var(--ds-primary-tint);color:var(--ds-primary)}
+.rd-icon-btn.active{background:var(--ds-primary-tint);color:var(--ds-primary);
+  box-shadow:inset 0 0 0 1px var(--ds-accent-soft)}
+.rd-rail-btn{border-radius:9px}.rd-tile{border-radius:10px;box-shadow:var(--ds-shadow-sm)}
+.rd-tile:hover:not(:disabled){background:var(--ds-primary-tint);border-color:var(--ds-accent)}
+.rd-field{border-radius:7px}.rd-field:hover{background:var(--ds-primary-tint)}

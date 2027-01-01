@@ -7487,3 +7487,78 @@ body.builder-dragging{cursor:grabbing;user-select:none}
 .builder-switch i{display:block;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
 .builder-switch.is-on{background:var(--ds-primary,#0d5468)}
 .builder-switch.is-on i{transform:translateX(18px)}
+
+/* R55 style/design system: Stitch-inspired freshness, same teal identity.
+   Be Vietnam Pro is self-hosted (OFL-1.1, Vietnamese subset); tokens stay
+   in DS_TOKENS/designSystem.ts. Controls are slimmer/modern without
+   reintroducing wrapper panels around flat canvas elements. */
+:root{font-family:var(--ds-font-family);font-size:13px;line-height:1.45;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{font-family:var(--ds-font-family);background:
+  radial-gradient(900px 420px at 85% -120px,rgba(20,184,166,.14),transparent 60%),
+  var(--ds-bg);color:var(--ds-text);letter-spacing:-.005em}
+button,input,select,textarea,.ant-btn,.ant-input,.ant-select,.ant-picker{
+  font-family:var(--ds-font-family)}
+label{font-size:12px;font-weight:550;color:var(--ds-text-muted);
+  text-transform:none;letter-spacing:0;margin-bottom:5px}
+h1,h2,h3{letter-spacing:-.025em}
+code,pre{font-variant-numeric:tabular-nums}
+table,.ant-table,.builder-mock,.mock-table-real{font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--ds-primary);outline-offset:2px}
+input,select,textarea{background:var(--ds-surface);border-color:var(--ds-border-mid);
+  border-radius:var(--ds-radius);padding:7px 10px;min-height:34px;
+  box-shadow:var(--ds-shadow-sm);transition:border-color .15s,box-shadow .15s}
+input:hover,select:hover,textarea:hover{border-color:var(--ds-accent)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-primary);
+  box-shadow:var(--ds-shadow-focus)}
+.ui-btn,.btn{min-height:34px;padding:5px 13px;border-radius:var(--ds-radius);
+  font-weight:600;box-shadow:var(--ds-shadow-sm);transition:all .15s ease}
+.ui-btn:hover:not(:disabled),.btn:hover:not(:disabled){transform:translateY(-1px);
+  box-shadow:0 5px 14px rgba(15,80,72,.14)}
+.ui-btn.primary,.btn:not(.secondary):not(.danger){
+  background:linear-gradient(135deg,var(--ds-primary),#0d9488);
+  border-color:transparent;color:#fff}
+.ui-btn.ghost{box-shadow:none}.ui-btn.ghost:hover{transform:none;background:var(--ds-primary-tint)}
+.ant-btn{border-radius:var(--ds-radius);font-weight:600;box-shadow:none}
+.ant-btn-primary{background:linear-gradient(135deg,var(--ds-primary),#0d9488)!important;
+  box-shadow:0 4px 12px rgba(15,118,110,.22)!important}
+.ant-btn-primary:hover{background:linear-gradient(135deg,var(--ds-primary-hover),var(--ds-primary))!important}
+.ant-input,.ant-input-affix-wrapper,.ant-select-selector,.ant-picker,
+.ant-input-number{border-radius:var(--ds-radius)!important;box-shadow:var(--ds-shadow-sm)}
+.ant-input:focus,.ant-input-affix-wrapper-focused,.ant-select-focused .ant-select-selector,
+.ant-picker-focused{box-shadow:var(--ds-shadow-focus)!important}
+.ant-segmented{padding:3px;border-radius:10px;background:var(--ds-surface-2)}
+.ant-segmented-item{border-radius:7px!important;font-weight:550}
+.ant-segmented-item-selected{box-shadow:var(--ds-shadow-sm)}
+.ant-switch{box-shadow:inset 0 1px 3px rgba(23,37,43,.18)}
+.ant-tabs-tab{font-weight:550}.ant-tag{border-radius:999px;font-weight:550}
+.ant-table-thead>tr>th{background:var(--ds-surface-2)!important;color:var(--ds-text-muted)!important;
+  font-size:12px;font-weight:650;text-transform:none;letter-spacing:0}
+.ant-table-tbody>tr:hover>td{background:var(--ds-primary-tint)!important}
+.card,.builder-properties,.builder-block-thumb,.builder-plugin-iframe{
+  border-color:var(--ds-border-subtle);border-radius:var(--ds-radius-lg);
+  box-shadow:var(--ds-shadow-sm)}
+.builder-paper{border:1px solid var(--ds-border-subtle)!important;
+  border-radius:14px!important;background:var(--ds-surface)!important;
+  box-shadow:0 16px 42px rgba(15,80,72,.13)!important}
+.ds-btn.builder-palette-tile{height:54px;min-height:54px;padding:6px 3px;
+  border:1px solid transparent;border-radius:10px;background:transparent;
+  color:var(--ds-text-muted);box-shadow:none;transition:all .15s ease}
+.ds-btn.builder-palette-tile:hover{background:var(--ds-primary-tint);
+  border-color:var(--ds-accent-soft);color:var(--ds-primary);transform:translateY(-1px)}
+.builder-palette-tile-icon{font-size:17px;color:var(--ds-primary)}
+.builder-palette-tile:hover .builder-palette-tile-icon{color:var(--ds-primary-hover)}
+.builder-palette-tile-label{font-size:11px;line-height:14px;font-weight:550}
+.palette-type-icon svg{width:1em;height:1em}
+.builder-palette-mode{background:var(--ds-surface-2);border-radius:10px;padding:3px}
+.builder-palette-mode button.builder-palette-mode-btn{border-radius:7px;font-weight:600}
+.builder-item.selected{outline:2px solid var(--ds-accent);outline-offset:2px}
+.builder-item:hover{outline:1px solid var(--ds-accent-soft);outline-offset:2px}
+.builder-switch{width:38px;height:22px;background:var(--ds-border-mid);
+  box-shadow:inset 0 1px 3px rgba(23,37,43,.18)}
+.builder-switch.is-on{background:linear-gradient(135deg,var(--ds-primary),#14b8a6)}
+.builder-plugin-badge{background:var(--ds-primary-tint);color:var(--ds-primary)}
+::selection{background:var(--ds-accent-soft);color:var(--ds-primary-active)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.builder-palette-mode{grid-template-columns:1fr 1.25fr 1fr!important}
+.builder-palette-mode button.builder-palette-mode-btn{font-size:12px;padding:6px 2px;white-space:nowrap}

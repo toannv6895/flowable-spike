@@ -5,6 +5,10 @@ import { applyDesignTokens } from './designSystem';
 // Chốt integrator F4 (design.md §4.2): ui.css một đường duy nhất ở
 // main.tsx, trước styles.css — primitive là nền, CSS theo màn chỉ
 // override layout. Không import ui.css trong src/ui/index.ts nữa.
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/500.css';
+import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/be-vietnam-pro/700.css';
 import './ui/ui.css';
 import './styles.css';
 

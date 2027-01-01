@@ -23,47 +23,50 @@
 // 11/12/13/14/16, badge trạng thái đang chạy/đã giao là teal duy nhất.
 export const DS_TOKENS = {
   color: {
-    primary: '#0e7490',
-    primaryHover: '#155e75',
-    primaryActive: '#164e63',
-    primaryTintSolid: '#e6f2f5',
-    bg: '#f2f4f5',
+    primary: '#0f766e',
+    primaryHover: '#0b5f57',
+    primaryActive: '#084f49',
+    primaryTintSolid: '#e2f4ef',
+    // Accent tươi chỉ cho focus/selected/decor, không làm nền chữ trắng.
+    accent: '#14b8a6',
+    accentSoft: '#ccfbf1',
+    bg: '#edf3f1',
     surface: '#ffffff',
-    surface2: '#f7f9fa',
-    text: '#24313a',
-    textMuted: '#52616c',
+    surface2: '#f4f8f7',
+    text: '#17252b',
+    textMuted: '#4b5f68',
     // Placeholder là chữ thường: cùng màu chữ phụ (6.39:1 trên trắng),
     // không dùng mặc định antd rgba(0,0,0,0.25) ≈ 1.84:1 (DC-1).
-    placeholder: '#52616c',
-    frame: '#8496a1',
-    borderSubtle: '#dde3e6',
-    borderMid: '#cbd5e1',
-    borderStrong: '#64748b',
+    placeholder: '#4b5f68',
+    frame: '#6f8b90',
+    borderSubtle: '#d6e2de',
+    borderMid: '#b9cdc7',
+    borderStrong: '#527078',
     // Chữ trạng thái (AA) tách khỏi fill đặc bên dưới.
-    success: '#157347',
-    successBg: '#eef7f1',
-    successBorder: '#a3cbb2',
+    success: '#15803d',
+    successBg: '#eaf7ee',
+    successBorder: '#8fd0a5',
     danger: '#b42318',
     dangerHover: '#912018',
-    dangerBg: '#fff5f5',
-    dangerBorder: '#f0b4b4',
+    dangerBg: '#fff1f0',
+    dangerBorder: '#f1a9a3',
     // Badge warning AA: #92400e trên #fffbeb = 6.84:1.
     warning: '#92400e',
-    warningBg: '#fffbeb',
-    warningBorder: '#f0d48a',
+    warningBg: '#fff7dd',
+    warningBorder: '#edc766',
     // Fill đặc: giá trị legacy --success/--danger/--warning cũ.
-    successFill: '#1a9e54',
-    dangerFill: '#c62f3b',
-    warningFill: '#d9930d',
-    scrollThumb: 'rgba(82,97,108,.55)',
-    scrollThumbHover: 'rgba(82,97,108,.8)',
+    successFill: '#159947',
+    dangerFill: '#dc2626',
+    warningFill: '#d97706',
+    scrollThumb: 'rgba(75,95,104,.5)',
+    scrollThumbHover: 'rgba(15,118,110,.75)',
     // Minimap diagram (BPMN/CMMN, F5-C): SVG presentation attr
     // không qua CSS var tin cậy nên component đọc DS_TOKENS trực
     // tiếp; giữ nguyên màu minimap cũ.
-    diagramNode: '#dbe7ec',
-    diagramNodeStroke: '#7a8791',
-    diagramEdge: '#b7c3cc',
-    primaryTint08: 'rgba(14,116,144,0.08)',
+    diagramNode: '#d9f0e9',
+    diagramNodeStroke: '#6f8b90',
+    diagramEdge: '#a9c4bd',
+    primaryTint08: 'rgba(20,184,166,0.12)',
   },
   // Palette biểu đồ 8 màu: DashboardsPanel đọc --ds-chart-1..8,
   // pie ở AntdDisplay đọc DS_TOKENS.chart (F5-C, thay palette
@@ -72,15 +75,21 @@ export const DS_TOKENS = {
   // pie gán màu theo thứ tự dữ liệu — chốt palette + ánh xạ trạng
   // thái cố định là quyết định thị giác F5 (design.md §3.3/§13.1).
   chart: [
-    '#0e7490', '#d97706', '#65a30d', '#7c3aed',
-    '#dc2626', '#0891b2', '#db2777', '#52616c',
+    '#0f766e', '#f59e0b', '#65a30d', '#7c3aed',
+    '#dc2626', '#06b6d4', '#db2777', '#4b5f68',
   ],
-  radius: { sm: 4, md: 6, lg: 8, pill: 999 },
-  control: { sm: 28, md: 32, lg: 36, mobile: 40 },
+  radius: { sm: 6, md: 8, lg: 12, pill: 999 },
+  control: { sm: 30, md: 34, lg: 38, mobile: 42 },
   // Tên khớp biến cũ: --ds-font=13 (base), --ds-font-md=14,
   // --ds-font-lg=16. Không đổi tên để giữ nguyên giá trị hiệu lực.
   font: { xs: 11, sm: 12, base: 13, md: 14, lg: 16 },
   space: { 1: 4, 2: 8, 3: 12, 4: 16, 6: 24 },
+  fontFamily: "'Be Vietnam Pro', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+  shadow: {
+    sm: '0 1px 2px rgba(23,37,43,.06)',
+    md: '0 8px 24px rgba(15,80,72,.12)',
+    focus: '0 0 0 3px rgba(20,184,166,.22)',
+  },
 } as const;
 
 // Alias legacy: tên cũ -> token mới mang đúng giá trị đang thắng
@@ -112,6 +121,8 @@ export function dsCssVars(): Record<string, string> {
     // tính ra màu ngoài palette, linter token-drift mọi màn.
     '--ds-primary-tint': c.primaryTintSolid,
     '--ds-primary-tint-solid': c.primaryTintSolid,
+    '--ds-accent': c.accent,
+    '--ds-accent-soft': c.accentSoft,
     '--ds-bg': c.bg,
     '--ds-surface': c.surface,
     '--ds-surface-2': c.surface2,
@@ -163,6 +174,10 @@ export function dsCssVars(): Record<string, string> {
     '--ds-space-3': px(DS_TOKENS.space[3]),
     '--ds-space-4': px(DS_TOKENS.space[4]),
     '--ds-space-6': px(DS_TOKENS.space[6]),
+    '--ds-font-family': DS_TOKENS.fontFamily,
+    '--ds-shadow-sm': DS_TOKENS.shadow.sm,
+    '--ds-shadow-md': DS_TOKENS.shadow.md,
+    '--ds-shadow-focus': DS_TOKENS.shadow.focus,
   };
   DS_TOKENS.chart.forEach((color, i) => {
     vars[`--ds-chart-${i + 1}`] = color;
@@ -228,9 +243,34 @@ export const DS_ANTD_THEME = {
     fontSize: DS_TOKENS.font.base,
     fontSizeSM: DS_TOKENS.font.sm,
     fontSizeLG: DS_TOKENS.font.md,
+    fontFamily: DS_TOKENS.fontFamily,
+    colorSuccess: DS_TOKENS.color.success,
+    colorWarning: DS_TOKENS.color.warningFill,
+    colorBgLayout: DS_TOKENS.color.bg,
+    colorBgContainer: DS_TOKENS.color.surface,
+    colorBorderSecondary: DS_TOKENS.color.borderSubtle,
+    boxShadow: DS_TOKENS.shadow.md,
+    boxShadowSecondary: DS_TOKENS.shadow.sm,
   },
   components: {
-    Button: { fontWeight: 600 },
+    Button: {
+      fontWeight: 600,
+      borderRadius: DS_TOKENS.radius.md,
+      paddingInline: 14,
+      primaryShadow: '0 4px 12px rgba(15,118,110,.22)',
+    },
+    Segmented: {
+      trackBg: DS_TOKENS.color.surface2,
+      itemSelectedBg: DS_TOKENS.color.surface,
+      itemSelectedColor: DS_TOKENS.color.primary,
+      borderRadius: DS_TOKENS.radius.md,
+    },
+    Switch: { colorPrimary: DS_TOKENS.color.primary },
+    Tabs: {
+      inkBarColor: DS_TOKENS.color.accent,
+      itemSelectedColor: DS_TOKENS.color.primary,
+      itemHoverColor: DS_TOKENS.color.primaryHover,
+    },
     Input: {
       activeBorderColor: DS_TOKENS.color.primary,
       hoverBorderColor: DS_TOKENS.color.primary,
