@@ -2450,8 +2450,13 @@ function renderComponent(
                         </Button>
                       )}
                     >
+                      {/* Form.List tự prefix tên list (subPath) vào
+                          Form.Item con: prefix phải tương đối
+                          [field.name], tuyệt đối sẽ thành
+                          items.items.0.name và giá trị nhập không
+                          vào state (submit im lặng, R54). */}
                       {renderList(c.components ?? [], rowScope,
-                        [...subPath, field.name], disabledHere)}
+                        [field.name], disabledHere)}
                     </Card>
                   );
                 })}
