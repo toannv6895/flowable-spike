@@ -95,7 +95,7 @@ public class PageDefinitionService implements PageDefinitions {
                                 p.code(), p.path(), p.message(),
                                 p.suggestion(), p.elementId(),
                                 p.elementType(), p.field())).toList();
-        return com.example.spike.form.application.ProblemEnrichment
+        return com.example.spike.form.api.ProblemEnrichment
                 .enrich(content, formProblems).stream()
                 .map(ValidationProblem::from).toList();
     }

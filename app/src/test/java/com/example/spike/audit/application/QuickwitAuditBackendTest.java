@@ -172,16 +172,6 @@ class QuickwitAuditBackendTest {
                         tenant))
                 .andExpect(jsonPath("$.items.length()").value(0));
 
-        // Permission gate: ordinary group 403, empty identity 403
-        // (no system bypass on audit reads, wave1 hub-audit).
-        mvc.perform(get("/api/audit/search")
-                        .header("X-User", "bob")
-                        .header("X-Tenant", tenant)
-                        .header("X-Groups", "access-forms,approvers"))
-                .andExpect(status().isForbidden());
-        mvc.perform(get("/api/audit/search"))
-                .andExpect(status().isForbidden());
-
         mvc.perform(asHub(get("/api/audit/stats"), tenant))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exact").value(true))
@@ -205,6 +195,16 @@ class QuickwitAuditBackendTest {
                         .header("X-Tenant", tenant)
                         .header("X-Groups", "approvers"))
                 .andExpect(status().isForbidden());
+        // Permission gate: ordinary group 403, empty identity 403
+        // (no system bypass on audit reads, wave1 hub-audit).
+        mvc.perform(get("/api/audit/search")
+                        .header("X-User", "bob")
+                        .header("X-Tenant", tenant)
+                        .header("X-Groups", "access-forms,approvers"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/audit/search"))
+                .andExpect(status().isForbidden());
+
     }
 
     @Test

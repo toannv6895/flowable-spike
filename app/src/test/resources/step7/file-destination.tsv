@@ -176,3 +176,14 @@ engineshared/infrastructure/persistence/ModelingDefinitionRepository.java	engine
 engineshared/infrastructure/persistence/ModelingLockEntity.java	engineshared.infrastructure.persistence	ModelingLockEntity	-	2
 engineshared/infrastructure/persistence/ModelingLockRepository.java	engineshared.infrastructure.persistence	ModelingLockRepository	-	1
 engineshared/package-info.java	engineshared	package-info	-	0
+# fulltest checkpoint 2027-01-01: +10 record-action/field core files (merged feature growth)
+dmn/api/RecordFieldRuleEngine.java	dmn.api	RecordFieldRuleEngine	design:2	1
+dmn/application/DmnRecordFieldBinder.java	dmn.application	DmnRecordFieldBinder	design:2	1
+dmn/application/RecordFieldRuleEngineExecutor.java	dmn.application	RecordFieldRuleEngineExecutor	design:2	1
+engineshared/api/RecordActionExtension.java	engineshared.api	RecordActionExtension	design:2	1
+engineshared/api/RecordActionPort.java	engineshared.api	RecordActionPort	design:2	1
+engineshared/api/RecordFieldBinding.java	engineshared.api	RecordFieldBinding	design:2	1
+engineshared/api/RecordFieldPort.java	engineshared.api	RecordFieldPort	design:2	1
+engineshared/api/RecordPortException.java	engineshared.api	RecordPortException	design:2	1
+engineshared/application/RecordActionCompiler.java	engineshared.application	RecordActionCompiler	design:2	1
+engineshared/application/RecordActionTask.java	engineshared.application	RecordActionTask	design:2	1

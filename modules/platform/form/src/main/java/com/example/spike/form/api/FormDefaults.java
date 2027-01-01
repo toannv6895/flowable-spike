@@ -10,6 +10,10 @@ public final class FormDefaults {
     public static final String FORBIDDEN_MESSAGE =
             "You do not have permission to do this. "
                     + "Ask an administrator for access.";
+    /** Module 403 error code (mirrors domain ErrorCodes.FORBIDDEN). */
+    public static final String FORBIDDEN_CODE = "FORM_FORBIDDEN";
+    /** Cap on permissionGroups/allowedGroups entries. */
+    public static final int MAX_PERMISSION_GROUPS = 50;
     public static final String SEED_FORM_KEY = "loanApplication";
     /** Seed form attached at process scope to the sample process. */
     public static final String SEED_PROCESS_FORM_KEY = "loanProcessOverview";

@@ -12,12 +12,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
- * Pool-deadlock regression (ADR-0004): after-commit submission
- * must never run inline on the request thread still holding the
- * committed caller connection. A bounded queue with CallerRuns
- * does exactly that once sustained concurrency fills it, so the
- * notification/search after-commit executors must keep an
- * unbounded queue and a non-CallerRuns rejection policy.
+ * Pool-deadlock regression (ADR-0004 + L74): after-commit
+ * submission must never run inline on the request thread still
+ * holding the committed caller connection. The queue is bounded
+ * (BoundedExecutors.AFTER_COMMIT_CAPACITY) with drop+count
+ * overflow, never CallerRuns.
  */
 @SpringBootTest
 class AfterCommitExecutorPoolTest {
@@ -40,10 +39,12 @@ class AfterCommitExecutorPoolTest {
         field.setAccessible(true);
         ThreadPoolExecutor executor =
                 (ThreadPoolExecutor) field.get(service);
-        assertThat(executor.getQueue().remainingCapacity())
-                .as("%s after-commit queue must be unbounded",
+        assertThat(executor.getQueue().remainingCapacity()
+                        + executor.getQueue().size())
+                .as("%s after-commit queue capacity (L74)",
                         service.getClass().getSimpleName())
-                .isEqualTo(Integer.MAX_VALUE);
+                .isEqualTo(com.example.spike.kernel.concurrent
+                        .BoundedExecutors.AFTER_COMMIT_CAPACITY);
         assertThat(executor.getRejectedExecutionHandler())
                 .isNotInstanceOf(
                         ThreadPoolExecutor.CallerRunsPolicy.class);

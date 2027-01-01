@@ -111,8 +111,8 @@ class FormActionComponentsTest {
     // --- 1. Component type registry ----------------------------------------
 
     @Test
-    void componentTypeRegistryHas60TypesWithExpectedClassification() {
-        assertThat(ComponentTypes.VALUES).hasSize(60);
+    void componentTypeRegistryHas97TypesWithExpectedClassification() {
+        assertThat(ComponentTypes.VALUES).hasSize(97);
         for (String display : List.of("button", "link", "list", "createInstanceButton",
                 "userEventListenerButton", "expressionButton", "serviceButton",
                 "dataObjectTable", "serviceModelTable", "attachmentList", "imageGallery")) {

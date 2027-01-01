@@ -1,3 +1,16 @@
+# Fulltest fix-all 2027-01-01: exact re-measure after fg2 merges since
+# 2026-12-25 baseline (allocation/ledger/datagraph/schedule/rbac/report
+# designer/grid formula growth already merged; mappings 726->887).
+# Boundary violation page->form.application (GroupAccess/
+# ProblemEnrichment) fixed in code by moving both to form.api, not
+# baselined. Remaining growth is merged-feature coupling on existing
+# edges only: form->expression 10->14, page->form 11->16,
+# report->audit 3->5, report->web 2->3, cross 1383->1395,
+# domainFramework 11->12, kernel imports/classes/members
+# 152/7/43->164/10/60 (BoundedExecutors + ApiException family),
+# api surface form 17/310->20/329 framework 15->17, page members
+# 10->14, report members 6->7, recordstore members 181->185.
+# Exact, no buffer; architect review at merge of fixall branch.
 # Merge-all integrator 2026-12-25 20:57: exact re-measure after merging allocation/approval/ledger/graph/schedule/marketplace/templates/report/grid; modules 44->47 (ledger/datagraph/schedule), cross 1383, edges 235, kernel 152. No buffer.
 # Vertical1 2026-12-25: hop nhat main+allocation+approval, module 44,
 # allocation->recordstore 4->6 (RecordStore/MovementApi cho consume
@@ -623,28 +636,28 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=47
-metric.crossModuleImports=1383
+metric.crossModuleImports=1395
 metric.moduleEdges=235
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
 metric.tierViolationPairs=0
 metric.tierViolationEdges=0
-metric.domainFrameworkImports=11
+metric.domainFrameworkImports=12
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=152
-metric.kernelClasses=7
-metric.kernelPublicMembers=43
+metric.kernelImports=164
+metric.kernelClasses=10
+metric.kernelPublicMembers=60
 metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
-metric.apiSurfaceFormClasses=17
+metric.apiSurfaceFormClasses=20
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
 # Toolbar/navigation 2026-12-25: main sach 285 (P1 supplement +4 chua cap baseline), +2 hang commandBar/sidePanel = 287 exact, khong canh/module moi.
-metric.apiSurfaceFormPublicMembers=310
-metric.frameworkApiForm=15
+metric.apiSurfaceFormPublicMembers=329
+metric.frameworkApiForm=17
 metric.apiSurfacePageClasses=7
-metric.apiSurfacePagePublicMembers=10
+metric.apiSurfacePagePublicMembers=14
 metric.frameworkApiPage=3
 metric.apiSurfaceWorkClasses=1
 metric.apiSurfaceWorkPublicMembers=12
@@ -731,7 +744,7 @@ metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
 metric.apiSurfaceRecordstoreClasses=57
-metric.apiSurfaceRecordstorePublicMembers=181
+metric.apiSurfaceRecordstorePublicMembers=185
 metric.frameworkApiRecordstore=10
 metric.apiSurfaceDatasourceClasses=18
 metric.apiSurfaceDatasourcePublicMembers=28
@@ -740,7 +753,7 @@ metric.apiSurfaceDatagraphClasses=2
 metric.apiSurfaceDatagraphPublicMembers=25
 metric.frameworkApiDatagraph=0
 metric.apiSurfaceReportClasses=4
-metric.apiSurfaceReportPublicMembers=6
+metric.apiSurfaceReportPublicMembers=7
 metric.frameworkApiReport=0
 metric.apiSurfaceAllocationClasses=3
 metric.apiSurfaceAllocationPublicMembers=21
@@ -839,7 +852,7 @@ edge.form->content=10
 edge.form->dataobject=10
 edge.form->datadictionary=2
 edge.form->engineshared=2
-edge.form->expression=10
+edge.form->expression=14
 edge.form->identity=1
 edge.form->masterdata=3
 edge.form->org=1
@@ -895,7 +908,7 @@ edge.notification->web=1
 edge.page->audit=4
 edge.page->engineshared=1
 edge.page->expression=5
-edge.page->form=11
+edge.page->form=16
 edge.page->masterdata=3
 edge.page->query=2
 edge.page->sla=1
@@ -912,12 +925,12 @@ edge.recordstore->org=3
 edge.recordstore->recordmodel=95
 edge.recordstore->engineshared=3
 edge.recordstore->security=1
-edge.report->audit=3
+edge.report->audit=5
 edge.datagraph->audit=2
 edge.datagraph->security=4
 edge.report->recordmodel=4
 edge.report->recordstore=13
-edge.report->web=2
+edge.report->web=3
 edge.schedule->security=4
 edge.search->assignment=1
 edge.search->content=2
