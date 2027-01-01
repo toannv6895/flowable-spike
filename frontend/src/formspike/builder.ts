@@ -127,6 +127,9 @@ export const PALETTE: PaletteItem[] = [
   { type: 'commandBar', label: { vi: 'Thanh lệnh', en: 'Command bar' } },
   { type: 'sidePanel', label: { vi: 'Panel bên', en: 'Side panel' } },
   { type: 'allocationPanel', label: { vi: 'Phân bổ / giữ chỗ', en: 'Allocation / reservation' } },
+  { type: 'rating', label: { vi: 'Đánh giá sao', en: 'Rating' }, variableBase: 'rating' },
+  { type: 'dynamicPanel', label: { vi: 'Nhóm lặp', en: 'Dynamic panel' }, variableBase: 'items' },
+  { type: 'calculated', label: { vi: 'Tính toán', en: 'Calculated' }, variableBase: 'calculated' },
 ];
 
 /** Palette theo model type: Form 88, Page 90 (kanban/calendar/queryBuilder + P1 cả hai). Page trừ
@@ -146,10 +149,10 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
-  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread'] },
+  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread','rating'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
-  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary'] },
-  { id: 'container', label: { vi: 'Bố cục', en: 'Layout' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel'] },
+  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary','calculated'] },
+  { id: 'container', label: { vi: 'Bố cục', en: 'Layout' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel','dynamicPanel'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel','allocationPanel','ledgerHistory'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action','commandBar'] },
 ];
@@ -198,6 +201,10 @@ export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
   // khỏi Cơ bản sang Nâng cao (SurveyJS/Appsmith không có ở toolbox
   // cơ bản): soạn giàu, trao đổi, thanh trợ năng.
   'richText', 'chatThread', 'a11yToolbar',
+  // R49: layout/composite chuyên biệt không nằm toolbox cơ bản
+  // SurveyJS/Appsmith; vẫn tạo được ở Nâng cao + tìm kiếm.
+  'wizard', 'accordion', 'splitter', 'masterDetail', 'cardList',
+  'orgChart', 'commandBar', 'blankSpace', 'subform',
 ];
 export const PALETTE_POPULAR_TYPES: Record<'form' | 'page', ComponentType[]> = {
   form: ['text', 'textarea', 'number', 'date', 'select', 'radio',
@@ -255,14 +262,15 @@ export const ELEMENT_CLASS: Record<string, ElementClass> = {
   userPicker: 'primitive', richText: 'preset',
   signature: 'primitive', slider: 'preset', panel: 'primitive',
   tabs: 'primitive', wizard: 'primitive', accordion: 'primitive',
-  modal: 'primitive', alert: 'preset', chart: 'primitive',
+  modal: 'primitive', chart: 'primitive',
   splitter: 'primitive', textDisplay: 'primitive',
   blankSpace: 'legacy', iframe: 'primitive', image: 'primitive',
-  badge: 'primitive', progress: 'primitive', heading: 'primitive',
-  divider: 'primitive', button: 'primitive', link: 'primitive',
+  heading: 'primitive',
+  divider: 'primitive', button: 'primitive',
   list: 'primitive', subform: 'primitive', treeSelect: 'primitive',
   barcode: 'primitive', mapPicker: 'primitive',
-  codeEditor: 'primitive',
+  codeEditor: 'primitive', rating: 'primitive',
+  dynamicPanel: 'primitive', calculated: 'primitive',
   // (b) Preset của primitive: chỉ khác cấu hình mặc định.
   password: 'preset', checkboxGroup: 'preset', multiSelect: 'preset',
   groupOfPeople: 'preset', person: 'preset',
@@ -275,7 +283,8 @@ export const ELEMENT_CLASS: Record<string, ElementClass> = {
   serviceButton: 'preset', queryTable: 'preset',
   gridData: 'preset', dataObjectTable: 'preset',
   serviceModelTable: 'preset', imageGallery: 'preset',
-  sidePanel: 'preset',
+  sidePanel: 'preset', alert: 'preset', badge: 'preset',
+  progress: 'preset', link: 'preset',
   // (c) Composite/block nghiệp vụ: nhóm element + binding đóng gói.
   queryBuilder: 'composite', validationPanel: 'composite',
   taskList: 'composite', processList: 'composite',
@@ -311,6 +320,8 @@ export const PRESET_BASE_TYPE: Partial<Record<ComponentType, ComponentType>> = {
   gridData: 'datatable', dataObjectTable: 'datatable',
   serviceModelTable: 'datatable', imageGallery: 'documentGallery',
   sidePanel: 'panel', label: 'textDisplay', textList: 'list',
+  alert: 'textDisplay', badge: 'textDisplay',
+  progress: 'textDisplay', link: 'button',
 };
 /**
  * Type preset/legacy ẩn khỏi palette từ R45 (R46: không còn mục
@@ -333,6 +344,8 @@ export const PALETTE_HIDDEN_TYPES: ComponentType[] = [
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'queryTable', 'gridData', 'dataObjectTable', 'serviceModelTable',
   'miniChart', 'sidePanel',
+  // R49: hiển thị/link là Kiểu của textDisplay/button ở properties.
+  'alert', 'badge', 'progress', 'link',
 ];
 export function isPaletteHiddenType(type: ComponentType): boolean {
   return PALETTE_HIDDEN_TYPES.includes(type);
@@ -633,7 +646,8 @@ export const VARIANT_PRESETS: DataPreset[] = [
       action: undefined, actions: undefined, expression: undefined,
       definitionKey: undefined, instanceKind: undefined,
       planItemDefinitionId: undefined, datasource: undefined,
-      serviceKey: undefined, operationKey: undefined } },
+      serviceKey: undefined, operationKey: undefined,
+      href: undefined } },
   { id: 'buttonScript', baseType: 'button', variableBase: 'button',
     label: { vi: 'Biểu thức / script', en: 'Expression / script' },
     patch: { label: { vi: 'Nút hành động', en: 'Action button' },
@@ -668,6 +682,14 @@ export const VARIANT_PRESETS: DataPreset[] = [
       datasource: undefined, serviceKey: undefined,
       operationKey: undefined, planItemDefinitionId: '',
       caseInstanceIdVariable: 'caseInstanceId' } },
+  { id: 'buttonLink', baseType: 'button', variableBase: 'button',
+    label: { vi: 'Liên kết', en: 'Link' },
+    patch: { label: { vi: 'Liên kết', en: 'Link' },
+      action: undefined, actions: undefined, expression: undefined,
+      definitionKey: undefined, instanceKind: undefined,
+      planItemDefinitionId: undefined, datasource: undefined,
+      serviceKey: undefined, operationKey: undefined,
+      href: 'https://example.com', variant: 'link' } },
   // datatable — Nguồn dữ liệu
   { id: 'tablePage', baseType: 'datatable', variableBase: 'table',
     label: { vi: 'Dữ liệu trang', en: 'Page data' },
@@ -742,14 +764,53 @@ export const VARIANT_PRESETS: DataPreset[] = [
       span: 3,
       sidePanel: { side: 'left', width: 280, collapsible: true,
         defaultOpen: true, sticky: true } } },
+  { id: 'panelDynamic', baseType: 'panel', variableBase: 'items',
+    label: { vi: 'Nhóm lặp', en: 'Dynamic / repeat' },
+    patch: { label: { vi: 'Nhóm lặp', en: 'Dynamic panel' },
+      type: 'dynamicPanel', sidePanel: undefined, repeat: true,
+      repeatConfig: { minRows: 1, maxRows: 5 } } },
+  // textDisplay — Kiểu hiển thị (alert/badge/progress/calculated cũ)
+  { id: 'displayText', baseType: 'textDisplay', variableBase: 'display',
+    label: { vi: 'Chữ', en: 'Text' },
+    patch: { label: { vi: 'Hiển thị chữ', en: 'Text display' },
+      displayKind: 'text', level: undefined, value: undefined,
+      computed: undefined, readonly: undefined,
+      text: { vi: 'Nội dung hiển thị', en: 'Display text' } } },
+  { id: 'displayAlert', baseType: 'textDisplay', variableBase: 'display',
+    label: { vi: 'Cảnh báo', en: 'Alert' },
+    patch: { label: { vi: 'Cảnh báo', en: 'Alert' },
+      displayKind: 'alert', level: 'info', value: undefined,
+      computed: undefined,
+      text: { vi: 'Nội dung cảnh báo', en: 'Alert message' } } },
+  { id: 'displayBadge', baseType: 'textDisplay', variableBase: 'display',
+    label: { vi: 'Nhãn trạng thái', en: 'Badge' },
+    patch: { label: { vi: 'Nhãn trạng thái', en: 'Badge' },
+      displayKind: 'badge', level: 'info', value: undefined,
+      computed: undefined,
+      text: { vi: 'Nhãn', en: 'Badge' } } },
+  { id: 'displayProgress', baseType: 'textDisplay',
+    variableBase: 'progress',
+    label: { vi: 'Tiến độ', en: 'Progress' },
+    patch: { label: { vi: 'Tiến độ', en: 'Progress' },
+      displayKind: 'progress', level: undefined, value: 50,
+      computed: undefined } },
+  { id: 'displayCalculated', baseType: 'textDisplay',
+    variableBase: 'calculated',
+    label: { vi: 'Tính toán', en: 'Calculated' },
+    patch: { label: { vi: 'Tính toán', en: 'Calculated' },
+      type: 'calculated', displayKind: 'calculated',
+      level: undefined, value: undefined, readonly: true,
+      computed: 'amount * qty' } },
 ];
 export function variantPresetsFor(type: ComponentType): DataPreset[] {
-  return VARIANT_PRESETS.filter((preset) => preset.baseType === type);
+  const base = type === 'dynamicPanel' ? 'panel'
+    : type === 'calculated' ? 'textDisplay' : type;
+  return VARIANT_PRESETS.filter((preset) => preset.baseType === base);
 }
 /** Variant hiện tại suy từ cấu hình (không cần marker riêng). */
 export function currentVariantId(component: FormComponent): string {
   const legacy = LEGACY_VARIANT_TYPES[component.type];
-  if (legacy) return legacy.presetId;
+  if (legacy?.presetId) return legacy.presetId;
   const ds = component.datasource;
   const dsType = ds && 'type' in ds ? ds.type : undefined;
   switch (component.type) {
@@ -764,6 +825,7 @@ export function currentVariantId(component: FormComponent): string {
           && component.operationKey?.trim())) return 'selectService';
       return 'selectStatic';
     case 'button':
+      if (component.href) return 'buttonLink';
       if (component.planItemDefinitionId !== undefined) {
         return 'buttonUserEvent';
       }
@@ -792,6 +854,15 @@ export function currentVariantId(component: FormComponent): string {
       return component.miniChart ? 'chartMini' : 'chartFull';
     case 'panel':
       return component.sidePanel ? 'panelSide' : 'panelNormal';
+    case 'dynamicPanel':
+      return 'panelDynamic';
+    case 'textDisplay':
+      return component.displayKind === 'alert' ? 'displayAlert'
+        : component.displayKind === 'badge' ? 'displayBadge'
+          : component.displayKind === 'progress' ? 'displayProgress'
+            : 'displayText';
+    case 'calculated':
+      return 'displayCalculated';
     default:
       return '';
   }
@@ -837,7 +908,8 @@ export function applyVariantPreset(
  * hết — không xoá đột ngột làm vỡ definition cũ.
  */
 export const LEGACY_VARIANT_TYPES: Partial<Record<ComponentType,
-  { baseType: ComponentType; presetId: string }>> = {
+  { baseType: ComponentType; presetId?: string;
+    dataPresetId?: string }>> = {
   lookup: { baseType: 'select', presetId: 'selectLookup' },
   tagbox: { baseType: 'select', presetId: 'selectTags' },
   treeSelect: { baseType: 'select', presetId: 'selectTree' },
@@ -857,6 +929,23 @@ export const LEGACY_VARIANT_TYPES: Partial<Record<ComponentType,
   serviceModelTable: { baseType: 'datatable', presetId: 'tableService' },
   miniChart: { baseType: 'chart', presetId: 'chartMini' },
   sidePanel: { baseType: 'panel', presetId: 'panelSide' },
+  // R49 preset cũ: mở inspector hiện control gốc + Loại, sửa/lưu
+  // chuyển type gốc + cấu hình (masked/currency/... không còn type).
+  masked: { baseType: 'text' },
+  currency: { baseType: 'number', dataPresetId: 'currency' },
+  password: { baseType: 'text', dataPresetId: 'password' },
+  smartInput: { baseType: 'text' },
+  dateRange: { baseType: 'date', dataPresetId: 'dateRange' },
+  checkboxGroup: { baseType: 'select', dataPresetId: 'multiSelect' },
+  person: { baseType: 'userPicker' },
+  groupOfPeople: { baseType: 'userPicker' },
+  unitDuration: { baseType: 'number' },
+  label: { baseType: 'textDisplay', presetId: 'displayText' },
+  textList: { baseType: 'list' },
+  alert: { baseType: 'textDisplay', presetId: 'displayAlert' },
+  badge: { baseType: 'textDisplay', presetId: 'displayBadge' },
+  progress: { baseType: 'textDisplay', presetId: 'displayProgress' },
+  link: { baseType: 'button', presetId: 'buttonLink' },
 };
 export function legacyVariantOf(component: FormComponent) {
   return LEGACY_VARIANT_TYPES[component.type];
@@ -867,12 +956,26 @@ export function migrateLegacyPatch(
 ): Partial<FormComponent> {
   const legacy = legacyVariantOf(component);
   if (!legacy) return {};
+  const patch: Record<string, unknown> = { type: legacy.baseType };
+  if (component.type === 'multiSelect'
+    || component.type === 'checkboxGroup') patch.multiple = true;
+  if (component.type === 'password') patch.secret = true;
+  if (component.type === 'person') patch.pickerKind = 'user';
+  if (component.type === 'groupOfPeople') patch.pickerKind = 'group';
+  if (!component.dataPreset) {
+    // masked generic không nhất thiết CCCD: chỉ gắn preset khi mask
+    // khớp CCCD, còn lại giữ mask cấu hình tự do trên text gốc.
+    if (component.type === 'masked'
+      && component.masked?.mask === '0000 0000 0000') {
+      patch.dataPreset = 'cccd';
+    } else if (legacy.dataPresetId) {
+      patch.dataPreset = legacy.dataPresetId;
+    }
+  }
   const preset = VARIANT_PRESETS.find(
     (entry) => entry.id === legacy.presetId);
-  const patch: Record<string, unknown> = { type: legacy.baseType };
-  if (component.type === 'multiSelect') patch.multiple = true;
   for (const [key, value] of Object.entries(preset?.patch ?? {})) {
-    if (key === 'label') continue;
+    if (key === 'label' || key === 'type') continue;
     if ((component as unknown as Record<string, unknown>)[key] === undefined
       && value !== undefined) {
       patch[key] = value;
@@ -896,6 +999,12 @@ const VARIANT_SYNONYMS: Record<string, string> = {
   tableService: 'bang dich vu service table',
   chartMini: 'bieu do nho mini chart gauge',
   panelSide: 'panel ben side panel thanh ben',
+  panelDynamic: 'nhom lap dynamic panel repeat them dong xoa dong',
+  buttonLink: 'lien ket link url',
+  displayAlert: 'canh bao alert thong bao',
+  displayBadge: 'nhan trang thai badge status',
+  displayProgress: 'tien do progress phan tram hoan thanh',
+  displayCalculated: 'tinh toan calculated expression bieu thuc cong thuc',
 };
 /** Tìm variant theo đồng nghĩa: ra control gốc + cấu hình đặt sẵn. */
 export function searchVariantPresets(query: string): DataPreset[] {
@@ -1193,6 +1302,9 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   mediaViewer: { vi: 'Phương tiện', en: 'Media' },
   operationsPanel: { vi: 'Vận hành', en: 'Operations' },
   allocationPanel: { vi: 'Phân bổ', en: 'Allocation' },
+  rating: { vi: 'Đánh giá', en: 'Rating' },
+  dynamicPanel: { vi: 'Nhóm lặp', en: 'Dynamic panel' },
+  calculated: { vi: 'Tính toán', en: 'Calculated' },
   kanban: { vi: 'Giai đoạn', en: 'Kanban' },
   calendar: { vi: 'Lịch', en: 'Calendar' },
 };
@@ -1228,7 +1340,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
-  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
+  rating:'★', dynamicPanel:'⊞+', calculated:'ƒx=', kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -1260,6 +1372,11 @@ const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
   subform:'bang con danh sach con',
   person:'nguoi dung nhan vien user',
   userPicker:'nguoi dung nhan vien user',
+  rating:'danh gia sao rating diem hai long',
+  dynamicPanel:'nhom lap dynamic panel repeat them dong',
+  calculated:'tinh toan calculated bieu thuc cong thuc expression',
+  alert:'canh bao alert', badge:'nhan trang thai badge',
+  progress:'tien do progress', link:'lien ket link',
 };
 /** Tìm palette theo tên vi/en/type + từ đồng nghĩa, không dấu. */
 export function searchPalette(query:string, modelType:'form'|'page'='form'): PaletteItem[] {
@@ -1422,7 +1539,7 @@ export function canInsertInto(
   parentType: ComponentType | null,
   childType: ComponentType,
 ): boolean {
-  if (parentType === 'subform') {
+  if (parentType === 'subform' || parentType === 'dynamicPanel') {
     return !isContainerComponent(childType);
   }
   if (parentType === 'masterDetail') {
@@ -2118,6 +2235,27 @@ export function createComponent(
           },
         ],
       };
+      break;
+    case 'rating':
+      component.rating = { max: 5, allowHalf: false, showValue: true };
+      component.defaultValue = 0;
+      break;
+    case 'dynamicPanel':
+      component.repeat = true;
+      component.repeatConfig = { minRows: 1, maxRows: 5 };
+      component.components = [
+        { id: uniqueId([...existing, component], 'c'), type: 'text',
+          label: { vi: 'Tên', en: 'Name' }, variable: 'name',
+          required: true, span: 6 },
+        { id: uniqueId([...existing, component], 'd'), type: 'number',
+          label: { vi: 'Số lượng', en: 'Quantity' },
+          variable: 'quantity', span: 6 },
+      ];
+      break;
+    case 'calculated':
+      component.displayKind = 'calculated';
+      component.computed = 'amount * qty';
+      component.readonly = true;
       break;
     case 'subform':
       component.repeat = true;

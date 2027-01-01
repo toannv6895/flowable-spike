@@ -242,6 +242,14 @@ export function validateValue(
       && validateChatValue(value, component.chatThread) !== null)) {
     errors.push(MESSAGES[locale].pattern(label));
   }
+  if (component.type === 'rating') {
+    const num = Number(value);
+    const max = component.rating?.max ?? 5;
+    if (!Number.isFinite(num) || num < 0 || num > max
+      || (!component.rating?.allowHalf && !Number.isInteger(num))) {
+      errors.push(MESSAGES[locale].pattern(label));
+    }
+  }
   if (component.type === 'tagbox'
     && component.tagbox?.maxTags
     && Array.isArray(value) && value.length > component.tagbox.maxTags) {
@@ -351,10 +359,12 @@ export function validateComponents(
       const label = prefix + (resolveLabel(component.label, locale)
         || component.variable);
       const value = scope[component.variable];
-      if (component.type === 'subform') {
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') {
         const subRequired = Boolean(component.required)
           || evaluateCondition(component.requiredWhen, scope, false, options);
         const rows = component.repeat
+          || component.type === 'dynamicPanel'
           ? (Array.isArray(value) ? value : [])
           : [value];
         const subEmpty = component.repeat
@@ -381,6 +391,18 @@ export function validateComponents(
               [String(component.grid.maxRows)]),
           });
         }
+        const minRows = component.repeatConfig?.minRows;
+        const maxRows = component.repeatConfig?.maxRows;
+        if (minRows !== undefined && rows.length < minRows) {
+          errors.push({ variable: component.variable,
+            componentId: component.id, label,
+            message: tr('form.gridMinRows', [String(minRows)]) });
+        }
+        if (maxRows !== undefined && rows.length > maxRows) {
+          errors.push({ variable: component.variable,
+            componentId: component.id, label,
+            message: tr('form.gridMaxRows', [String(maxRows)]) });
+        }
         if (subRequired && subEmpty) {
           errors.push({
             variable: component.variable,
@@ -404,7 +426,8 @@ export function validateComponents(
       if (!required && !hasValidations(component)
         && component.type !== 'file'
         && component.type !== 'propertyGrid'
-        && component.type !== 'chatThread') continue;
+        && component.type !== 'chatThread'
+        && component.type !== 'rating') continue;
       for (const message of validateValue(
         component, value, scope, locale,
         { required, expressionOptions: options })) {

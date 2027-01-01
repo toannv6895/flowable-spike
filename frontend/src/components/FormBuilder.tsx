@@ -3891,7 +3891,8 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
   // liệu/Kiểm tra từng là ngõ cụt "không có..." với nhiều loại).
   const showDatasourceTab = hasDatasource || hasPageDatasource
     || supportsRecordBinding(component.type)
-    || ['kanban', 'calendar', 'allocationPanel', 'record']
+    || ['kanban', 'calendar', 'allocationPanel', 'record',
+      'calculated', 'dynamicPanel', 'rating']
       .includes(component.type);
   const showValidationTab = !display;
   type PropSectionId = 'basic' | 'datasource' | 'validation'
@@ -3998,7 +3999,7 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       {sectionHeader('basic')}
       {sectionVisible('basic') && (
       <div className="builder-prop-section-body" style={{ order: 3 }}>
-      {dataPresetsFor(component.type).length > 0 && (
+      {dataPresetsFor(baseType).length > 0 && (
         <div className="field builder-data-preset">
           <label htmlFor="prop-data-preset">
             {tr('formBuilder.dataPreset')}
@@ -4006,18 +4007,26 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           </label>
           <SelectField id="prop-data-preset"
             value={component.dataPreset
-              ?? defaultDataPresetId(component.type)}
+              ?? legacy?.dataPresetId
+              ?? defaultDataPresetId(baseType)}
             onChange={(event) => {
               if (event.target.value) {
                 onPatch(applyDataPreset(component, event.target.value));
               }
             }}>
-            {dataPresetsFor(component.type).map((preset) => (
+            {dataPresetsFor(baseType).map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {resolveLabel(preset.label, locale)}
               </option>
             ))}
           </SelectField>
+        </div>
+      )}
+      {legacy && variantPresetsFor(baseType).length === 0 && (
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}
+          data-legacy-type={component.type}>
+          {component.type} → {legacy.baseType}.{' '}
+          {tr('formBuilder.legacyTypeHint')}
         </div>
       )}
       {/* R47: variant nguồn dữ liệu/hành động/kiểu của control gốc
@@ -4030,6 +4039,9 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
               ? tr('formBuilder.variantAction')
               : baseType === 'chart'
                 || baseType === 'panel'
+                || baseType === 'textDisplay'
+                || component.type === 'dynamicPanel'
+                || component.type === 'calculated'
                 ? tr('formBuilder.variantKind')
                 : tr('formBuilder.variantSource')}
             <Hint text={tr('formBuilder.variantHint')} />
@@ -4171,7 +4183,9 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
                 })}  />
             </div>
           </div>
-          {component.type !== 'textDisplay' && (
+          {(component.type !== 'textDisplay'
+            || component.displayKind === 'alert'
+            || component.displayKind === 'badge') && (
           <div className="field">
             <label htmlFor="prop-badge-level">{tr('common.level')}</label>
             <SelectField id="prop-badge-level" value={component.level ?? 'info'}
@@ -4185,7 +4199,8 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           )}
         </>
       )}
-      {component.type === 'progress' && (
+      {(component.type === 'progress'
+        || component.displayKind === 'progress') && (
         <div className="field">
           <label htmlFor="prop-progress-value">{tr('common.value')} <Hint text={tr('formBuilder.static0100')} /></label>
           <TextField id="prop-progress-value" type="number" min={0} max={100}
@@ -4252,6 +4267,64 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
             </div>
           ))}
         </div>
+      )}
+      {component.type === 'rating' && (
+        <div className="grid-2" data-testid="rating-props">
+          <div className="field">
+            <label htmlFor="prop-rating-max">Thang điểm</label>
+            <TextField id="prop-rating-max" type="number" min={1} max={10}
+              value={component.rating?.max ?? 5}
+              onChange={(event) => onPatch({ rating: {
+                ...component.rating,
+                max: Math.max(1, Math.min(10,
+                  Number(event.target.value) || 5)) } })} />
+          </div>
+          <CheckboxField className="builder-check" label="Nửa sao"
+            checked={Boolean(component.rating?.allowHalf)}
+            onChange={(event) => onPatch({ rating: {
+              ...component.rating,
+              allowHalf: event.target.checked || undefined } })} />
+          <CheckboxField className="builder-check" label="Hiện số"
+            checked={Boolean(component.rating?.showValue)}
+            onChange={(event) => onPatch({ rating: {
+              ...component.rating,
+              showValue: event.target.checked || undefined } })} />
+        </div>
+      )}
+      {(component.type === 'dynamicPanel'
+        || component.type === 'subform') && (
+        <div className="grid-2" data-testid="dynamic-props">
+          <div className="field">
+            <label htmlFor="prop-min-rows">Dòng tối thiểu</label>
+            <TextField id="prop-min-rows" type="number" min={0}
+              value={component.repeatConfig?.minRows
+                ?? component.grid?.minRows ?? ''}
+              onChange={(event) => onPatch({ repeatConfig: {
+                ...component.repeatConfig,
+                minRows: event.target.value
+                  ? Number(event.target.value) : undefined } })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-max-rows">Dòng tối đa</label>
+            <TextField id="prop-max-rows" type="number" min={0}
+              value={component.repeatConfig?.maxRows
+                ?? component.grid?.maxRows ?? ''}
+              onChange={(event) => onPatch({ repeatConfig: {
+                ...component.repeatConfig,
+                maxRows: event.target.value
+                  ? Number(event.target.value) : undefined } })} />
+          </div>
+          {component.repeatConfig?.minRows !== undefined
+            && component.repeatConfig?.maxRows !== undefined
+            && component.repeatConfig.minRows
+              > component.repeatConfig.maxRows && (
+            <div className="builder-prop-error" role="alert">
+              Dòng tối thiểu lớn hơn dòng tối đa
+            </div>)}
+        </div>
+      )}
+      {component.type === 'calculated' && (
+        <Hint text="Biểu thức ở section Dữ liệu; giá trị chỉ đọc, tự tính lại khi biến nguồn đổi." />
       )}
       {(component.type === 'actionButton' || component.type === 'button') && (
         <ActionEditor component={component} onPatch={onPatch} />
@@ -4343,7 +4416,8 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           })}
           onReset={() => onPatch({ placeholder: undefined })} />
       )}
-      {!display && component.type !== 'hidden' && (<>
+      {!display && component.type !== 'hidden'
+        && component.type !== 'calculated' && (<>
         <FxTextRow id="prop-default-value"
           label={tr('formBuilder.propDefaultValue')}
           hint={tr('formBuilder.propDefaultValueHint')}
@@ -4416,6 +4490,31 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       {sectionHeader('datasource')}
       {sectionVisible('datasource') && (
       <div className="builder-prop-section-body" style={{ order: 5 }}>
+        {component.type === 'calculated' && (
+          <div className="field">
+            <label htmlFor="prop-computed">Biểu thức tính toán
+              <Hint text="Ví dụ amount * qty; chỉ đọc, tự tính lại." />
+            </label>
+            <TextField id="prop-computed" value={component.computed ?? ''}
+              placeholder="amount * qty"
+              onChange={(event) => onPatch({
+                computed: event.target.value || undefined,
+                readonly: true })} />
+            {component.computed
+              && !/^[\w\s+\-*/().%<>=!&|?:,]+$/.test(component.computed) && (
+              <div className="builder-prop-error" role="alert">
+                Biểu thức chưa hợp lệ
+              </div>)}
+          </div>
+        )}
+        {(component.type === 'rating'
+          || component.type === 'dynamicPanel') && (
+          <p className="muted" style={{ fontSize: 12 }}>
+            {component.type === 'rating'
+              ? 'Giá trị điểm lưu vào biến; thang điểm ở Chung.'
+              : 'Mỗi dòng là một object trong biến mảng; trường con sửa trên canvas.'}
+          </p>
+        )}
         {supportsRecordBinding(component.type) && (
           <RecordBindingEditor identity={identity} locale={locale}
             component={component} variables={variables}
@@ -4439,7 +4538,10 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
         ) : !supportsRecordBinding(component.type)
           && component.type !== 'kanban'
           && component.type !== 'calendar'
-          && component.type !== 'allocationPanel' ? (
+          && component.type !== 'allocationPanel'
+          && component.type !== 'calculated'
+          && component.type !== 'rating'
+          && component.type !== 'dynamicPanel' ? (
           <p className="muted" style={{ fontSize: 12 }}>
             {tr('formBuilder.noDatasource')}
             <Hint text={tr('formBuilder.availableOnSelectRadioCheckboxGroupMultiSelectData')} />
@@ -7587,7 +7689,8 @@ function BuilderItem(props: BuilderListProps & {
           <DsIconBtn label={tr('form.clear')} icon={<DeleteIcon />} dataIcon="trash" size="sm" danger onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }} />
         </span>
       )}
-      {(component.type === 'subform' || component.type === 'panel'
+      {(component.type === 'subform' || component.type === 'dynamicPanel'
+        || component.type === 'panel'
         || component.type === 'modal' || component.type === 'sidePanel') && (
         <div className="builder-nested-wrap">
           <BuilderList
@@ -7710,6 +7813,31 @@ function CanvasMock({ component, locale, currentUser }: {
       return (
         <span data-mock className={componentClassName(component, 'builder-mock mock-heading')}
           style={componentCssStyle(component.style)}>{label}</span>
+      );
+    case 'rating': {
+      const max = component.rating?.max ?? 5;
+      const value = Number(component.defaultValue ?? 0) || 0;
+      return (
+        <span data-mock className="builder-mock mock-rating"
+          aria-label={`${value}/${max}`}>
+          {'★'.repeat(Math.round(value))}
+          {'☆'.repeat(Math.max(0, max - Math.round(value)))}
+          {component.rating?.showValue ? ` ${value}/${max}` : ''}
+        </span>
+      );
+    }
+    case 'calculated':
+      return (
+        <span data-mock className="builder-mock mock-input mock-calculated">
+          {component.computed ?? '—'}
+        </span>
+      );
+    case 'dynamicPanel':
+      return (
+        <span data-mock className="builder-mock muted">
+          {component.repeatConfig?.minRows ?? 0}–{
+            component.repeatConfig?.maxRows ?? '∞'} dòng · + Thêm dòng
+        </span>
       );
     case 'label': case 'textDisplay':
       return (

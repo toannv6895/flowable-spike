@@ -27,7 +27,7 @@ import {
   ProfileOutlined, ProjectOutlined, PushpinOutlined, QrcodeOutlined, ReadOutlined, RiseOutlined,
   ScheduleOutlined, SearchOutlined, SlidersOutlined,
   SnippetsOutlined, AppstoreAddOutlined, MobileOutlined,
-  SolutionOutlined, SplitCellsOutlined, SwapOutlined, TableOutlined,
+  SolutionOutlined, SplitCellsOutlined, StarOutlined, SwapOutlined, TableOutlined,
   TagOutlined, TagsOutlined, TeamOutlined,
   ThunderboltOutlined, UnorderedListOutlined, UploadOutlined, UserOutlined,  WarningOutlined,
 } from '@ant-design/icons';
@@ -142,6 +142,9 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   commandBar: NodeIndexOutlined,
   sidePanel: DeploymentUnitOutlined,
   allocationPanel: GatewayOutlined,
+  rating: StarOutlined,
+  dynamicPanel: InsertRowBelowOutlined,
+  calculated: FunctionOutlined,
   hidden: EyeInvisibleOutlined,
 };
 

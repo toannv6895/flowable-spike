@@ -283,7 +283,8 @@ export function applyDefaultValues(
           target[component.variable] = deepClone(resolved);
         }
       }
-      if (component.type === 'subform') {
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') {
         const raw = target[component.variable];
         const rowOuter = { ...outer, ...target };
         if (component.repeat && Array.isArray(raw)) {
@@ -320,14 +321,17 @@ function collectV2FieldTypes(components: FormComponent[]): V2FieldTypes {
   const walk = (list: FormComponent[]): void => {
     for (const component of list) {
       if (component.variable) types.set(component.variable, component.type);
-      if (component.type === 'subform' && component.variable) {
+      if ((component.type === 'subform'
+        || component.type === 'dynamicPanel') && component.variable) {
         subforms.set(component.variable, {
-          repeat: Boolean(component.repeat),
+          repeat: Boolean(component.repeat)
+            || component.type === 'dynamicPanel',
           children: component.components ?? [],
         });
       }
       childListsOf(component).forEach(walk);
-      if (component.type === 'subform') walk(component.components ?? []);
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') walk(component.components ?? []);
       if (component.detailComponents) walk(component.detailComponents);
     }
   };
@@ -432,7 +436,8 @@ export function computeComputedValues(
       if (component.variable && effectiveComputed(component)
         && !isDisplayComponent(component.type)) computedCount += 1;
       childListsOf(component).forEach(countComputed);
-      if (component.type === 'subform') {
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') {
         countComputed(component.components ?? []);
       }
     }
@@ -476,7 +481,8 @@ export function computeComputedValues(
           changed = true;
         }
       }
-      if (component.type === 'subform') {
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') {
         const raw = target[component.variable];
         const rowOuter = { ...outer, ...target };
         if (component.repeat && Array.isArray(raw)) {

@@ -120,8 +120,8 @@ export function parseGridImport(
 export function gridRowCountError(
   component: FormComponent, count: number,
 ): 'min' | 'max' | null {
-  const min = component.grid?.minRows;
-  const max = component.grid?.maxRows;
+  const min = component.repeatConfig?.minRows ?? component.grid?.minRows;
+  const max = component.repeatConfig?.maxRows ?? component.grid?.maxRows;
   if (min !== undefined && count < min) return 'min';
   if (max !== undefined && count > max) return 'max';
   return null;

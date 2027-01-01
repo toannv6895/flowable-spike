@@ -7462,3 +7462,5 @@ body.builder-dragging{cursor:grabbing;user-select:none}
   background:transparent;border:none;border-radius:0;
   box-shadow:none;outline:1px dashed var(--ds-primary);
   outline-offset:2px;opacity:.96}
+.builder-mock.mock-rating{display:flex;align-items:center;gap:2px;min-height:32px;color:#f59e0b;font-size:20px;letter-spacing:2px;background:transparent;border:0}
+.builder-mock.mock-calculated{font-variant-numeric:tabular-nums;color:var(--ds-text-muted,#64748b)}

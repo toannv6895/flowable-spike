@@ -91,7 +91,11 @@ export type ComponentType =
   // display-only, không vào payload submit.
   | 'allocationPanel'
   // P0 ledger: lịch sử/số dư sổ cái display-only, bind book/account/template.
-  | 'ledgerHistory';
+  | 'ledgerHistory'
+  // R49 control gốc SurveyJS/Appsmith còn thiếu: rating nhập điểm,
+  // dynamicPanel nhóm trường lặp thêm/xoá dòng, calculated biểu thức
+  // chỉ đọc tự tính lại và bind biến kết quả.
+  | 'rating' | 'dynamicPanel' | 'calculated';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -126,7 +130,7 @@ export function isDisplayComponent(type: ComponentType): boolean {
  *  panel/tabs/wizard/accordion/modal (biến con phẳng ở cấp form). */
 export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
   'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal', 'masterDetail',
-  'splitter', 'sidePanel',
+  'splitter', 'sidePanel', 'dynamicPanel',
 ];
 
 export function isContainerComponent(type: ComponentType): boolean {
@@ -1379,6 +1383,14 @@ export interface FormComponent {
    *  panel label là tiêu đề, biến con phẳng. */
   components?: FormComponent[];
   repeat?: boolean;
+  /** R49 dynamicPanel/subform repeat: giới hạn số dòng nhóm trường. */
+  repeatConfig?: { minRows?: number; maxRows?: number;
+    addLabel?: LocalizedText };
+  /** R49 rating: thang điểm + nửa sao + hiện số cạnh sao. */
+  rating?: { max?: number; allowHalf?: boolean; showValue?: boolean };
+  /** R49 textDisplay Kiểu: chữ/cảnh báo/trạng thái/tiến độ/tính toán.
+   *  Type alert/badge/progress cũ migrate về textDisplay + displayKind. */
+  displayKind?: 'text' | 'alert' | 'badge' | 'progress' | 'calculated';
   /** subform repeat: hiển thị thẻ xếp dọc (mặc định) hay grid
    *  master-detail nhập nhiều dòng detail trong một bảng. Cột suy
    *  từ component con; grid.columns ghi đè nhãn/rộng/căn/tổng. */
@@ -1713,6 +1725,13 @@ export function effectiveComponentType(
       return component.miniChart ? 'miniChart' : 'chart';
     case 'panel':
       return component.sidePanel ? 'sidePanel' : 'panel';
+    case 'textDisplay':
+      return component.displayKind === 'alert' ? 'alert'
+        : component.displayKind === 'badge' ? 'badge'
+          : component.displayKind === 'progress' ? 'progress'
+            : 'textDisplay';
+    case 'button':
+      return component.href ? 'link' : 'button';
     default:
       return component.type;
   }

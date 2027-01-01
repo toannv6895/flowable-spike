@@ -5,7 +5,7 @@ import {
 import {
   Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker, Spin,
   Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
-  Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
+  Rate, Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
 } from 'antd';
 import type { FormInstance } from 'antd';
 import viVN from 'antd/locale/vi_VN';
@@ -1300,6 +1300,19 @@ function FieldControl(props: {
           step={c.step ?? 1} tooltip={{ open: true }}
         />
       );
+    case 'rating':
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <Rate disabled={props.disabled}
+            count={c.rating?.max ?? 5}
+            allowHalf={Boolean(c.rating?.allowHalf)}
+            value={Number(props.value ?? 0) || 0}
+            onChange={(v) => props.onChange?.(v)} />
+          {c.rating?.showValue ? (
+            <Typography.Text>{Number(props.value ?? 0) || 0}/{
+              c.rating?.max ?? 5}</Typography.Text>) : null}
+        </span>
+      );
     case 'file':
       return <FileField ctx={ctx} component={c} disabled={props.disabled} value={props.value} onChange={props.onChange} />;
     case 'userPicker':
@@ -1448,12 +1461,18 @@ function renderComponent(
   // R47: control gốc + cấu hình variant render như variant cũ
   // (datatable truy vấn/máy chủ/Data Object/service, chart gọn,
   // panel bên). Select variant xử lý ở FieldControl.
-  if (['datatable', 'chart', 'panel'].includes(c.type)) {
+  if (['datatable', 'chart', 'panel', 'textDisplay', 'button']
+    .includes(c.type)) {
     const effective = effectiveComponentType(c);
     if (effective !== c.type) {
       return renderComponent(ctx, { ...c, type: effective }, scope,
         namePath, inheritedDisabled);
     }
+  }
+  if (c.type === 'dynamicPanel') {
+    return renderComponent(ctx,
+      { ...c, type: 'subform', repeat: true }, scope, namePath,
+      inheritedDisabled);
   }
   // Lát B: permissionGroups trên element dữ liệu/layout ẩn ở runtime;
   // backend vẫn chặn khi nộp/truy vấn (fail-closed).
@@ -1556,6 +1575,23 @@ function renderComponent(
   }
 
   switch (c.type) {
+    case 'calculated': {
+      const raw = c.variable ? scope[c.variable] : undefined;
+      const text = raw === undefined || raw === null ? '—'
+        : formatDisplayValue(raw);
+      return withEvents((
+        <Form.Item
+          {...formItemLabelProps(resolveFieldWrapper(c, ctx.locale, {
+            disabled: true,
+          }))}
+          name={c.variable
+            ? (namePath ? [...namePath, c.variable] : c.variable)
+            : undefined}
+        >
+          <Input readOnly value={text} aria-label={label} />
+        </Form.Item>
+      ));
+    }
     case 'heading':
       // Cấp ngữ nghĩa h1-h6 tách khỏi cỡ chữ; definition cũ không
       // khai headingLevel giữ nguyên hình cũ (cấp 4, cỡ lg).
@@ -2168,8 +2204,10 @@ function renderComponent(
       const totals = gridTotals(gridRows, gridColumns);
       const countError = gridRowCountError(c, gridRows.length);
       const gridUi = resolveGridToolbar(c, ctx.locale);
-      const gridMaxed = c.grid?.maxRows !== undefined
-        && gridRows.length >= c.grid.maxRows;
+      const minRows = c.repeatConfig?.minRows ?? c.grid?.minRows;
+      const maxRows = c.repeatConfig?.maxRows ?? c.grid?.maxRows;
+      const gridMaxed = maxRows !== undefined
+        && gridRows.length >= maxRows;
       return (
         <Card size="small" title={title}
           className={componentClassName(c)} style={componentCssStyle(c.style)}>
@@ -2188,10 +2226,10 @@ function renderComponent(
                 {listErrors.length > 0 ? (
                   <Alert type="error" showIcon message={listErrors[0]} />
                 ) : null}
-                {isGrid && countError ? (
+                {countError ? (
                   <Alert type="warning" showIcon message={countError === 'min'
-                    ? tr('form.gridMinRows', [String(c.grid?.minRows ?? 0)])
-                    : tr('form.gridMaxRows', [String(c.grid?.maxRows ?? 0)])} />
+                    ? tr('form.gridMinRows', [String(minRows ?? 0)])
+                    : tr('form.gridMaxRows', [String(maxRows ?? 0)])} />
                 ) : null}
                 {isGrid && !disabledHere ? (
                   <div data-grid-toolbar={c.variable}
@@ -2338,7 +2376,9 @@ function renderComponent(
                       key={field.key} size="small"
                       extra={(
                         <Button size="small" danger type="link"
-                          disabled={disabledHere}
+                          disabled={disabledHere
+                            || (minRows !== undefined
+                              && fields.length <= minRows)}
                           onClick={() => remove(field.name)}>
                           {tr('form.removeRow')}
                         </Button>
@@ -2351,9 +2391,12 @@ function renderComponent(
                 })}
                 {!isGrid ? (
                 <Space wrap>
-                  <Button type="dashed" disabled={disabledHere}
+                  <Button type="dashed"
+                    disabled={disabledHere || gridMaxed}
                     onClick={() => add(newSubformRow(c, scope, {}, ctx.exprOptions))}>
-                    {tr('common.addRow')}
+                    {c.repeatConfig?.addLabel
+                      ? resolveLabel(c.repeatConfig.addLabel, ctx.locale)
+                      : tr('common.addRow')}
                   </Button>
                   {false ? (
                     <label className="ant-btn ant-btn-default"

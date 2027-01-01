@@ -216,3 +216,33 @@ describe('R48 fx min/max', () => {
       .toHaveLength(1);
   });
 });
+
+describe('R49 rating/dynamicPanel validation', () => {
+  it('rating ngoài thang hoặc lẻ khi không nửa sao báo lỗi', () => {
+    const rating: FormComponent = { id: 'r1', type: 'rating',
+      label: { vi: 'Đánh giá', en: 'Rating' }, variable: 'rating',
+      rating: { max: 5 } };
+    expect(validateValue(rating, 4, {}, 'vi')).toEqual([]);
+    expect(validateValue(rating, 6, {}, 'vi')).toHaveLength(1);
+    expect(validateValue(rating, 3.5, {}, 'vi')).toHaveLength(1);
+    expect(validateValue({ ...rating,
+      rating: { max: 5, allowHalf: true } }, 3.5, {}, 'vi')).toEqual([]);
+  });
+  it('dynamicPanel min/max dòng + trường con bắt buộc theo dòng', () => {
+    const dynamic: FormComponent = { id: 'd1', type: 'dynamicPanel',
+      label: { vi: 'Nhóm lặp', en: 'Dynamic' }, variable: 'items',
+      repeat: true, repeatConfig: { minRows: 1, maxRows: 2 },
+      components: [{ id: 'n1', type: 'text',
+        label: { vi: 'Tên', en: 'Name' }, variable: 'name',
+        required: true }] };
+    expect(validateComponents([dynamic], { items: [] }, 'vi')
+      .length).toBeGreaterThan(0);
+    expect(validateComponents([dynamic],
+      { items: [{ name: '' }] }, 'vi').length).toBeGreaterThan(0);
+    expect(validateComponents([dynamic],
+      { items: [{ name: 'A' }] }, 'vi')).toEqual([]);
+    expect(validateComponents([dynamic],
+      { items: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] }, 'vi')
+      .length).toBeGreaterThan(0);
+  });
+});
