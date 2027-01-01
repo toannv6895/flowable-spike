@@ -109,6 +109,7 @@ public class UnifiedAuditEntity {
     private Instant createdAt = Instant.now();
 
     public Long getId() { return id; }
+    public void setId(Long v) { id = v; }
     public String getTenantId() { return tenantId; }
     public void setTenantId(String v) { tenantId = v; }
     public String getCategory() { return category; }

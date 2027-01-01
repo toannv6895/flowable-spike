@@ -1,6 +1,7 @@
 package com.example.spike.report.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -204,6 +205,156 @@ class ReportDefinitionControllerTest {
                 "invoice", body(Map.of("definition", fresh)))
                 .getBody();
         assertEquals("draft", saved.get("status"));
+    }
+
+    @Test
+    void nonStringExpectedHashIs400NotSilentLastWriteWins() {
+        // L59 FIX-QA: expectedContentHash as number/object used
+        // to fall through to silent LWW (QA probe: 200). It is a
+        // malformed precondition: 400, stored draft unchanged.
+        var controller = controller();
+        var first = controller.saveDraft("user-a", "tenant-a", null,
+                "invoice", body(Map.of("definition", invoice())))
+                .getBody();
+        String hash = String.valueOf(first.get("contentHash"));
+        for (Object bad : List.of(12345, Map.of("hash", hash),
+                true)) {
+            Map<String, Object> attempt = invoice();
+            attempt.put("name", "Không được ghi đè");
+            attempt.put("expectedContentHash", bad);
+            var refused = assertThrows(
+                    ResponseStatusException.class,
+                    () -> controller.saveDraft("user-b", "tenant-a",
+                            null, "invoice",
+                            body(Map.of("definition", attempt))));
+            assertEquals(400, refused.getStatusCode().value());
+        }
+        var versions = controller.versions("user-a", "tenant-a",
+                null, "invoice").getBody();
+        List<?> listed = (List<?>) versions.get("versions");
+        assertEquals(hash, String.valueOf(
+                ((Map<?, ?>) listed.get(0)).get("contentHash")));
+    }
+
+    @Test
+    void insertDraftIfAbsentOnlyFirstCreatorWins() {
+        // L59 FIX-QA first-save race guard at the store contract:
+        // the second creator of the same draft gets false (the
+        // service surfaces 409), the first draft stays. The JDBC
+        // store enforces the same with INSERT ... ON CONFLICT
+        // against uq_report_designer_one_draft, covered on real
+        // PostgreSQL by the FIX-QA stack probe.
+        FakeStore store = new FakeStore();
+        var first = new com.example.spike.report.application
+                .ReportPolicyStore.StoredDefinition("tenant-a",
+                        "invoice", 1, "draft",
+                        Map.of("key", "invoice", "name", "first"),
+                        "hash-first");
+        var second = new com.example.spike.report.application
+                .ReportPolicyStore.StoredDefinition("tenant-a",
+                        "invoice", 1, "draft",
+                        Map.of("key", "invoice", "name", "second"),
+                        "hash-second");
+        assertTrue(store.insertDraftIfAbsent(first, "user-a",
+                java.time.Instant.now()));
+        assertFalse(store.insertDraftIfAbsent(second, "user-b",
+                java.time.Instant.now()));
+        assertEquals("first", store.findDraft("tenant-a",
+                "invoice").orElseThrow().definition().get("name"));
+        // Another tenant creating the same key is unaffected.
+        var otherTenant = new com.example.spike.report.application
+                .ReportPolicyStore.StoredDefinition("tenant-b",
+                        "invoice", 1, "draft",
+                        Map.of("key", "invoice", "name", "other"),
+                        "hash-other");
+        assertTrue(store.insertDraftIfAbsent(otherTenant,
+                "user-c", java.time.Instant.now()));
+    }
+
+    @Test
+    void concurrentFirstSaveAbsentHashExactlyOneWins()
+            throws Exception {
+        // L59 FIX-QA deterministic race: both designers start
+        // from "no draft exists" (barrier inside findDraft holds
+        // each until both have looked), then both save with no
+        // expected hash. Exactly one creates; the other gets
+        // the 409 conflict instead of silently overwriting.
+        FakeStore backing = new FakeStore();
+        java.util.concurrent.CyclicBarrier bothLooked =
+                new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.atomic.AtomicInteger lookups =
+                new java.util.concurrent.atomic.AtomicInteger();
+        var store = new com.example.spike.report.application
+                .ReportPolicyStore() {
+            @Override public java.util.Optional<StoredDefinition>
+                    findDraft(String t, String k) {
+                var found = backing.findDraft(t, k);
+                if (found.isEmpty()
+                        && lookups.incrementAndGet() <= 2) {
+                    try {
+                        bothLooked.await(10,
+                                java.util.concurrent.TimeUnit
+                                        .SECONDS);
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+                return found;
+            }
+            @Override public java.util.Optional<StoredDefinition>
+                    findPublished(String t, String k) {
+                return backing.findPublished(t, k);
+            }
+            @Override public List<StoredDefinition> findVersions(
+                    String t, String k) {
+                return backing.findVersions(t, k);
+            }
+            @Override public int maxVersion(String t, String k) {
+                return backing.maxVersion(t, k);
+            }
+            @Override public StoredDefinition upsertDraft(
+                    StoredDefinition d, String a,
+                    java.time.Instant n) {
+                return backing.upsertDraft(d, a, n);
+            }
+            @Override public boolean markPublished(
+                    StoredDefinition d, String a,
+                    java.time.Instant n) {
+                return backing.markPublished(d, a, n);
+            }
+            @Override public List<com.example.spike.report.domain
+                    .ReportAclPolicy.Entry> aclEntries(
+                    String t, String k) {
+                return backing.aclEntries(t, k);
+            }
+            @Override public void replaceAcl(String t, String k,
+                    List<com.example.spike.report.domain
+                            .ReportAclPolicy.Entry> e, String a,
+                    java.time.Instant n) {
+                backing.replaceAcl(t, k, e, a, n);
+            }
+        };
+        var service = new com.example.spike.report.application
+                .ReportDefinitionService(store);
+        var outcomes = java.util.Collections.synchronizedList(
+                new java.util.ArrayList<String>());
+        Runnable save = () -> {
+            try {
+                service.saveDraft("tenant-a",
+                        Thread.currentThread().getName(),
+                        Set.of("admin"), invoice());
+                outcomes.add("saved");
+            } catch (com.example.spike.report.application
+                    .ReportDefinitionService.DefinitionRefused e) {
+                outcomes.add(e.conflict() ? "conflict"
+                        : "refused:" + e.getMessage());
+            }
+        };
+        Thread a = new Thread(save, "writer-a");
+        Thread b = new Thread(save, "writer-b");
+        a.start(); b.start(); a.join(30000); b.join(30000);
+        assertEquals(List.of("conflict", "saved"),
+                outcomes.stream().sorted().toList());
     }
 
     private static Map<String, Object> mm(double value) {

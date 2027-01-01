@@ -1,10 +1,14 @@
 package com.example.spike.audit.application;
 
 import com.example.spike.audit.api.AuditDefaults;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Savepoint;
+import java.sql.Statement;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -52,14 +56,24 @@ import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
  * connection is only returned to the pool after the afterCommit
  * synchronizations run). Joining is also atomic: no phantom success
  * row when the caller rolls back, and the row is visible as soon as
- * the caller commits. The trade-off: a success-audit insert failure
- * inside a caller transaction marks it rollback-only, so the
- * business action fails with it instead of silently losing the
- * audit row; the insert is a plain capped row, so in practice that
- * means the database itself is failing. Audit failures with no
- * caller transaction never break the business action (logged
- * instead, null id). Detail text is redacted for credential-looking
- * assignments.
+ * the caller commits.
+ *
+ * <p>Fail-open (L44, FIX-QA 2027-01-01): an audit write failure
+ * never breaks the business action, on either path. The joined
+ * write inserts via JDBC on the caller's connection inside a
+ * savepoint, bypassing the Hibernate session entirely (no flush of
+ * pending business state, no session poisoning, no Spring
+ * rollback-only marking from a repository proxy); on failure it
+ * rolls back to the savepoint, counts the failure in
+ * {@link AuditFailureMonitor} (metric + ERROR log + alert) and
+ * returns null, so the caller transaction commits normally. The
+ * REQUIRES_NEW write lets the failure propagate out of its own
+ * transaction to a wrapper that counts it and returns null --
+ * catching it inside the transaction (the old code) left the
+ * transaction rollback-only and surfaced as
+ * UnexpectedRollbackException / HTTP 500 on the business action
+ * even though the business work had committed. Detail text is
+ * redacted for credential-looking assignments.
  *
  * <p>Two streams share the table (and the Quickwit outbox):
  * system audit via {@link #record(AuditEvent)} and scoped business
@@ -222,24 +236,59 @@ public class UnifiedAuditService
                 : self().recordNow(event);
     }
 
-    /** Write joining the caller transaction (REQUIRED). */
+    /**
+     * Write joining the caller transaction (REQUIRED). Failures
+     * are contained inside the transaction by the savepoint guard
+     * in {@link #writeJoined}: nothing escapes, so the caller
+     * transaction is never marked rollback-only by an audit
+     * failure (L44).
+     */
     @Transactional(propagation = Propagation.REQUIRED)
     public Long recordJoined(AuditEvent event) {
-        return write(event);
+        if (event == null) {
+            return null;
+        }
+        return writeJoined(() -> rowFrom(event), "record",
+                "category=" + event.category()
+                        + " action=" + event.action());
     }
 
-    /** Immediate write in its own transaction; see {@link #record}. */
+    /**
+     * Immediate write in its own transaction; see {@link #record}.
+     * The failure is caught here, outside that transaction, so a
+     * broken audit store returns null instead of surfacing as
+     * UnexpectedRollbackException on the business action (L44).
+     */
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Long recordNow(AuditEvent event) {
-        return write(event);
-    }
-
-    private Long write(AuditEvent event) {
         if (event == null) {
             return null;
         }
         try {
+            return self().recordNowTx(event);
+        } catch (RuntimeException e) {
+            failureMonitor.recordFailure("record",
+                    "category=" + event.category()
+                            + " action=" + event.action(), e);
+            return null;
+        }
+    }
+
+    /** Transactional half of {@link #recordNow}; failures throw. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long recordNowTx(AuditEvent event) {
+        return write(event);
+    }
+
+    /** Throwing write for the REQUIRES_NEW path; see recordNow. */
+    private Long write(AuditEvent event) {
+        if (event == null) {
+            return null;
+        }
+        return persist(rowFrom(event));
+    }
+
+    private UnifiedAuditEntity rowFrom(AuditEvent event) {
             UnifiedAuditEntity row = new UnifiedAuditEntity();
             row.setTenantId(AuditDefaults.normalizeTenant(event.tenantId()));
             row.setCategory(normalizeCategory(event.category()));
@@ -267,13 +316,7 @@ public class UnifiedAuditService
                 row.setSubType(truncate(
                         blankToNull(event.scope().subType()), 255));
             }
-            return persist(row);
-        } catch (RuntimeException e) {
-            failureMonitor.recordFailure("record",
-                    "category=" + event.category()
-                            + " action=" + event.action(), e);
-            return null;
-        }
+            return row;
     }
 
     /** Convenience: user/system event in one call. */
@@ -303,19 +346,20 @@ public class UnifiedAuditService
     /** Scoped write joining the caller transaction (REQUIRED). */
     @Transactional(propagation = Propagation.REQUIRED)
     public Long recordScopedJoined(ScopedAudit audit) {
-        return writeScoped(audit);
+        return writeJoined(() -> scopedRow(audit), "recordScoped",
+                "scope=" + audit.scopeType() + "/"
+                        + audit.scopeId() + " type=" + audit.type());
     }
 
-    /** Immediate scoped write in its own transaction. */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    /**
+     * Immediate scoped write in its own transaction; failures are
+     * caught outside it, like {@link #recordNow} (L44). A
+     * validation error is a caller bug and still throws.
+     */
     public Long recordScopedNow(ScopedAudit audit) {
-        return writeScoped(audit);
-    }
-
-    private Long writeScoped(ScopedAudit audit) {
         validateScoped(audit);
         try {
-            return persist(scopedRow(audit));
+            return self().recordScopedNowTx(audit);
         } catch (RuntimeException e) {
             failureMonitor.recordFailure("recordScoped",
                     "scope=" + audit.scopeType() + "/"
@@ -323,6 +367,294 @@ public class UnifiedAuditService
                             + audit.type(), e);
             return null;
         }
+    }
+
+    /** Transactional half of {@link #recordScopedNow}. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long recordScopedNowTx(ScopedAudit audit) {
+        return persist(scopedRow(audit));
+    }
+
+    /**
+     * Joined write with fail-open containment (L44): JDBC insert
+     * on the caller's connection inside a savepoint. Bypassing
+     * the Hibernate session means pending business state is not
+     * flushed early, a failed insert cannot poison the session,
+     * and no repository proxy marks the caller transaction
+     * rollback-only. On failure: rollback to the savepoint,
+     * count + ERROR-log via the failure monitor, return null;
+     * the business transaction commits as if the audit write had
+     * never been attempted. The explicit column list below must
+     * stay in step with UnifiedAuditEntity (seeded PostgreSQL
+     * regression covers it).
+     */
+    private Long writeJoined(
+            java.util.function.Supplier<UnifiedAuditEntity> rows,
+            String stream, String failDetail) {
+        try {
+            UnifiedAuditEntity row = rows.get();
+            if (entityManager == null) {
+                // Unit-test construction: no caller connection.
+                return persist(row);
+            }
+            return entityManager
+                    .unwrap(org.hibernate.Session.class)
+                    .doReturningWork(connection ->
+                            insertJoined(connection, row));
+        } catch (RuntimeException e) {
+            failureMonitor.recordFailure(stream, failDetail, e);
+            return null;
+        }
+    }
+
+    private Long insertJoined(Connection connection,
+                              UnifiedAuditEntity row)
+            throws SQLException {
+        Savepoint savepoint = connection.setSavepoint();
+        try {
+            chainJdbc(connection, row);
+            long id = insertAuditRow(connection, row);
+            row.setId(id);
+            advanceHeadJdbc(connection, row);
+            if (quickwitProperties.isCaptureEnabled()) {
+                insertOutboxRow(connection,
+                        auditEventDocument.newOutboxRow(row));
+            }
+            connection.releaseSavepoint(savepoint);
+            return id;
+        } catch (SQLException | RuntimeException e) {
+            connection.rollback(savepoint);
+            throw e;
+        }
+    }
+
+    /** JDBC twin of {@link #chain} for the joined write. */
+    private void chainJdbc(Connection connection,
+                           UnifiedAuditEntity row)
+            throws SQLException {
+        if (!chainProperties.getChain().isEnabled()) {
+            return;
+        }
+        String tenant = row.getTenantId();
+        Instant now = Instant.now();
+        boolean postgres = connection.getMetaData()
+                .getDatabaseProductName()
+                .toLowerCase(java.util.Locale.ROOT)
+                .contains("postgres");
+        if (postgres) {
+            try (PreparedStatement statement =
+                    connection.prepareStatement(
+                            "insert into audit_chain_head"
+                                    + " (tenant_id, last_seq,"
+                                    + " last_hash, updated_at)"
+                                    + " values (?, 0, null, ?)"
+                                    + " on conflict (tenant_id)"
+                                    + " do nothing")) {
+                statement.setString(1, tenant);
+                statement.setTimestamp(2, Timestamp.from(now));
+                statement.executeUpdate();
+            }
+        } else {
+            insertHeadIfAbsentJdbc(connection, tenant, now);
+        }
+        long lastSeq;
+        String lastHash;
+        try (PreparedStatement statement =
+                connection.prepareStatement(
+                        "select last_seq, last_hash from"
+                                + " audit_chain_head"
+                                + " where tenant_id = ? for update")) {
+            statement.setString(1, tenant);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException(
+                            "audit chain head missing for tenant");
+                }
+                lastSeq = rs.getLong(1);
+                lastHash = rs.getString(2);
+            }
+        }
+        row.setSeq(lastSeq + 1);
+        row.setPrevHash(lastHash == null
+                ? AuditChainHash.genesis(tenant) : lastHash);
+        row.setHashAlg(AuditDefaults.HASH_ALG);
+        row.setCreatedAt(now.truncatedTo(
+                java.time.temporal.ChronoUnit.MICROS));
+        row.setEntryHash(AuditChainHash.entryHash(chainRow(row)));
+    }
+
+    /** H2 head insert-if-absent, savepoint-guarded (see chain). */
+    private void insertHeadIfAbsentJdbc(Connection connection,
+                                        String tenant, Instant now)
+            throws SQLException {
+        for (int attempt = 1; ; attempt++) {
+            Savepoint savepoint = connection.setSavepoint();
+            try (PreparedStatement statement =
+                    connection.prepareStatement(
+                            INSERT_HEAD_IF_ABSENT)) {
+                statement.setString(1, tenant);
+                statement.setTimestamp(2, Timestamp.from(now));
+                statement.setString(3, tenant);
+                statement.executeUpdate();
+                connection.releaseSavepoint(savepoint);
+                return;
+            } catch (SQLException e) {
+                connection.rollback(savepoint);
+                if (SQL_STATE_UNIQUE_VIOLATION
+                        .equals(e.getSQLState())) {
+                    return;
+                }
+                if (isLockRace(e) && attempt < HEAD_INSERT_ATTEMPTS) {
+                    backoff(attempt);
+                    continue;
+                }
+                throw e;
+            }
+        }
+    }
+
+    /** JDBC twin of {@link #advanceHead} for the joined write. */
+    private void advanceHeadJdbc(Connection connection,
+                                 UnifiedAuditEntity row)
+            throws SQLException {
+        if (row.getSeq() == null) {
+            return;
+        }
+        try (PreparedStatement statement =
+                connection.prepareStatement(
+                        "update audit_chain_head set last_seq = ?,"
+                                + " last_hash = ?, updated_at = ?"
+                                + " where tenant_id = ?")) {
+            statement.setLong(1, row.getSeq());
+            statement.setString(2, row.getEntryHash());
+            statement.setTimestamp(3,
+                    Timestamp.from(row.getCreatedAt()));
+            statement.setString(4, row.getTenantId());
+            statement.executeUpdate();
+        }
+    }
+
+    private long insertAuditRow(Connection connection,
+                                UnifiedAuditEntity row)
+            throws SQLException {
+        String sql = "insert into unified_audit (tenant_id,"
+                + " category, action, actor_type, actor,"
+                + " resource_type, resource_id, outcome, detail,"
+                + " scope_type, scope_id, sub_scope_id,"
+                + " scope_definition_id, audit_type, sub_type,"
+                + " payload_json, correlation_id, seq, prev_hash,"
+                + " entry_hash, hash_alg, source_module, screen,"
+                + " session_ref, ip_prefix, diff_json, diff_hash,"
+                + " sensitive, created_at) values (?"
+                + ", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+                + ", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        // Key by column name: pgjdbc RETURN_GENERATED_KEYS
+            // returns the whole inserted row, so getLong(1) read
+            // a timestamp column and every joined write failed
+            // (caught by the FIX-QA PostgreSQL probe).
+        try (PreparedStatement statement =
+                connection.prepareStatement(sql,
+                        new String[] {"id"})) {
+            int i = 1;
+            i = bind(statement, i, row.getTenantId());
+            i = bind(statement, i, row.getCategory());
+            i = bind(statement, i, row.getAction());
+            i = bind(statement, i, row.getActorType());
+            i = bind(statement, i, row.getActor());
+            i = bind(statement, i, row.getResourceType());
+            i = bind(statement, i, row.getResourceId());
+            i = bind(statement, i, row.getOutcome());
+            i = bind(statement, i, row.getDetail());
+            i = bind(statement, i, row.getScopeType());
+            i = bind(statement, i, row.getScopeId());
+            i = bind(statement, i, row.getSubScopeId());
+            i = bind(statement, i, row.getScopeDefinitionId());
+            i = bind(statement, i, row.getAuditType());
+            i = bind(statement, i, row.getSubType());
+            i = bind(statement, i, row.getPayloadJson());
+            i = bind(statement, i, row.getCorrelationId());
+            i = bindLong(statement, i, row.getSeq());
+            i = bind(statement, i, row.getPrevHash());
+            i = bind(statement, i, row.getEntryHash());
+            i = bind(statement, i, row.getHashAlg());
+            i = bind(statement, i, row.getSourceModule());
+            i = bind(statement, i, row.getScreen());
+            i = bind(statement, i, row.getSessionRef());
+            i = bind(statement, i, row.getIpPrefix());
+            i = bind(statement, i, row.getDiffJson());
+            i = bind(statement, i, row.getDiffHash());
+            statement.setBoolean(i++, row.isSensitive());
+            statement.setTimestamp(i,
+                    Timestamp.from(row.getCreatedAt()));
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new IllegalStateException(
+                            "audit insert returned no id");
+                }
+                return keys.getLong(1);
+            }
+        }
+    }
+
+    private void insertOutboxRow(Connection connection,
+            com.example.spike.audit.infrastructure
+                    .AuditOutboxEntity outbox)
+            throws SQLException {
+        String sql = "insert into audit_outbox (audit_id,"
+                + " event_id, tenant_id, payload_json, status,"
+                + " attempts, next_attempt_at, locked_at, sent_at,"
+                + " last_error, created_at, updated_at)"
+                + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement statement =
+                connection.prepareStatement(sql)) {
+            int i = 1;
+            statement.setLong(i++, outbox.getAuditId());
+            i = bind(statement, i, outbox.getEventId());
+            i = bind(statement, i, outbox.getTenantId());
+            i = bind(statement, i, outbox.getPayloadJson());
+            i = bind(statement, i, outbox.getStatus());
+            statement.setInt(i++, outbox.getAttempts());
+            i = bindTime(statement, i, outbox.getNextAttemptAt());
+            i = bindTime(statement, i, outbox.getLockedAt());
+            i = bindTime(statement, i, outbox.getSentAt());
+            i = bind(statement, i, outbox.getLastError());
+            i = bindTime(statement, i, outbox.getCreatedAt());
+            bindTime(statement, i, outbox.getUpdatedAt());
+            statement.executeUpdate();
+        }
+    }
+
+    private static int bind(PreparedStatement statement, int index,
+                            String value) throws SQLException {
+        if (value == null) {
+            statement.setNull(index, Types.VARCHAR);
+        } else {
+            statement.setString(index, value);
+        }
+        return index + 1;
+    }
+
+    private static int bindLong(PreparedStatement statement,
+                                int index, Long value)
+            throws SQLException {
+        if (value == null) {
+            statement.setNull(index, Types.BIGINT);
+        } else {
+            statement.setLong(index, value);
+        }
+        return index + 1;
+    }
+
+    private static int bindTime(PreparedStatement statement,
+                                int index, Instant value)
+            throws SQLException {
+        if (value == null) {
+            statement.setNull(index, Types.TIMESTAMP);
+        } else {
+            statement.setTimestamp(index, Timestamp.from(value));
+        }
+        return index + 1;
     }
 
     /** Proxied self for REQUIRES_NEW writes; this when unproxied. */

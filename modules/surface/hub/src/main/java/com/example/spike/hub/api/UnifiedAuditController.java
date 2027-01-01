@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.example.spike.audit.api.AuditChainAdmin;
+import com.example.spike.audit.api.DataLifecycleAdmin;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.audit.api.AuditTrailReader;
 import com.example.spike.audit.api.AuditDefaults;
@@ -41,6 +42,17 @@ import com.example.spike.web.api.HeaderAccessService;
  * Tenant isolation: only the caller's tenant. Permission: admin,
  * access-identity-admin or access-hub; an empty identity is 403 like
  * Hub (no system bypass on audit reads/exports).
+ *
+ * <p>Legal hold + erasure (L42, FIX-QA 2027-01-01; previously the
+ * service had no HTTP surface at all): GET/POST
+ * /api/audit/legal-holds, POST /api/audit/legal-holds/{id}/release,
+ * GET/POST /api/audit/erasures, POST
+ * /api/audit/erasures/{id}/execute. Writes need a write group
+ * (admin/access-identity-admin/access-hub; the readonly and
+ * audit-read groups that may read the trail get 403), the tenant
+ * always comes from the authenticated identity (never the body),
+ * and an id from another tenant is 404, indistinguishable from
+ * missing.
  */
 @RestController
 @RequestMapping("/api/audit")
@@ -50,20 +62,38 @@ public class UnifiedAuditController {
             "access-identity-admin", "access-hub",
             "access-hub-readonly");
 
+    /** Write groups for legal-hold/erasure (no readonly). */
+    static final Set<String> WRITE_PERMISSIONS = Set.of("admin",
+            "access-identity-admin", "access-hub");
+
     private final AuditTrail audit;
     private final AuditTrailReader auditReader;
     private final AuditChainAdmin chainAdmin;
     private final HeaderAccessService accessControl;
+    private final org.springframework.beans.factory
+            .ObjectProvider<DataLifecycleAdmin> lifecycle;
 
     @org.springframework.beans.factory.annotation.Autowired
     public UnifiedAuditController(AuditTrail audit,
                                    AuditTrailReader auditReader,
                                    AuditChainAdmin chainAdmin,
-                                  HeaderAccessService accessControl) {
+                                  HeaderAccessService accessControl,
+                                  org.springframework.beans.factory
+                                          .ObjectProvider<
+                                                  DataLifecycleAdmin>
+                                          lifecycle) {
         this.audit = audit;
         this.auditReader = auditReader;
         this.chainAdmin = chainAdmin;
         this.accessControl = accessControl;
+        this.lifecycle = lifecycle;
+    }
+
+    public UnifiedAuditController(AuditTrail audit,
+                                   AuditTrailReader auditReader,
+                                   AuditChainAdmin chainAdmin,
+                                  HeaderAccessService accessControl) {
+        this(audit, auditReader, chainAdmin, accessControl, null);
     }
 
     /** Pre-chain constructor (tests); chain endpoints unavailable. */
@@ -300,6 +330,146 @@ public class UnifiedAuditController {
                 identity.userId(), dryRun);
     }
 
+    // ---- Legal hold + erasure (L42) ----
+
+    @GetMapping("/legal-holds")
+    public List<DataLifecycleAdmin.Hold> legalHolds(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireWrite(user, tenant, groups);
+        return lifecycle().activeHolds(identity.effectiveTenant());
+    }
+
+    /** Body: {@code {"reason": "...", "resourceType": ...,
+     * "resourceId": ...}} (resource fields optional). */
+    @org.springframework.web.bind.annotation.PostMapping(
+            "/legal-holds")
+    public DataLifecycleAdmin.Hold placeLegalHold(
+            @org.springframework.web.bind.annotation.RequestBody
+            Map<String, Object> body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireWrite(user, tenant, groups);
+        return lifecycle().placeHold(identity.effectiveTenant(),
+                text(body, "resourceType"),
+                text(body, "resourceId"),
+                text(body, "reason"), identity.userId());
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping(
+            "/legal-holds/{id}/release")
+    public DataLifecycleAdmin.Hold releaseLegalHold(
+            @org.springframework.web.bind.annotation.PathVariable
+            String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireWrite(user, tenant, groups);
+        return lifecycle().releaseHold(identity.effectiveTenant(),
+                id, identity.userId());
+    }
+
+    @GetMapping("/erasures")
+    public List<DataLifecycleAdmin.Erasure> erasures(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireWrite(user, tenant, groups);
+        return lifecycle().erasures(identity.effectiveTenant());
+    }
+
+    /** Body: {@code {"subjectId": "...", "reason": "..."}}. */
+    @org.springframework.web.bind.annotation.PostMapping(
+            "/erasures")
+    public DataLifecycleAdmin.Erasure requestErasure(
+            @org.springframework.web.bind.annotation.RequestBody
+            Map<String, Object> body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireWrite(user, tenant, groups);
+        return lifecycle().requestErasure(
+                identity.effectiveTenant(),
+                text(body, "subjectId"), text(body, "reason"),
+                identity.userId());
+    }
+
+    /**
+     * Execute (or retry after hold release) one erasure request.
+     * A request blocked by an active legal hold returns 200 with
+     * status BLOCKED_LEGAL_HOLD and nothing anonymised.
+     */
+    @org.springframework.web.bind.annotation.PostMapping(
+            "/erasures/{id}/execute")
+    public DataLifecycleAdmin.Erasure executeErasure(
+            @org.springframework.web.bind.annotation.PathVariable
+            String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireWrite(user, tenant, groups);
+        return lifecycle().executeErasure(
+                identity.effectiveTenant(), id, identity.userId());
+    }
+
+    private DataLifecycleAdmin lifecycle() {
+        DataLifecycleAdmin admin = lifecycle == null
+                ? null : lifecycle.getIfAvailable();
+        if (admin == null) {
+            throw new AuditBadRequestException(
+                    "data lifecycle unavailable");
+        }
+        return admin;
+    }
+
+    /** String body field; a non-string value is 400, never
+     * silently coerced or dropped. */
+    private static String text(Map<String, Object> body,
+                               String field) {
+        Object value = body == null ? null : body.get(field);
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof String text)) {
+            throw new AuditBadRequestException(
+                    field + " must be a string");
+        }
+        return text;
+    }
+
+    /** Write gate for hold/erasure: readonly groups get 403. */
+    private HeaderAccessService.Identity requireWrite(
+            String user, String tenant, String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        if (identity.groups().stream()
+                .anyMatch(WRITE_PERMISSIONS::contains)) {
+            return identity;
+        }
+        throw new AuditForbiddenException(
+                "Permission admin/access-identity-admin/access-hub"
+                        + " required");
+    }
+
     /** Unknown category/outcome filter is 400, not an empty list
      * that looks like "no audit rows" (wave1 adv-6). */
     private static String categoryFilter(String category) {
@@ -448,6 +618,31 @@ public class UnifiedAuditController {
     @ExceptionHandler(AuditBadRequestException.class)
     public ResponseEntity<Map<String, Object>> invalid(
             AuditBadRequestException e) {
+        return AuditApiErrors.invalid(e.getMessage());
+    }
+
+    @ExceptionHandler(DataLifecycleAdmin.NotFoundException.class)
+    public ResponseEntity<Map<String, Object>> notFound(
+            DataLifecycleAdmin.NotFoundException e) {
+        return ResponseEntity
+                .status(org.springframework.http.HttpStatus.NOT_FOUND)
+                .body(Map.of("errorCode", "NOT_FOUND",
+                        "message", e.getMessage()));
+    }
+
+    @ExceptionHandler(DataLifecycleAdmin.ConflictException.class)
+    public ResponseEntity<Map<String, Object>> conflict(
+            DataLifecycleAdmin.ConflictException e) {
+        return ResponseEntity
+                .status(org.springframework.http.HttpStatus.CONFLICT)
+                .body(Map.of("errorCode", "CONFLICT",
+                        "message", e.getMessage()));
+    }
+
+    /** Service validation (blank reason/subject) is 400. */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, Object>> invalidArgument(
+            IllegalArgumentException e) {
         return AuditApiErrors.invalid(e.getMessage());
     }
 

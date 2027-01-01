@@ -185,6 +185,23 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     || groups.contains("access-hub")
                     || groups.contains("access-hub-readonly")
                     || groups.contains("access-identity-admin");
+            // Ghi quản trị audit (retention PUT/purge, legal
+            // hold, erasure) là permission ghi riêng: readonly
+            // xem được trail nhưng không ghi được; danh sách
+            // hold/erasure cũng cần quyền ghi vì lộ subject.
+            // Trước FIX-QA mọi method đều map sang audit:read +
+            // augment access-hub nên readonly đặt được legal
+            // hold và purge được retention.
+            if (write || path.contains("/legal-holds")
+                    || path.contains("/erasures")) {
+                return new Route(RbacSurface.HUB,
+                        "hub:permission:audit:write",
+                        groups.contains("admin")
+                                || groups.contains("access-hub")
+                                || groups.contains(
+                                        "access-identity-admin"),
+                        "access-hub");
+            }
             // Xuất audit là permission riêng: readonly xem được
             // nhưng không xuất được.
             if (path.endsWith("/export")) {

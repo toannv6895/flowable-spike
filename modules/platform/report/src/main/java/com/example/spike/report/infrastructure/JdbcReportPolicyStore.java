@@ -142,6 +142,35 @@ public class JdbcReportPolicyStore implements ReportPolicyStore {
 
     @Override
     @Transactional
+    public boolean insertDraftIfAbsent(StoredDefinition draft,
+                                       String actorId,
+                                       Instant now) {
+        // One statement, conflict-tolerant on every unique
+        // index (one-draft partial index and
+        // (tenant, report_key, version)): a concurrent first
+        // save makes this insert a no-op (0 rows) instead of an
+        // overwrite or a unique-violation 500. Naming only the
+        // partial index as arbiter still raised on the version
+        // index (FIX-QA PostgreSQL probe, race round 500).
+        int inserted = jdbc.update(
+                "insert into report_designer_definition "
+                        + "(id, tenant_id, report_key, version, "
+                        + "status, definition_json, "
+                        + "content_hash, created_at, created_by, "
+                        + "updated_at, updated_by) "
+                        + "values (?, ?, ?, ?, 'draft', "
+                        + "?, ?, ?, ?, ?, ?) "
+                        + "on conflict do nothing",
+                UUID.randomUUID(), draft.tenantId(),
+                draft.reportKey(), draft.version(),
+                jsonParam(draft.definition()),
+                draft.contentHash(), Timestamp.from(now),
+                actorId, Timestamp.from(now), actorId);
+        return inserted == 1;
+    }
+
+    @Override
+    @Transactional
     public boolean markPublished(StoredDefinition published,
                                  String actorId, Instant now) {
         // Claim the exact draft first. The partial unique index
