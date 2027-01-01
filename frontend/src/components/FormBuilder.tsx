@@ -1108,8 +1108,11 @@ export function FormBuilder({
           )}
 
           <div className="builder-center" data-region="builder.canvas">
-            <div className="builder-canvas-head" data-row>
-              <h3 style={{ margin: 0 }}>{tr('formBuilder.canvas')} <span className="badge">{schema.components.length}</span></h3>
+            <div className="builder-canvas-head" data-row
+              aria-label={tr('formBuilder.canvas')}>
+              {/* R35: bỏ heading "Vùng thiết kế N" lặp với footer
+                  đếm thành phần; hàng này chỉ còn điều khiển canvas. */}
+              <span aria-hidden="true" />
               <span className="builder-history">
                 <DsIconBtn label={tr('formBuilder.grid')} icon={<CanonicalIcon action="grid" />} dataIcon="domain:grid" active={showGrid} onClick={() => setShowGrid((value) => !value)} />
                 <DsIconBtn label={tr('formBuilder.showFrames')} icon={<BorderOutlined />} dataIcon="domain:frames" active={showFrames} onClick={() => setShowFrames((value) => !value)} />
@@ -1208,7 +1211,8 @@ export function FormBuilder({
                   ? ` · ${problems.length} ${tr('formBuilder.problems')}`
                   : ''}
               </span>
-              <span aria-hidden="true">Ctrl+S · Ctrl+D · Alt+↑↓</span>
+              <span className="builder-canvas-shortcuts"
+                aria-hidden="true">Ctrl+S · Ctrl+D · Alt+↑↓</span>
             </div>
 
           </div>
@@ -1243,11 +1247,9 @@ export function FormBuilder({
               <FormOverviewPanel
                 schema={schema}
                 isPage={isPage}
-                dirty={dirty}
+                locale={locale}
                 onPatch={(patch) => applySchema({ ...schema, ...patch })}
-                onSelectFirst={schema.components.length > 0
-                  ? () => setSelectedId(schema.components[0].id)
-                  : undefined}
+                onSelectComponent={setSelectedId}
               />
             )}
           </ScrollCue>
@@ -1526,24 +1528,20 @@ function countComponents(components: FormComponent[]): number {
  * + trạng thái lưu/triển khai + số thành phần. Trước đây panel trống
  * 60% màn hình chỉ với một câu nhắc chọn thành phần.
  */
-function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
+function FormOverviewPanel({ schema, isPage, locale, onPatch,
+  onSelectComponent }: {
   schema: FormSchema;
   isPage: boolean;
-  dirty: boolean;
+  locale: Locale;
   onPatch: (patch: Partial<FormSchema>) => void;
-  onSelectFirst?: () => void;
+  onSelectComponent: (id: string) => void;
 }) {
+  // R35 inspector một cột ít chữ: bỏ đoạn hướng dẫn, nút chọn thành
+  // phần đầu tiên và khối trạng thái/phiên bản/số thành phần lặp với
+  // topbar + footer canvas. Thay bằng danh sách thành phần bấm chọn
+  // ngay, lấp đáy inspector bằng việc thật thay vì khoảng trống.
   return (
     <div className="builder-overview">
-      <p className="muted builder-overview-hint">
-        {tr('formBuilder.overviewHint')}
-      </p>
-      {onSelectFirst && (
-        <Btn variant="secondary" size="sm" className="builder-mini"
-          onClick={onSelectFirst}>
-          {tr('formBuilder.selectFirstComponent')}
-        </Btn>
-      )}
       <h4 className="builder-overview-title">
         {tr(isPage ? 'formBuilder.pageOverview' : 'formBuilder.formOverview')}
       </h4>
@@ -1558,7 +1556,7 @@ function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
       </div>
       <div className="field">
         <label htmlFor="overview-description">{tr('common.description')}</label>
-        <TextAreaField id="overview-description" rows={3}
+        <TextAreaField id="overview-description" rows={2}
           value={singleTextValue(schema.description)}
           onChange={(event) => onPatch({
             description: event.target.value
@@ -1584,36 +1582,27 @@ function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
         onChange={(event) => onPatch({
           favorite: event.target.checked || undefined,
         })} />
-      <dl className="builder-overview-stats">
-        <div>
-          <dt>{tr('common.status')}</dt>
-          <dd>
-            <span aria-hidden className={`status-dot ${dirty ? 'dirty' : 'clean'}`} />
-            {/* Cùng nhãn trung thực với topbar: không "Đã lưu" khi
-                chưa triển khai (R10 còn sót ở panel tổng quan). */}
-            {' '}{dirty
-              ? tr('formBuilder.undeployedChanges')
-              : schema.version
-                ? tr('formBuilder.deployedV', [schema.version])
-                : tr('formBuilder.notDeployedYet')}
-          </dd>
+      {schema.components.length > 0 && (<>
+        <h4 className="builder-overview-title builder-overview-list-title">
+          {tr('formBuilder.componentCount')}
+          <span className="muted"> ({countComponents(schema.components)})</span>
+        </h4>
+        <div className="builder-overview-list">
+          {schema.components.map((component) => (
+            <Btn key={component.id} variant="ghost"
+              className="builder-overview-item"
+              onClick={() => onSelectComponent(component.id)}>
+              <PaletteTypeIcon type={component.type} />
+              <span className="builder-overview-item-label">
+                {resolveLabel(component.label, locale) || component.type}
+              </span>
+              <span className="muted builder-overview-item-type">
+                {component.type}
+              </span>
+            </Btn>
+          ))}
         </div>
-        <div>
-          <dt>{tr('common.versions')}</dt>
-          <dd>{schema.version
-            ? `v${schema.version}` : tr('design.notDeployed')}</dd>
-        </div>
-        <div>
-          <dt>{tr('formBuilder.componentCount')}</dt>
-          <dd>{countComponents(schema.components)}</dd>
-        </div>
-        {!isPage && (
-          <div>
-            <dt>{tr('formBuilder.outcomeCount')}</dt>
-            <dd>{schema.outcomes.length}</dd>
-          </div>
-        )}
-      </dl>
+      </>)}
     </div>
   );
 }

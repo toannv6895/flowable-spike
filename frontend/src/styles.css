@@ -7139,3 +7139,33 @@ html[data-a11y-focus="strong"] :focus-visible {
 /* UI loop R33: toolbar nổi của element đầu tiên không bị cắt mép giấy */
 .builder-paper .builder-canvas{padding-top:20px}
 .builder-item .builder-floating-toolbar{z-index:20}
+
+/* UI loop R35 Page visible-first: inspector mot cot it chu, danh sach
+   thanh phan bam chon lap day inspector, paper luoi cham nhe de vung
+   trong duoi canvas doc la giay thiet ke co chu dich (khong vung
+   chet), footer phim tat khong cut, tile palette gon hon de hang
+   cuoi khong bi cat o mep panel. */
+.builder-overview-list{display:flex;flex-direction:column;margin-top:2px}
+.builder-overview-list-title{margin-top:16px}
+.ds-btn.builder-overview-item{justify-content:flex-start;gap:8px;
+  min-height:34px;height:34px;padding:4px 6px;border-radius:6px;
+  border-bottom:1px solid var(--ds-frame);text-align:left;width:100%}
+.ds-btn.builder-overview-item:hover{background:var(--ds-surface-2)}
+.builder-overview-item-label{flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.builder-overview-item-type{font-size:11px;white-space:nowrap}
+.builder-properties .field{margin-bottom:10px}
+.builder-properties .field>label{font-size:12px;font-weight:600;
+  color:var(--ds-text-muted);margin-bottom:4px;display:block}
+.builder-paper{background-image:radial-gradient(
+  color-mix(in srgb,var(--ds-frame) 55%,transparent) 1px,transparent 1px);
+  background-size:24px 24px;background-position:12px 12px}
+.builder-canvas-footer{min-width:0}
+.builder-canvas-shortcuts{white-space:nowrap;flex:none}
+@media (min-width:761px){
+  .ds-btn.builder-palette-tile{height:48px;min-height:48px}
+  .builder-palette-grid{gap:5px;padding-bottom:6px}
+  .form-builder-root .scroll-cue-wrap.has-more .scroll-cue.builder-palette{
+    padding-bottom:20px;scroll-padding-bottom:20px}
+}
+.builder-canvas-footer{padding-right:8px;box-sizing:border-box}
