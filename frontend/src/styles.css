@@ -8232,3 +8232,19 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-action-branches{border-left:2px solid color-mix(in srgb,var(--ds-primary,#0f766e) 35%,transparent)}
 .builder-action-branches>.field>label{font-size:12px;font-weight:600}
 [data-style-opacity] input[type=range]{accent-color:var(--ds-primary,#0f766e)}
+
+/* R74 toolbar chọn luôn phía trên + z-order cao nhất (Robert
+   18:50): bỏ lật xuống R72, toolbar/menu thắng mọi control,
+   breadcrumb, canvas; tổ tiên overflow visible không cắt. */
+.builder-center,.builder-canvas-stage,.builder-paper,
+.builder-paper .builder-canvas,.builder-nested,.builder-item{
+  overflow:visible}
+.builder-breadcrumb,.builder-canvas-head{position:relative;z-index:1}
+.builder-item.selected{z-index:9998}
+.builder-item .builder-floating-toolbar{
+  top:-38px;bottom:auto;z-index:9999}
+.builder-paper>.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar,
+.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar{top:-38px;bottom:auto}
+.builder-item .builder-toolbar-menu{z-index:10000}
