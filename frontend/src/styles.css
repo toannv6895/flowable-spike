@@ -7668,3 +7668,68 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .matrix-props-row{flex-wrap:wrap}
 .matrix-props-row select{flex:1 1 110px;min-width:0}
 .matrix-props-row .builder-check{flex:0 0 auto}
+
+/* R62 canvas + properties (Robert 14:42-14:49): bỏ panel bao
+   control mọi trạng thái; properties sắp xếp như Appsmith
+   Content/Style + SurveyJS Property Grid + Retool inspector:
+   nhãn trái căn cột, editor rộng toàn hàng, section rõ phân cấp. */
+.builder-item{padding:5px 7px;border-radius:6px}
+.builder-item:hover:not(.selected){outline:1px solid var(--ds-accent-soft);outline-offset:3px}
+.builder-item.selected,.builder-item:focus-visible{outline:1.5px solid var(--ds-primary)!important;outline-offset:3px;background:transparent!important;box-shadow:none!important}
+.builder-item .builder-nested,.builder-item:hover .builder-nested,.builder-item.selected .builder-nested{border-color:transparent!important;background:transparent!important;outline:none!important;box-shadow:none!important}
+.builder-item[data-custom-block="true"]{border:1px solid var(--ds-accent-soft);background:transparent}
+.builder-item .mock-dashed,.builder-item .mock-record-card,.builder-item .mock-table-real,.builder-item .mock-kanban-col,.builder-item .mock-empty-data{border:none;background:transparent;box-shadow:none}
+.builder-item .mock-alert{border:none;border-left:3px solid var(--warning);background:transparent;box-shadow:none}
+.builder-floating-toolbar{top:-16px;right:2px;padding:2px;border:1px solid var(--ds-frame);border-radius:8px;background:var(--ds-surface);box-shadow:var(--ds-shadow-sm)}
+.builder-drop-placeholder{border:1.5px dashed var(--ds-primary);background:transparent}
+.builder-drag-preview{outline:1px dashed var(--ds-primary);outline-offset:3px;background:transparent;box-shadow:none}
+.builder-properties{padding:14px 14px 30px}
+.builder-properties>h3{margin:0 0 10px;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.builder-properties .builder-palette-search{margin-bottom:10px}
+.builder-prop-head{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;margin:2px 0 10px}
+.builder-prop-head .badge{max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:700;color:var(--ds-primary);background:var(--ds-primary-tint);border:1px solid var(--ds-accent-soft);border-radius:999px;padding:3px 9px}
+.builder-prop-head .builder-overview-item-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-text-muted)}
+.builder-properties .builder-prop-tabs{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;margin:0 0 6px;background:var(--ds-surface-2);border:1px solid var(--ds-frame);border-radius:10px;overflow:visible}
+.builder-properties button.builder-prop-tab{min-height:32px;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--ds-text-muted);font-size:13px;font-weight:650;text-align:center}
+.builder-properties button.builder-prop-tab.active{background:var(--ds-surface);color:var(--ds-primary);box-shadow:var(--ds-shadow-sm)}
+.form-builder-root .builder-prop-section{min-height:38px;padding:9px 2px 7px;border-top:1px solid var(--ds-frame);color:var(--ds-text);font-size:12px;font-weight:750;letter-spacing:.035em;text-transform:uppercase;background:transparent}
+.form-builder-root .builder-prop-section:hover{color:var(--ds-primary)}
+.form-builder-root .builder-prop-section-body{padding:8px 0 12px}
+.builder-properties .field{display:grid;grid-template-columns:104px minmax(0,1fr);column-gap:10px;align-items:center;margin:0 0 10px}
+.builder-properties .field>label{margin:0;font-size:12px;font-weight:600;line-height:1.35;color:var(--ds-text-muted);overflow-wrap:anywhere}
+.builder-properties .field>:not(label){min-width:0}
+.builder-properties .field>.builder-prop-error,.builder-properties .field>.muted{grid-column:2}
+.builder-properties .field:has(>textarea),.builder-properties .field:has(.grid-2),.builder-properties .field:has(.builder-choice-row),.builder-properties .field:has(.builder-logic-row),.builder-properties .field:has(.builder-action-branches),.builder-properties .field:has(table){display:block}
+.builder-properties .field:has(>textarea)>label,.builder-properties .field:has(.grid-2)>label{display:block;margin-bottom:5px}
+.builder-properties .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.builder-properties .grid-2>.field{display:block;margin:0}
+.builder-properties .grid-2>.field>label{display:block;margin-bottom:4px}
+.builder-properties input,.builder-properties select,.builder-properties textarea{min-height:32px;padding:6px 9px;border-radius:8px;box-shadow:none}
+.builder-properties textarea{min-height:64px}
+.builder-properties .builder-prop-fx-row{display:flex;align-items:center;gap:4px}
+.builder-properties .builder-prop-fx-row>*:first-child{flex:1;min-width:0}
+.builder-properties .builder-prop-gutter{display:inline-flex;align-items:center;gap:1px;flex:0 0 auto}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset{min-width:26px;min-height:26px;padding:2px 4px;border-radius:6px;color:var(--ds-text-muted)}
+.builder-properties .builder-prop-fx-btn.active{color:var(--ds-primary);background:var(--ds-primary-tint)}
+.builder-properties .builder-check{display:flex;align-items:center;min-height:32px;margin:0 0 6px}
+.builder-properties .ds-checkbox{display:flex;align-items:center;gap:9px;min-width:0}
+.builder-properties .ds-checkbox__label{font-size:12.5px;line-height:1.35;color:var(--ds-text)}
+.builder-properties .builder-prop-segmented{display:flex;gap:3px;padding:3px;background:var(--ds-surface-2);border:1px solid var(--ds-frame);border-radius:9px}
+.builder-properties .builder-prop-segmented button{flex:1;min-height:28px;border:0;border-radius:6px;background:transparent;font-weight:600}
+.builder-properties .builder-prop-segmented button.active{background:var(--ds-surface);color:var(--ds-primary);box-shadow:var(--ds-shadow-sm)}
+.builder-properties strong{display:block;margin:12px 0 7px;font-size:12px;font-weight:750;letter-spacing:.03em;text-transform:uppercase;color:var(--ds-text-muted)}
+.matrix-props{gap:8px}
+.matrix-props-row{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}
+.matrix-props-row>.ds-field{flex:1 1 auto;min-width:0}
+.matrix-props-row>select{flex:0 1 112px;min-width:0}
+.matrix-props-row>button{flex:0 0 30px;width:30px;height:32px;padding:0;border:1px solid var(--ds-frame);border-radius:8px;background:var(--ds-surface);color:var(--ds-text-muted);cursor:pointer}
+.matrix-props-row>button:hover:not(:disabled){color:var(--ds-danger);border-color:var(--ds-danger)}
+.matrix-props>button{min-height:32px;border:1px dashed var(--ds-border-mid);border-radius:8px;background:transparent;color:var(--ds-primary);font-weight:650;cursor:pointer}
+.matrix-props .builder-check{margin-bottom:2px}
+.builder-properties .builder-choice-row,.builder-properties .builder-logic-row{align-items:center}
+.builder-properties .builder-action-branches{margin-left:8px;padding-left:10px}
+@media (max-width:900px){.builder-properties .field{grid-template-columns:92px minmax(0,1fr)}}
+.builder-properties .field{grid-template-columns:96px minmax(0,1fr)}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset{min-width:22px;padding:2px 2px}
+.builder-properties .ds-checkbox__input{flex:0 0 36px;width:36px!important;height:20px!important;min-height:20px!important;padding:0!important}
+.builder-properties .builder-prop-fx-row>.builder-check{flex:1;min-width:0;margin:0}
