@@ -29,6 +29,8 @@ import {
 } from './ListViewPanelEditors';
 import { parsePollingInput } from '../formspike/listViewPanel';
 import { switchPageDatasourceKind } from '../formspike/pageUnify';
+import { workspaceAppApi } from './workspaceapp/api';
+import { mountPageInConfig, pageHash } from './workspaceapp/logic';
 import {
   simulatedGroups, viewAsBlocked, ViewAsMode,
 } from '../formspike/actions';
@@ -64,7 +66,8 @@ import {
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
   Hint, ScrollCue, useToastNotice,
-} from './ui';
+  toastSuccess,
+  toastError,} from './ui';
 import {
   Btn, CheckboxField, Chip, IconBtn as DsIconBtn, SelectField,
   TextAreaField, TextField,
@@ -1791,6 +1794,7 @@ export function FormBuilder({
               />
             </>) : (
               <FormOverviewPanel
+                identity={identity}
                 schema={schema}
                 isPage={isPage}
                 dirty={dirty}
@@ -2123,7 +2127,105 @@ function countComponents(components: FormComponent[]): number {
  * + trạng thái lưu/triển khai + số thành phần. Trước đây panel trống
  * 60% màn hình chỉ với một câu nhắc chọn thành phần.
  */
-function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
+/** L04: deploy xong chưa đủ — Trang mẫu phải gắn vào menu một ứng
+ *  dụng mới tới được runtime. Chọn app + gắn ngay tại overview,
+ *  gắn xong mở thẳng trang runtime. Đã gắn thì chỉ hiện nút mở. */
+function PageMountMenu({ identity, schema }: {
+  identity: Identity;
+  schema: FormSchema;
+}) {
+  const [apps, setApps] = useState<
+    { appKey: string; appName: string; urlSegment: string;
+      mountedPageUrl?: string }[]>([]);
+  const [appKey, setAppKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [runtimeHash, setRuntimeHash] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    workspaceAppApi.list(identity)
+      .then((list) => {
+        if (!alive) return;
+        const next = list.apps.map((app) => ({
+          appKey: app.appKey, appName: app.appName,
+          urlSegment: app.urlSegment,
+          mountedPageUrl: app.pages.find(
+            (page) => page.pageKey === schema.key)?.urlSegment,
+        }));
+        setApps(next);
+        setAppKey((current) => current || next[0]?.appKey || '');
+      })
+      .catch(() => { if (alive) setApps([]); });
+    return () => { alive = false; };
+  }, [identity, schema.key]);
+  const selected = apps.find((app) => app.appKey === appKey);
+  const mount = async () => {
+    if (!selected || busy) return;
+    if (selected.mountedPageUrl) {
+      setRuntimeHash(pageHash(
+        selected.urlSegment, selected.mountedPageUrl));
+      return;
+    }
+    setBusy(true);
+    try {
+      const config = await workspaceAppApi.getConfig(
+        identity, selected.appKey);
+      const result = mountPageInConfig(config, schema.key, schema.name);
+      if (result.added) {
+        await workspaceAppApi.saveConfig(identity, selected.appKey, {
+          ...result.config, expectedVersion: config.version,
+        });
+      }
+      setApps((current) => current.map((app) => (
+        app.appKey === selected.appKey
+          ? { ...app, mountedPageUrl: result.pageUrl } : app)));
+      setRuntimeHash(pageHash(selected.urlSegment, result.pageUrl));
+      toastSuccess(tr(result.added
+        ? 'formBuilder.mountMenuDone'
+        : 'formBuilder.mountMenuAlready'));
+    } catch (e) {
+      toastError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="field">
+      <label>{tr('formBuilder.mountMenu')}</label>
+      {apps.length === 0 ? (
+        <p className="muted" style={{ fontSize: 12 }}>
+          {tr('formBuilder.noApp')}
+        </p>
+      ) : (
+        <div className="row">
+          <SelectField aria-label={tr('formBuilder.mountMenuApp')}
+            value={appKey}
+            onChange={(e) => {
+              setAppKey(e.target.value);
+              setRuntimeHash(null);
+            }}>
+            {apps.map((app) => (
+              <option key={app.appKey} value={app.appKey}>
+                {app.appName}
+              </option>
+            ))}
+          </SelectField>
+          <Btn variant="secondary" size="sm" className="builder-mini"
+            disabled={busy || !selected} onClick={() => void mount()}>
+            {tr(selected?.mountedPageUrl
+              ? 'formBuilder.mountMenuAlready'
+              : 'formBuilder.mountMenu')}
+          </Btn>
+          {runtimeHash && (
+            <a href={runtimeHash}>{tr('formBuilder.openRuntime')}</a>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FormOverviewPanel({ identity, schema, isPage, dirty, onPatch, onSelectFirst }: {
+  identity: Identity;
   schema: FormSchema;
   isPage: boolean;
   dirty: boolean;
@@ -2175,6 +2277,9 @@ function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
               .map((group) => group.trim()).filter(Boolean),
           })} />
       </div>
+      {isPage && (
+        <PageMountMenu identity={identity} schema={schema} />
+      )}
       <CheckboxField className="builder-check"
         label={tr('formBuilder.favorite')}
         checked={Boolean(schema.favorite)}
