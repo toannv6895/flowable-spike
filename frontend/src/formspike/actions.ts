@@ -269,7 +269,9 @@ export function applyDefaultValues(
         flatLists.forEach((childList) => applyTo(childList, target, outer));
         continue;
       }
-      if (!component.variable || isDisplayComponent(component.type)) continue;
+      if (!component.variable
+        || (isDisplayComponent(component.type)
+          && component.displayKind !== 'calculated')) continue;
       if (target[component.variable] === undefined
         && effectiveDefaultValue(component) !== undefined) {
         const scope = scopeForExpression({
@@ -434,7 +436,9 @@ export function computeComputedValues(
   const countComputed = (list: FormComponent[]): void => {
     for (const component of list) {
       if (component.variable && effectiveComputed(component)
-        && !isDisplayComponent(component.type)) computedCount += 1;
+        && (!isDisplayComponent(component.type)
+          // R53: calculated serialize thành textDisplay+displayKind.
+          || component.displayKind === 'calculated')) computedCount += 1;
       childListsOf(component).forEach(countComputed);
       if (component.type === 'subform'
         || component.type === 'dynamicPanel') {
@@ -461,7 +465,9 @@ export function computeComputedValues(
         }
         continue;
       }
-      if (!component.variable || isDisplayComponent(component.type)) continue;
+      if (!component.variable
+        || (isDisplayComponent(component.type)
+          && component.displayKind !== 'calculated')) continue;
       const top = topVariable ?? component.variable;
       const computedExpr = effectiveComputed(component);
       if (computedExpr) {

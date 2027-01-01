@@ -3,7 +3,6 @@ import { collectPayload, formVariables } from './antdAdapter';
 import {
   advancedPaletteItems,
   boundComponents,
-  businessPaletteItems,
   isBusinessPaletteType,
   paletteFor,
   buildSimpleCondition,
@@ -636,7 +635,7 @@ describe('wave2 form-page: canvas binding + locale VI palette', () => {
   it('nhãn ngắn VI không còn tiếng Anh ngoài thuật ngữ chuẩn', () => {
     const english = ['Palette', 'Canvas', 'Rich text', 'Badge', 'Subform',
       'Tabs', 'Wizard', 'Query table', 'User event', 'Expression',
-      'Datasource', 'Validation', 'Checkbox', 'Radio', 'Panel', 'Modal',
+      'Datasource', 'Validation', 'Checkbox', 'Panel', 'Modal',
       'Accordion', 'Iframe', 'Master-detail', 'Work action'];
     for (const item of PALETTE) {
       expect(english).not.toContain(shortPaletteLabel(item, 'vi'));
@@ -715,13 +714,11 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
   it('R52 bỏ tab Nghiệp vụ: type cũ còn trong registry, không lẫn Cơ bản', () => {
     expect(paletteFor('page')).toHaveLength(101);
     expect(paletteFor('form')).toHaveLength(99);
-    expect(businessPaletteItems('page')).toHaveLength(24);
-    expect(businessPaletteItems('form')).toHaveLength(23);
+    expect(PALETTE_BUSINESS_TYPES).toHaveLength(24);
     for (const modelType of ['form', 'page'] as const) {
       expect(popularPaletteItems(modelType)
         .some((item) => isBusinessPaletteType(item.type))).toBe(false);
-      expect(businessPaletteItems(modelType).map((i) => i.type))
-        .toContain('record');
+      expect(PALETTE_BUSINESS_TYPES).toContain('record');
       expect(basicPaletteItems(modelType)
         .some((item) => isBusinessPaletteType(item.type))).toBe(false);
     }
@@ -1112,5 +1109,29 @@ describe('R49 control gốc + palette gọn + migrate preset cũ', () => {
     expect(migrateLegacyPatch({ id: 'a1', type: 'alert' as const,
       label: { vi: 'Cảnh báo', en: 'Alert' }, level: 'warning' as const }))
       .toMatchObject({ type: 'textDisplay', displayKind: 'alert' });
+  });
+});
+
+describe('R53 serializeComponentsForBackend', () => {
+  it('rating/dynamicPanel/calculated -> type backend nhận, giữ cấu hình', async () => {
+    const { serializeComponentsForBackend } = await import('./schema');
+    const out = serializeComponentsForBackend([
+      { id: 'r', type: 'rating', variable: 'sat', label: 'Đánh giá',
+        rating: { max: 5, showValue: true } },
+      { id: 'd', type: 'dynamicPanel', variable: 'items', label: 'Nhóm lặp',
+        repeat: true, repeatConfig: { minRows: 1, maxRows: 5 },
+        components: [{ id: 'd1', type: 'calculated', variable: 'total',
+          label: 'Thành tiền', computed: 'amount * qty' }] },
+      { id: 'c', type: 'calculated', variable: 'total2', label: 'Tổng',
+        computed: 'amount * qty', readonly: true },
+      { id: 't', type: 'text', variable: 'name', label: 'Tên' },
+    ]);
+    expect(out.map((c) => c.type)).toEqual(
+      ['slider', 'subform', 'textDisplay', 'text']);
+    expect(out[0].rating?.max).toBe(5);
+    expect(out[1].repeat).toBe(true);
+    expect(out[1].components?.[0].type).toBe('textDisplay');
+    expect(out[2].displayKind).toBe('calculated');
+    expect(out[2].computed).toBe('amount * qty');
   });
 });

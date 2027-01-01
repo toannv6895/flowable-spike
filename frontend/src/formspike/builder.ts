@@ -33,9 +33,9 @@ export const PALETTE: PaletteItem[] = [
   { type: 'textarea', label: { vi: 'Văn bản dài', en: 'Textarea' }, variableBase: 'textarea' },
   { type: 'number', label: { vi: 'Số', en: 'Number' }, variableBase: 'number' },
   { type: 'date', label: { vi: 'Ngày', en: 'Date' }, variableBase: 'date' },
-  { type: 'select', label: { vi: 'Chọn một', en: 'Select' }, variableBase: 'select' },
-  { type: 'radio', label: { vi: 'Nút chọn', en: 'Radio' }, variableBase: 'radio' },
-  { type: 'checkbox', label: { vi: 'Ô chọn', en: 'Checkbox' }, variableBase: 'checkbox' },
+  { type: 'select', label: { vi: 'Danh sách chọn', en: 'Select' }, variableBase: 'select' },
+  { type: 'radio', label: { vi: 'Radio', en: 'Radio' }, variableBase: 'radio' },
+  { type: 'checkbox', label: { vi: 'Hộp kiểm', en: 'Checkbox' }, variableBase: 'checkbox' },
   { type: 'switch', label: { vi: 'Công tắc', en: 'Switch' }, variableBase: 'switch' },
   { type: 'file', label: { vi: 'Tệp đính kèm', en: 'File' }, variableBase: 'file' },
   { type: 'userPicker', label: { vi: 'Chọn người/nhóm', en: 'User picker' }, variableBase: 'user' },
@@ -194,14 +194,6 @@ export const PALETTE_BUSINESS_TYPES: ComponentType[] = [
 ];
 export function isBusinessPaletteType(type: ComponentType): boolean {
   return PALETTE_BUSINESS_TYPES.includes(type);
-}
-export function businessPaletteItems(
-  modelType: 'form' | 'page' = 'form',
-): PaletteItem[] {
-  const byType = new Map(paletteFor(modelType).map((item) => [item.type, item]));
-  return PALETTE_BUSINESS_TYPES
-    .map((type) => byType.get(type))
-    .filter((item): item is PaletteItem => Boolean(item));
 }
 /**
  * R52 kiểm kê 24 type tab Nghiệp vụ cũ (Page 24/Form 23, scopeDetail
@@ -1625,14 +1617,14 @@ export function diffComponents(
 }
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
-  text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Đoạn dài', en: 'Textarea' },
+  text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Văn bản dài', en: 'Textarea' },
   number: { vi: 'Số', en: 'Number' }, date: { vi: 'Ngày', en: 'Date' },
   password: { vi: 'Mật khẩu', en: 'Password' }, richText: { vi: 'Định dạng', en: 'Rich text' },
   signature: { vi: 'Chữ ký', en: 'Signature' }, slider: { vi: 'Thanh trượt', en: 'Slider' },
   file: { vi: 'Tệp', en: 'File' }, userPicker: { vi: 'Chọn người', en: 'User picker' },
   person: { vi: 'Người', en: 'Person' }, groupOfPeople: { vi: 'Nhóm', en: 'People group' },
-  select: { vi: 'Chọn một', en: 'Select' }, radio: { vi: 'Nút chọn', en: 'Radio' },
-  checkbox: { vi: 'Ô chọn', en: 'Checkbox' }, switch: { vi: 'Công tắc', en: 'Switch' },
+  select: { vi: 'Danh sách chọn', en: 'Select' }, radio: { vi: 'Radio', en: 'Radio' },
+  checkbox: { vi: 'Hộp kiểm', en: 'Checkbox' }, switch: { vi: 'Công tắc', en: 'Switch' },
   checkboxGroup: { vi: 'Nhóm chọn', en: 'Checkbox grp' },
   multiSelect: { vi: 'Chọn nhiều', en: 'Multi-select' },
   dataObjectSelect: { vi: 'Đối tượng', en: 'Data object' },
@@ -1743,7 +1735,7 @@ export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
 /** Từ người dùng hay gõ khác tên chính thức (dropdown, upload...). */
 const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
-  select:'dropdown combobox o chon danh sach chon',
+  select:'dropdown combobox o chon danh sach chon chon mot',
   multiSelect:'dropdown combobox chon nhieu',
   text:'textbox input o nhap chu',
   textarea:'textbox o nhap dai ghi chu',
@@ -1752,9 +1744,9 @@ const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
   date:'lich ngay thang calendar',
   file:'upload tai len dinh kem attachment',
   attachmentList:'upload tai len dinh kem attachment',
-  checkbox:'o tich tick',
+  checkbox:'o tich tick o chon hop kiem',
   switch:'cong tac bat tat toggle',
-  radio:'chon mot',
+  radio:'chon mot nut chon radio',
   datatable:'bang table luoi grid',
   gridData:'bang table luoi grid',
   queryTable:'bang table truy van',

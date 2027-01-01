@@ -2283,9 +2283,7 @@ export function FormBuilder({
               <FormOverviewPanel
                 schema={schema}
                 isPage={isPage}
-                locale={locale}
                 onPatch={(patch) => applySchema({ ...schema, ...patch })}
-                onSelectComponent={setSelectedId}
               />
             )}
           </ScrollCue>
@@ -2548,17 +2546,6 @@ export function FormBuilder({
 }
 
 
-/** Đếm trường bắt buộc đệ quy cho thẻ tóm tắt tổng quan R42. */
-function countRequired(components: FormComponent[]): number {
-  return components.reduce((sum, component) => sum
-    + (component.required ? 1 : 0)
-    + countRequired(component.components ?? [])
-    + countRequired(component.detailComponents ?? [])
-    + sectionListOf(component).reduce(
-      (inner, section) => inner + countRequired(section.components), 0),
-  0);
-}
-
 /** Đếm thành phần đệ quy (kể cả trong khung/bảng/thẻ) cho tổng quan. */
 function countComponents(components: FormComponent[]): number {
   return components.reduce((sum, component) => sum + 1
@@ -2575,13 +2562,10 @@ function countComponents(components: FormComponent[]): number {
  * + trạng thái lưu/triển khai + số thành phần. Trước đây panel trống
  * 60% màn hình chỉ với một câu nhắc chọn thành phần.
  */
-function FormOverviewPanel({ schema, isPage, locale, onPatch,
-  onSelectComponent }: {
+function FormOverviewPanel({ schema, isPage, onPatch }: {
   schema: FormSchema;
   isPage: boolean;
-  locale: Locale;
   onPatch: (patch: Partial<FormSchema>) => void;
-  onSelectComponent: (id: string) => void;
 }) {
   // R35 inspector một cột ít chữ: bỏ đoạn hướng dẫn, nút chọn thành
   // phần đầu tiên và khối trạng thái/phiên bản/số thành phần lặp với
@@ -2623,56 +2607,10 @@ function FormOverviewPanel({ schema, isPage, locale, onPatch,
               .map((group) => group.trim()).filter(Boolean),
           })} />
       </div>
-      <CheckboxField className="builder-check"
-        label={tr('formBuilder.favorite')}
-        checked={Boolean(schema.favorite)}
-        onChange={(event) => onPatch({
-          favorite: event.target.checked || undefined,
-        })} />
-      {/* R42 thẻ tóm tắt: inspector có việc thật thay đáy trống,
-          số đếm từ schema thật, ít chữ. */}
-      <div className="builder-overview-stats" aria-label={tr(
-        isPage ? 'formBuilder.pageOverview' : 'formBuilder.formOverview')}>
-        <div className="builder-overview-stat">
-          <strong>{countComponents(schema.components)}</strong>
-          <span>{tr('formBuilder.componentCount')}</span>
-        </div>
-        <div className="builder-overview-stat">
-          <strong>{countRequired(schema.components)}</strong>
-          <span>{tr('common.required')}</span>
-        </div>
-        {(schema.outcomes?.length ?? 0) > 0 && (
-          <div className="builder-overview-stat">
-            <strong>{schema.outcomes?.length}</strong>
-            <span>{tr('formBuilder.outcomeCount')}</span>
-          </div>
-        )}
-      </div>
-      {schema.components.length > 0 && (<>
-        <h4 className="builder-overview-title builder-overview-list-title">
-          {tr('formBuilder.componentCount')}
-          <span className="muted"> ({countComponents(schema.components)})</span>
-        </h4>
-        <div className="builder-overview-list">
-          {schema.components.map((component) => (
-            <Btn key={component.id} variant="ghost"
-              className="builder-overview-item"
-              onClick={() => onSelectComponent(component.id)}>
-              <PaletteTypeIcon type={component.type} />
-              <span className="builder-overview-item-label">
-                {resolveLabel(component.label, locale) || component.type}
-              </span>
-              <span className="muted builder-overview-item-type">
-                {shortPaletteLabel(
-                  PALETTE.find((item) => item.type === component.type)
-                    ?? { type: component.type,
-                      label: { vi: component.type, en: component.type } },
-                  locale)}
-              </span>
-            </Btn>
-          ))}
-        </div>
-      </>)}
+      {/* R53: panel phải chỉ property đối tượng đang chọn như
+          Appsmith/SurveyJS — bỏ yêu thích, thẻ thống kê và danh
+          sách thành phần (trùng tab Cây bên trái). Nhóm được xem
+          sẽ chuyển dialog chia sẻ + chọn nhóm ở R54. */}
     </div>
   );
 }

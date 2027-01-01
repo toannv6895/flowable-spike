@@ -1292,6 +1292,22 @@ function FieldControl(props: {
       );
     case 'switch': return <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
     case 'slider':
+      // R53: rating serialize thành slider + rating{} khi deploy
+      // (backend chưa nhận type rating); runtime render sao.
+      if (c.rating) {
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Rate disabled={props.disabled}
+              count={c.rating.max ?? 5}
+              allowHalf={Boolean(c.rating.allowHalf)}
+              value={Number(props.value ?? 0) || 0}
+              onChange={(v) => props.onChange?.(v)} />
+            {c.rating.showValue ? (
+              <Typography.Text>{Number(props.value ?? 0) || 0}/{
+                c.rating.max ?? 5}</Typography.Text>) : null}
+          </span>
+        );
+      }
       return (
         <Slider
           disabled={props.disabled} value={props.value as number | undefined}
@@ -2202,7 +2218,6 @@ function renderComponent(
       const gridRows = Array.isArray(scope[c.variable])
         ? (scope[c.variable] as unknown[]) : [];
       const totals = gridTotals(gridRows, gridColumns);
-      const countError = gridRowCountError(c, gridRows.length);
       const gridUi = resolveGridToolbar(c, ctx.locale);
       const minRows = c.repeatConfig?.minRows ?? c.grid?.minRows;
       const maxRows = c.repeatConfig?.maxRows ?? c.grid?.maxRows;
@@ -2226,8 +2241,9 @@ function renderComponent(
                 {listErrors.length > 0 ? (
                   <Alert type="error" showIcon message={listErrors[0]} />
                 ) : null}
-                {countError ? (
-                  <Alert type="warning" showIcon message={countError === 'min'
+                {gridRowCountError(c, fields.length) ? (
+                  <Alert type="warning" showIcon
+                    message={gridRowCountError(c, fields.length) === 'min'
                     ? tr('form.gridMinRows', [String(minRows ?? 0)])
                     : tr('form.gridMaxRows', [String(maxRows ?? 0)])} />
                 ) : null}

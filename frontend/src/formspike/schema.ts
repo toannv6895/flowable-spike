@@ -1713,6 +1713,35 @@ export function layoutOffset(component: FormComponent): number {
 }
 
 /**
+ * R53: backend validator chưa nhận type mới rating/dynamicPanel/
+ * calculated (400 invalidComponentType trên backend thật). Khi gửi
+ * deploy/validate, serialize sang type gốc backend nhận, giữ toàn
+ * bộ cấu hình: rating -> slider + rating{}, dynamicPanel -> subform
+ * + repeat/repeatConfig, calculated -> textDisplay +
+ * displayKind/computed. Designer/runtime suy ngược từ cấu hình
+ * (slider+rating render sao, panel+repeat thêm dòng,
+ * textDisplay+calculated tính biểu thức). Bỏ mapping khi backend
+ * nhận type mới (chờ Olivia).
+ */
+export function serializeComponentsForBackend(
+  components: FormComponent[],
+): FormComponent[] {
+  return components.map((component) => {
+    const clone: FormComponent = { ...component };
+    if (clone.type === 'rating') clone.type = 'slider';
+    else if (clone.type === 'dynamicPanel') clone.type = 'subform';
+    else if (clone.type === 'calculated') {
+      clone.type = 'textDisplay';
+      clone.displayKind = 'calculated';
+    }
+    if (clone.components) {
+      clone.components = serializeComponentsForBackend(clone.components);
+    }
+    return clone;
+  });
+}
+
+/**
  * R47: type hiệu dụng khi render. Control gốc + cấu hình variant
  * (chọn ở properties Nguồn dữ liệu/Hành động/Kiểu) render như type
  * variant cũ tương ứng — select+lookup config = lookup,
@@ -1752,8 +1781,14 @@ export function effectiveComponentType(
     case 'chart':
       return component.miniChart ? 'miniChart' : 'chart';
     case 'panel':
+      // R53: dynamicPanel serialize thành panel+repeat khi deploy.
+      if (component.repeat && component.repeatConfig) {
+        return 'dynamicPanel';
+      }
       return component.sidePanel ? 'sidePanel' : 'panel';
     case 'textDisplay':
+      // R53: calculated serialize thành textDisplay+displayKind.
+      if (component.displayKind === 'calculated') return 'calculated';
       return component.displayKind === 'alert' ? 'alert'
         : component.displayKind === 'badge' ? 'badge'
           : component.displayKind === 'progress' ? 'progress'

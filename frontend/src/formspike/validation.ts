@@ -350,7 +350,10 @@ export function validateComponents(
       }
       if ((component.type === 'panel' || component.type === 'modal'
         || component.type === 'sidePanel')
-        && component.components) {
+        && component.components
+        // R53: panel+repeat là dynamicPanel đã serialize, validate
+        // theo dòng ở nhánh subform bên dưới, không đi phẳng.
+        && !(component.repeat && component.repeatConfig)) {
         walk(component.components, scope, prefix);
         continue;
       }
@@ -360,7 +363,9 @@ export function validateComponents(
         || component.variable);
       const value = scope[component.variable];
       if (component.type === 'subform'
-        || component.type === 'dynamicPanel') {
+        || component.type === 'dynamicPanel'
+        || (component.type === 'panel' && component.repeat
+          && component.repeatConfig)) {
         const subRequired = Boolean(component.required)
           || evaluateCondition(component.requiredWhen, scope, false, options);
         const rows = component.repeat
