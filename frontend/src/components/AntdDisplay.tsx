@@ -58,7 +58,9 @@ import {
   normalizeDefinitions, previewSource, thumbnailSource,
 } from './documents/logic';
 import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
-import { defaultTableSort, formatChartValue } from '../formspike/tableChart';
+import {
+  defaultTableSort, formatChartValue, fxPageSize, resolveFxText,
+} from '../formspike/tableChart';
 import {
   headingLevelOf, resolveFieldWrapper, statusToneOf,
 } from '../formspike/fieldWrapper';
@@ -1076,7 +1078,10 @@ export function PdfViewerView(props: {
   );
 }
 
-export function ChartView(props: { component: FormComponent; locale: Locale }) {
+export function ChartView(props: {
+  component: FormComponent; locale: Locale;
+  values?: Record<string, unknown>;
+}) {
   const c = props.component;
   const cfg = c.chartConfig;
   const seriesColor = cfg?.color && /^#[0-9a-fA-F]{6}$/.test(cfg.color)
@@ -1169,12 +1174,12 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
           {cfg?.xLabel && (
             <text x={(plotLeft + plotRight) / 2} y={height - 30}
               textAnchor="middle" fontSize={11} fill="currentColor">
-              {cfg.xLabel}</text>)}
+              {resolveFxText(cfg.xLabel, props.values)}</text>)}
           {cfg?.yLabel && (
             <text x={12} y={(plotTop + plotBottom) / 2}
               textAnchor="middle" fontSize={11} fill="currentColor"
               transform={`rotate(-90 12 ${(plotTop + plotBottom) / 2})`}>
-              {cfg.yLabel}</text>)}
+              {resolveFxText(cfg.yLabel, props.values)}</text>)}
         </svg>
       )}
       {cfg?.legend && points.length > 0 && (
@@ -1184,7 +1189,8 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
             ? 'flex-end' : 'center' }}>
           <span><i style={{ display: 'inline-block', width: 10, height: 10,
             borderRadius: 2, background: seriesColor, marginRight: 5 }} />
-            {cfg.seriesName || resolveLabel(c.label, props.locale)}</span>
+            {resolveFxText(cfg.seriesName, props.values)
+              || resolveLabel(c.label, props.locale)}</span>
           {points.map((point) => (
             <span key={point.label}>{point.label}:
               {' '}{formatChartValue(point.value, cfg)}</span>))}
@@ -2032,7 +2038,8 @@ export function UnifiedPageDataView(props: {
     };
     return error
       ? <Alert type="error" message={error} />
-      : <ChartView component={chartComponent} locale={props.locale} />;
+      : <ChartView component={chartComponent} locale={props.locale}
+          values={props.parameters} />;
   }
   if (c.type === 'list' && c.pageDatasource) {
     return (
@@ -2084,7 +2091,12 @@ function RichDataTable(props: {
   const [sort, setSort] = useState<{ field: string; dir: 'asc' | 'desc' } | null>(
     () => defaultTableSort(c.tableConfig, c.columns ?? []));
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(clampMaxRows(c.pageSize, 5));
+  const [pageSize, setPageSize] = useState(() => fxPageSize(c,
+    (() => { try {
+      const parsed = JSON.parse(props.parametersJson || '{}') as unknown;
+      return parsed && typeof parsed === 'object'
+        ? parsed as Record<string, unknown> : {};
+    } catch { return {}; } })(), clampMaxRows(c.pageSize, 5)));
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [serverGroups, setServerGroups] = useState<{ value: string; count: number }[]>([]);

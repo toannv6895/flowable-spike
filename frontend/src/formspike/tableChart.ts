@@ -1,4 +1,7 @@
-import type { ChartConfig, PageColumn, TableConfig } from './schema';
+import { resolveTemplateValue } from './expression';
+import type {
+  ChartConfig, FormComponent, PageColumn, TableConfig,
+} from './schema';
 
 // R57: logic thuần cho table/chart editor kiểu Retool/Appsmith —
 // format preset cột, format giá trị chart, sort mặc định, reset cột.
@@ -87,4 +90,38 @@ export function defaultTableSort(
     return null;
   }
   return { field, dir: config?.defaultSortDir ?? 'asc' };
+}
+
+/** R58 fx hàng phụ editor chuyên biệt: text chứa {{expr}} (tên
+ *  chuỗi/trục chart) đánh giá với values runtime; lỗi -> giữ nguyên
+ *  mẫu để không hiện trắng. */
+export function resolveFxText(
+  template: string | undefined,
+  values: Record<string, unknown> = {},
+): string | undefined {
+  if (!template) return undefined;
+  if (!template.includes('{{')) return template;
+  const resolved = resolveTemplateValue(template, values);
+  return typeof resolved === 'string' && resolved.trim()
+    ? resolved : template;
+}
+
+/** R58 fx số dòng/trang bảng: propertyExpressions.pageSize thắng
+ *  pageSize tĩnh; kẹp 1..200, lỗi -> giá trị tĩnh/mặc định. */
+export function fxPageSize(
+  component: FormComponent,
+  values: Record<string, unknown> = {},
+  fallback = 5,
+): number {
+  const expr = component.propertyExpressions?.pageSize?.trim();
+  if (expr) {
+    const resolved = resolveTemplateValue(`{{${expr}}}`, values);
+    if (typeof resolved === 'number' && Number.isFinite(resolved)
+      && resolved > 0) {
+      return Math.min(200, Math.max(1, Math.round(resolved)));
+    }
+  }
+  const base = component.pageSize;
+  return typeof base === 'number' && Number.isFinite(base) && base > 0
+    ? Math.min(200, Math.round(base)) : fallback;
 }

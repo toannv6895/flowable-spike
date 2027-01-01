@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyColumnFormatPreset, columnFormatPreset, defaultTableSort,
-  formatChartValue, resetColumn,
+  formatChartValue, fxPageSize, resetColumn, resolveFxText,
 } from './tableChart';
-import type { PageColumn } from './schema';
+import type { FormComponent, PageColumn } from './schema';
 
 const col: PageColumn = { name: 'amount', label: { vi: 'Số tiền' },
   width: 140, sortable: true };
@@ -46,5 +46,18 @@ describe('R57 table/chart editor logic', () => {
     expect(defaultTableSort({ defaultSortField: 'nope' }, [col]))
       .toBeNull();
     expect(defaultTableSort(undefined, [col])).toBeNull();
+  });
+
+  it('R58 fx hàng phụ: tên chuỗi chart + pageSize bảng', () => {
+    expect(resolveFxText('Hồ sơ {{chiNhanh}}', { chiNhanh: 'Hà Nội' }))
+      .toBe('Hồ sơ Hà Nội');
+    expect(resolveFxText('Thường')).toBe('Thường');
+    const table = { id: 't', type: 'datatable', pageSize: 5,
+      propertyExpressions: { pageSize: 'soDong * 2' },
+    } as FormComponent;
+    expect(fxPageSize(table, { soDong: 10 })).toBe(20);
+    expect(fxPageSize(table, {})).toBe(5);
+    expect(fxPageSize({ ...table,
+      propertyExpressions: { pageSize: '9999' } }, {})).toBe(200);
   });
 });

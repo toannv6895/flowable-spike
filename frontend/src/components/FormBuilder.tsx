@@ -2762,9 +2762,10 @@ function WorkActionProps({ identity, component, onPatch }: {
 }
 
 /** Datasource page hợp nhất: type + key + parameters bind {{...}} + cột. */
-function PageDatasourceEditor({ identity, component, onPatch }: {
+function PageDatasourceEditor({ identity, component, variables = [], onPatch }: {
   identity: Identity;
   component: FormComponent;
+  variables?: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const ds = component.pageDatasource ?? { type: 'tasks' as const };
@@ -2897,7 +2898,7 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
         </div>
       )}
       {component.type === 'datatable' && (
-        <DatatableOptionsEditor component={component} onPatch={onPatch} />
+        <DatatableOptionsEditor component={component} variables={variables} onPatch={onPatch} />
       )}
       {(component.type === 'datatable' || component.type === 'list') && (
         <ColumnsEditor component={component} onPatch={onPatch} />
@@ -5000,7 +5001,7 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
         <ActionEditor component={component} onPatch={onPatch} />
       )}
       {component.type === 'chart' && (
-        <ChartEditor component={component} onPatch={onPatch} />
+        <ChartEditor component={component} variables={variables} onPatch={onPatch} />
       )}
       <ParityPropertyEditor identity={identity} component={component} onPatch={onPatch} />
       <P0ElementPropertyEditor component={component} onPatch={onPatch} />
@@ -5200,7 +5201,7 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
             onPatch={onPatch} />
         )}
         {component.type !== 'record' && (hasPageDatasource ? (
-          <PageDatasourceEditor identity={identity} component={component}
+          <PageDatasourceEditor identity={identity} component={component} variables={variables}
             onPatch={onPatch} />
         ) : hasDatasource ? (
           <DatasourceEditor identity={identity} component={component}
@@ -5494,8 +5495,9 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
 
 /** Editor cột bảng dùng chung cho list/queryTable/masterDetail. */
 /** Datatable depth settings: group/select/expandable/rules/pagination. */
-function DatatableOptionsEditor({ component, onPatch }: {
+function DatatableOptionsEditor({ component, variables = [], onPatch }: {
   component: FormComponent;
+  variables?: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const listBinding = component.recordBinding?.view === 'list'
@@ -5637,6 +5639,12 @@ function DatatableOptionsEditor({ component, onPatch }: {
           </SelectField>
         </div>
       </div>
+      <FxExprRow id="prop-table-pagesize-fx" label="Số dòng mỗi trang (fx)"
+        hint="Biểu thức số, ví dụ soDong; thắng cỡ trang tĩnh"
+        value={component.propertyExpressions?.pageSize ?? ''}
+        variables={variables} kind="number"
+        onChange={(value) => onPatch({ propertyExpressions: {
+          ...component.propertyExpressions, pageSize: value } })} />
       <div className="field">
         <label>Hành động trên dòng</label>
         {(component.tableConfig?.rowActions ?? []).map((action, index) => (
@@ -8160,8 +8168,9 @@ function EventEditor({ identity, locale, component, components,
   );
 }
 
-function ChartEditor({ component, onPatch }: {
+function ChartEditor({ component, variables = [], onPatch }: {
   component: FormComponent;
+  variables?: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const data = component.data ?? [];
@@ -8180,14 +8189,16 @@ function ChartEditor({ component, onPatch }: {
       {/* R57 chart series/axis/legend/format kiểu Retool/Appsmith */}
       <div data-chart-editor="true">
       <div className="grid-2">
-        <div className="field">
-          <label htmlFor="prop-chart-series">Tên chuỗi</label>
-          <TextField id="prop-chart-series"
-            value={component.chartConfig?.seriesName ?? ''}
-            onChange={(e) => onPatch({ chartConfig: {
-              ...component.chartConfig,
-              seriesName: e.target.value || undefined } })} />
-        </div>
+        <FxTextRow id="prop-chart-series" label="Tên chuỗi"
+          hint="Bật fx để chèn {{biến}} vào tên chuỗi"
+          value={component.chartConfig?.seriesName ?? ''}
+          variables={variables}
+          modified={Boolean(component.chartConfig?.seriesName)}
+          onChange={(value) => onPatch({ chartConfig: {
+            ...component.chartConfig,
+            seriesName: value || undefined } })}
+          onReset={() => onPatch({ chartConfig: {
+            ...component.chartConfig, seriesName: undefined } })} />
         <div className="field">
           <label htmlFor="prop-chart-format">Định dạng giá trị</label>
           <SelectField id="prop-chart-format"
@@ -8201,22 +8212,22 @@ function ChartEditor({ component, onPatch }: {
             <option value="compact">Gọn (1,5 Tr)</option>
           </SelectField>
         </div>
-        <div className="field">
-          <label htmlFor="prop-chart-xlabel">Nhãn trục X</label>
-          <TextField id="prop-chart-xlabel"
-            value={component.chartConfig?.xLabel ?? ''}
-            onChange={(e) => onPatch({ chartConfig: {
-              ...component.chartConfig,
-              xLabel: e.target.value || undefined } })} />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-chart-ylabel">Nhãn trục Y</label>
-          <TextField id="prop-chart-ylabel"
-            value={component.chartConfig?.yLabel ?? ''}
-            onChange={(e) => onPatch({ chartConfig: {
-              ...component.chartConfig,
-              yLabel: e.target.value || undefined } })} />
-        </div>
+        <FxTextRow id="prop-chart-xlabel" label="Nhãn trục X"
+          value={component.chartConfig?.xLabel ?? ''}
+          variables={variables}
+          modified={Boolean(component.chartConfig?.xLabel)}
+          onChange={(value) => onPatch({ chartConfig: {
+            ...component.chartConfig, xLabel: value || undefined } })}
+          onReset={() => onPatch({ chartConfig: {
+            ...component.chartConfig, xLabel: undefined } })} />
+        <FxTextRow id="prop-chart-ylabel" label="Nhãn trục Y"
+          value={component.chartConfig?.yLabel ?? ''}
+          variables={variables}
+          modified={Boolean(component.chartConfig?.yLabel)}
+          onChange={(value) => onPatch({ chartConfig: {
+            ...component.chartConfig, yLabel: value || undefined } })}
+          onReset={() => onPatch({ chartConfig: {
+            ...component.chartConfig, yLabel: undefined } })} />
         <div className="field">
           <label htmlFor="prop-chart-legend-pos">Vị trí chú giải</label>
           <SelectField id="prop-chart-legend-pos"

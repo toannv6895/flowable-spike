@@ -1834,7 +1834,7 @@ function renderComponent(
             { ...ctx.pageContext, temp: scope })}
           keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
         />
-      ) : <ChartView component={c} locale={ctx.locale} />;
+      ) : <ChartView component={c} locale={ctx.locale} values={scope} />;
     case 'validationPanel': {
       // Đúng trạng thái thật, kể cả lỗi required đang trống; form sạch
       // thì không banner thường trực.

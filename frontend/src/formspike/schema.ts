@@ -1653,7 +1653,8 @@ export interface FormComponent {
    *  boolean/số; nhãn/placeholder/mặc định chứa {{expr}} ngay trong
    *  giá trị. Runtime đánh giá qua resolveTemplateValue. */
   propertyExpressions?: Partial<Record<
-    'required' | 'visible' | 'enabled' | 'min' | 'max', string>>;
+    'required' | 'visible' | 'enabled' | 'min' | 'max' | 'pageSize',
+    string>>;
   /** Nút: hộp xác nhận trước khi chạy action. */
   confirm?: { title?: LocalizedText; message?: LocalizedText };
   /** Nút/field: chỉ hiện khi user thuộc một trong các group này. */
