@@ -1158,6 +1158,32 @@ describe('R54 deployConfigIssues chặn thiếu cấu hình', () => {
         datasource: { type: 'dataObject', definitionKey: 'loan' } },
     ] as never)).toEqual([]);
   });
+  it('R59 type cũ typed select/table thiếu key trần cũng bị chặn', () => {
+    const bad = deployConfigIssues([
+      { id: 't1', type: 'dataObjectSelect', variable: 'a',
+        label: { vi: 'Đối tượng cũ', en: 'DO' } },
+      { id: 't2', type: 'serviceModelSelect', variable: 'b',
+        label: { vi: 'Dịch vụ cũ', en: 'Svc' }, serviceKey: 'loan' },
+      { id: 't3', type: 'dataObjectTable', variable: 'c',
+        label: { vi: 'Bảng đối tượng', en: 'T' } },
+      { id: 't4', type: 'select', variable: 'd',
+        label: { vi: 'Dở dang', en: 'Half' }, operationKey: 'list' },
+      { id: 't5', type: 'select', variable: 'e',
+        label: { vi: 'Từ điển', en: 'Dict' },
+        datasource: { type: 'dictionary', dictionaryKey: '',
+          typeName: '' } },
+    ] as never);
+    expect(bad).toHaveLength(5);
+    expect(bad.map((i) => i.componentId))
+      .toEqual(['t1', 't2', 't3', 't4', 't5']);
+    expect(deployConfigIssues([
+      { id: 'g2', type: 'dataObjectSelect', variable: 'a',
+        label: { vi: 'OK', en: 'OK' }, definitionKey: 'loan' },
+      { id: 'g3', type: 'serviceModelSelect', variable: 'b',
+        label: { vi: 'OK', en: 'OK' }, serviceKey: 'loan',
+        operationKey: 'list' },
+    ] as never)).toEqual([]);
+  });
 });
 
 describe('R54 gộp Văn bản/Văn bản dài', () => {

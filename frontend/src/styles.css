@@ -7562,3 +7562,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .builder-palette-mode{grid-template-columns:1fr 1.25fr 1fr!important}
 .builder-palette-mode button.builder-palette-mode-btn{font-size:12px;padding:6px 2px;white-space:nowrap}
+
+/* R59 Work empty: bớt vùng trống — khung rỗng gọn, neo trên,
+   không kéo hết chiều cao viewport khi chưa có việc. */
+@media (min-width:901px){
+  .work-columns:has(.work-empty-detail){align-items:start}
+  .work-columns:has(.work-empty-detail) .work-listcol{
+    height:auto;max-height:calc(100dvh - 88px)}
+  .work-detailcol>.card.work-empty-detail{flex:0 1 auto;
+    min-height:300px;align-items:center}
+  .work-empty-detail .work-empty-state{min-height:0;
+    max-width:460px;padding:24px 20px}
+  .work-listcol .work-empty-state{min-height:0;padding:20px 12px}
+  .work-listcol .work-empty-icon{font-size:28px}
+  .work-empty-detail .work-empty-icon{font-size:32px}
+}

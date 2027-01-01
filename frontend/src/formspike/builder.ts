@@ -2759,6 +2759,42 @@ export function deployConfigIssues(
             message: `“${label}”: chưa chọn loại bản ghi `
               + '(Nguồn dữ liệu → Bản ghi).' });
         }
+        if (ds.type === 'dictionary'
+          && (blank(ds.dictionaryKey) || blank(ds.typeName))) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn từ điển/loại mục `
+              + '(Nguồn dữ liệu → Từ điển).' });
+        }
+        if (ds.type === 'registry' && blank(ds.sourceId)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn nguồn đăng ký `
+              + '(Nguồn dữ liệu → Nguồn đăng ký).' });
+        }
+      }
+      // R59: type cũ typed select/table không có datasource vẫn phải
+      // có key trần, nếu không deploy qua mà runtime trống lặng lẽ.
+      const dsType = ds && typeof ds.type === 'string' ? ds.type : '';
+      if ((c.type === 'dataObjectSelect' || c.type === 'dataObjectTable')
+        && dsType !== 'dataObject' && blank(c.definitionKey)) {
+        issues.push({ componentId: c.id, label,
+          message: `“${label}”: chưa chọn đối tượng dữ liệu `
+            + '(Nguồn dữ liệu → Đối tượng dữ liệu).' });
+      }
+      if ((c.type === 'serviceModelSelect'
+          || c.type === 'serviceModelTable')
+        && dsType !== 'serviceRegistry'
+        && (blank(c.serviceKey) || blank(c.operationKey))) {
+        issues.push({ componentId: c.id, label,
+          message: `“${label}”: chưa chọn dịch vụ/thao tác `
+            + '(Nguồn dữ liệu → Service).' });
+      }
+      // Select gốc khai key trần một nửa (serviceKey không operationKey
+      // hoặc ngược lại) là cấu hình dở dang, chặn rõ thay vì im lặng.
+      if (c.type === 'select' && dsType !== 'serviceRegistry'
+        && blank(c.serviceKey) !== blank(c.operationKey)) {
+        issues.push({ componentId: c.id, label,
+          message: `“${label}”: chưa chọn đủ dịch vụ/thao tác `
+            + '(Nguồn dữ liệu → Service).' });
       }
       const checkAction = (a: FormAction | undefined) => {
         if (!a) return;

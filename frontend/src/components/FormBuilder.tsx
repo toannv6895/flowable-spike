@@ -6944,6 +6944,27 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
   const setDatasource = (next: Datasource | undefined) => onPatch({ datasource: next });
   const [dragChoice, setDragChoice] = useState<number | null>(null);
   const [overChoice, setOverChoice] = useState<number | null>(null);
+  // R59: lỗi thiếu cấu hình ngay dưới hàng nguồn, đúng trường còn
+  // trống, thay vì chỉ chặn lúc deploy.
+  const dsBlank = (v: string | undefined) => !v || v.trim() === '';
+  const dsError = datasource?.type === 'dataObject'
+      && dsBlank(datasource.definitionKey)
+      && dsBlank(component.definitionKey)
+    ? 'Chưa chọn đối tượng dữ liệu — nhập mã định nghĩa để triển khai được.'
+    : datasource?.type === 'serviceRegistry'
+        && (dsBlank(datasource.serviceKey)
+          || dsBlank(datasource.operationKey))
+      ? 'Chưa chọn đủ dịch vụ/thao tác — nhập cả hai mã để triển khai được.'
+      : datasource?.type === 'masterData'
+          && dsBlank(datasource.collectionKey)
+        ? 'Chưa chọn bộ dữ liệu gốc — nhập mã bộ dữ liệu để triển khai được.'
+        : datasource?.type === 'dictionary'
+            && (dsBlank(datasource.dictionaryKey)
+              || dsBlank(datasource.typeName))
+          ? 'Chưa chọn đủ từ điển/loại mục để triển khai được.'
+          : datasource?.type === 'registry' && dsBlank(datasource.sourceId)
+            ? 'Chưa chọn nguồn đăng ký để triển khai được.'
+            : null;
   return (
     <div className="field">
       <label htmlFor="prop-ds-kind">{tr('formBuilder.datasource')}</label>
@@ -6977,6 +6998,10 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
         <option value="serviceRegistry">{tr('common.service')}</option>
         <option value="registry">{tr('dataSource.registry')}</option>
       </SelectField>
+      {dsError && (
+        <div className="builder-prop-error" role="alert"
+          data-ds-config-error>{dsError}</div>
+      )}
       {datasource?.type === 'static' && (
         <div style={{ marginTop: 8 }}>
           {datasource.options.map((option, index) => (
