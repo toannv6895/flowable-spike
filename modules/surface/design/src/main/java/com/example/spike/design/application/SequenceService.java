@@ -1,20 +1,34 @@
 package com.example.spike.design.application;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.example.spike.design.domain.DesignDefaults;
 import com.example.spike.design.api.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
 import com.example.spike.design.api.ModelTypes;
+import com.example.spike.design.infrastructure.persistence.DesignSequenceAllocationEntity;
+import com.example.spike.design.infrastructure.persistence.DesignSequenceAllocationRepository;
+import com.example.spike.design.infrastructure.persistence.DesignSequenceCounterEntity;
+import com.example.spike.design.infrastructure.persistence.DesignSequenceCounterRepository;
 import com.example.spike.design.infrastructure.persistence.DesignSequenceEntity;
 import com.example.spike.design.infrastructure.persistence.DesignSequenceRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Sequence registry + runtime ordering: named, tenant-scoped counters
@@ -57,24 +71,53 @@ public class SequenceService {
                            String formatPrefix, Integer formatDigits,
                            long start, long increment, Long max,
                            Map<String, Object> format,
-                           long usageCount) {
+                           long usageCount,
+                           String resetPeriod, String resetTimezone,
+                           String scopeMode, String formatPattern,
+                           String formatSuffix, Long minValue) {
+    }
+
+    /** One scope/period counter row, for Hub monitoring. */
+    public record Counter(String scopeKey, String periodKey,
+                          long nextValue, String updatedAt) {
     }
 
     public record Allocation(String key, String tenantId, long value,
                              List<Long> values, long nextValue,
                              long incrementBy,
                              String formattedValue,
-                             List<String> formattedValues) {
+                             List<String> formattedValues,
+                             String scopeKey, String periodKey) {
     }
 
     private final DesignSequenceRepository sequences;
+    private final DesignSequenceCounterRepository counters;
+    private final DesignSequenceAllocationRepository allocations;
     private final ModelReferenceScanner references;
+    private final ObjectProvider<PlatformTransactionManager> txManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private Clock clock = Clock.systemUTC();
 
     public SequenceService(DesignSequenceRepository sequences,
-                           ModelReferenceScanner references) {
+                           DesignSequenceCounterRepository counters,
+                           DesignSequenceAllocationRepository allocations,
+                           ModelReferenceScanner references,
+                           ObjectProvider<PlatformTransactionManager>
+                                   txManager) {
         this.sequences = sequences;
+        this.counters = counters;
+        this.allocations = allocations;
         this.references = references;
+        this.txManager = txManager;
+    }
+
+    /** Test seam: deterministic allocation instant (reset/format). */
+    public void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+    private Instant now() {
+        return Instant.now(clock);
     }
 
     @Transactional
@@ -117,16 +160,19 @@ public class SequenceService {
                     definition.increment(), definition.max(),
                     definition.cycle(), definition.prefix(),
                     definition.digits(), definition.start(),
-                    Instant.now());
+                    now());
+            applyExtended(entity, definition);
+            counters.deleteBySequenceId(entity.getId());
             return view(tenant, sequences.save(entity));
         }
         DesignSequenceEntity entity = new DesignSequenceEntity(tenant, key,
                 definition.name(), definition.start(),
-                definition.increment(), Instant.now());
+                definition.increment(), now());
         entity.define(definition.name(), definition.start(),
                 definition.increment(), definition.max(),
                 definition.cycle(), definition.prefix(),
-                definition.digits(), Instant.now());
+                definition.digits(), now());
+        applyExtended(entity, definition);
         return view(tenant, sequences.save(entity));
     }
 
@@ -152,8 +198,24 @@ public class SequenceService {
         entity.redefine(definition.name(), definition.start(),
                 definition.increment(), definition.max(),
                 definition.cycle(), definition.prefix(),
-                definition.digits(), resetTo, Instant.now());
-        return view(tenant, sequences.save(entity));
+                definition.digits(), resetTo, now());
+        applyExtended(entity, definition);
+        sequences.save(entity);
+        if (body != null && body.path("reset").asBoolean(false)) {
+            counters.deleteBySequenceId(entity.getId());
+        } else if (resetTo != null) {
+            String period = periodKey(entity, now());
+            long resetValue = resetTo;
+            var counter = counters
+                    .findBySequenceIdAndScopeKeyAndPeriodKey(
+                            entity.getId(), "", period)
+                    .orElseGet(() -> new DesignSequenceCounterEntity(
+                            entity.getId(), "", period, resetValue,
+                            now()));
+            counter.setCurrentValue(resetTo, now());
+            counters.save(counter);
+        }
+        return view(tenant, entity);
     }
 
     /**
@@ -196,6 +258,18 @@ public class SequenceService {
         if (sequence.formatPrefix() != null) {
             format.put("prefix", sequence.formatPrefix());
         }
+        if (sequence.formatSuffix() != null) {
+            format.put("suffix", sequence.formatSuffix());
+        }
+        if (sequence.formatPattern() != null) {
+            format.put("pattern", sequence.formatPattern());
+        }
+        if (sequence.minValue() != null) {
+            snapshot.put("min", sequence.minValue());
+        }
+        snapshot.put("resetPeriod", sequence.resetPeriod());
+        snapshot.put("resetTimezone", sequence.resetTimezone());
+        snapshot.put("scopeMode", sequence.scopeMode());
         return snapshot;
     }
 
@@ -219,26 +293,34 @@ public class SequenceService {
             throw new DesignException(ErrorCodes.MODEL_IN_USE, 409,
                     "Sequence '" + key + "' is referenced by " + refs);
         }
-        entity.setDeleted(true, Instant.now());
+        entity.setDeleted(true, now());
         sequences.save(entity);
         return Map.of("key", key, "tenantId", entity.getTenantId(),
                 "deleted", true);
     }
 
     /** Allocates the next single value (runtime ordering entry point). */
-    @Transactional
     public Allocation next(String tenantId, String key) {
-        return allocate(tenantId, key, 1);
+        return allocate(tenantId, key, 1, null);
+    }
+
+    /** Allocates in a generic scope (branch, document type, ...). */
+    public Allocation next(String tenantId, String key, String scope) {
+        return allocate(tenantId, key, 1, scope);
     }
 
     /** Allocates {@code count} consecutive values in one locked step. */
-    @Transactional
     public Allocation nextBatch(String tenantId, String key, int count) {
+        return nextBatch(tenantId, key, count, null);
+    }
+
+    public Allocation nextBatch(String tenantId, String key, int count,
+                                String scope) {
         if (count < 1 || count > MAX_BATCH) {
             throw new DesignException(ErrorCodes.INVALID, 400,
                     "Field 'count' must be between 1 and " + MAX_BATCH);
         }
-        return allocate(tenantId, key, count);
+        return allocate(tenantId, key, count, scope);
     }
 
     /**
@@ -247,10 +329,29 @@ public class SequenceService {
      * {@code DESIGN_SEQUENCE_UNDEFINED}, like an undefined security
      * policy, instead of silently starting without a number.
      */
-    @Transactional
     public Allocation nextRequired(String tenantId, String key) {
+        return nextRequired(tenantId, key, null);
+    }
+
+    public Allocation nextRequired(String tenantId, String key,
+                                   String scope) {
         requireDefined(tenantId, key);
-        return allocate(tenant(tenantId), key, 1);
+        return allocate(tenant(tenantId), key, 1, scope);
+    }
+
+    /** Counter rows for Hub monitoring (scope/period/next value). */
+    @Transactional(readOnly = true)
+    public List<Counter> counters(String tenantId, String key) {
+        String tenant = tenant(tenantId);
+        DesignSequenceEntity entity = require(tenant, key);
+        return counters
+                .findBySequenceIdOrderByScopeKeyAscPeriodKeyAsc(
+                        entity.getId())
+                .stream()
+                .map(c -> new Counter(c.getScopeKey(), c.getPeriodKey(),
+                        entity.wrapCursor(c.getCurrentValue()),
+                        c.getUpdatedAt().toString()))
+                .toList();
     }
 
     /** Fail-closed definition check without allocating a value. */
@@ -269,28 +370,218 @@ public class SequenceService {
         }
     }
 
-    private Allocation allocate(String tenantId, String key, int count) {
+    /**
+     * Allocation persists across caller transactions [docs]: it runs
+     * in its own short transaction, so a caller rollback leaves a gap
+     * instead of re-issuing the value, and the row lock is released
+     * immediately. Without a transaction manager (unit tests) it runs
+     * inline.
+     */
+    private Allocation allocate(String tenantId, String key, int count,
+                                String scope) {
+        PlatformTransactionManager manager =
+                txManager == null ? null : txManager.getIfAvailable();
+        if (manager == null
+                || org.springframework.transaction.support
+                        .TransactionSynchronizationManager
+                        .isActualTransactionActive()) {
+            // Inside an engine/caller transaction (sequence task,
+            // seq bean): join it. REQUIRES_NEW would need a second
+            // pool connection while the caller holds one — 30 such
+            // jobs deadlock the pool, and a caller-held definition
+            // lock would self-deadlock. Trade-off: rollback also
+            // rolls the number back (no gap, still unique).
+            return allocateInTransaction(tenantId, key, count, scope);
+        }
+        TransactionTemplate template = new TransactionTemplate(manager);
+        template.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template.execute(status -> allocateInTransaction(
+                tenantId, key, count, scope));
+    }
+
+    private Allocation allocateInTransaction(String tenantId, String key,
+                                             int count, String scope) {
         String tenant = tenant(tenantId);
-        ensureSeed(tenant);
+        ensureSeedSafely(tenant);
         DesignSequenceEntity entity = requireLocked(tenant, key);
+        String scopeKey = validateScope(entity, scope);
+        Instant instant = now();
+        String period = periodKey(entity, instant);
+        var counter = counters
+                .findBySequenceIdAndScopeKeyAndPeriodKey(
+                        entity.getId(), scopeKey, period)
+                .orElseGet(() -> counters.save(
+                        new DesignSequenceCounterEntity(entity.getId(),
+                                scopeKey, period,
+                                initialCursor(entity, scopeKey, period),
+                                instant)));
         List<Long> values;
         try {
-            values = entity.allocateValues(count, Instant.now());
+            values = entity.allocateValuesFrom(
+                    counter.getCurrentValue(), count);
         } catch (IllegalStateException e) {
             throw new DesignException(ErrorCodes.SEQUENCE_EXHAUSTED, 422,
                     e.getMessage());
         }
-        sequences.save(entity);
-        List<String> formatted = values.stream().map(entity::format)
+        counter.setCurrentValue(entity.pendingCursor(), instant);
+        counters.save(counter);
+        if (scopeKey.isEmpty() && period.isEmpty()) {
+            entity.setCurrentValueMirror(entity.pendingCursor(),
+                    instant);
+            sequences.save(entity);
+        }
+        List<String> formatted = values.stream()
+                .map(v -> render(entity, v, scopeKey, instant))
                 .toList();
+        for (int i = 0; i < values.size(); i++) {
+            allocations.save(new DesignSequenceAllocationEntity(
+                    tenant, key, scopeKey, period, values.get(i),
+                    formatted.get(i), instant));
+        }
         return new Allocation(key, tenant, values.get(0), values,
-                entity.nextValue(), entity.getIncrementBy(),
-                formatted.get(0), formatted);
+                entity.wrapCursor(entity.pendingCursor()),
+                entity.getIncrementBy(), formatted.get(0), formatted,
+                scopeKey, period);
+    }
+
+    /** Legacy default counter seeds from the definition row cursor. */
+    private long initialCursor(DesignSequenceEntity entity,
+                               String scopeKey, String period) {
+        if (scopeKey.isEmpty() && period.isEmpty()) {
+            return entity.getCurrentValue();
+        }
+        return entity.getStartValue();
+    }
+
+    private String validateScope(DesignSequenceEntity entity,
+                                 String scope) {
+        String scopeKey = scope == null ? "" : scope.trim();
+        if (scopeKey.length() > 128
+                || scopeKey.chars().anyMatch(c -> c < 0x20)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field 'scope' must be at most 128 characters");
+        }
+        switch (entity.getScopeMode()) {
+            case "REQUIRED" -> {
+                if (scopeKey.isEmpty()) {
+                    throw new DesignException(ErrorCodes.INVALID, 400,
+                            "Sequence '" + entity.getSequenceKey()
+                                    + "' requires a scope");
+                }
+            }
+            case "OPTIONAL" -> {
+                // any scope, including empty, is its own counter
+            }
+            default -> {
+                if (!scopeKey.isEmpty()) {
+                    throw new DesignException(ErrorCodes.INVALID, 400,
+                            "Sequence '" + entity.getSequenceKey()
+                                    + "' does not accept a scope");
+                }
+            }
+        }
+        return scopeKey;
+    }
+
+    /** Lazy period key in the definition timezone; '' = no reset. */
+    private String periodKey(DesignSequenceEntity entity,
+                             Instant instant) {
+        LocalDate date = ZonedDateTime.ofInstant(instant,
+                ZoneId.of(entity.getResetTimezone())).toLocalDate();
+        return switch (entity.getResetPeriod()) {
+            case "DAY" -> date.toString();
+            case "MONTH" -> date.toString().substring(0, 7);
+            case "YEAR" -> Integer.toString(date.getYear());
+            default -> "";
+        };
+    }
+
+    private static final Pattern TOKEN =
+            Pattern.compile("\\{([^{}]+)\\}");
+
+    /** Renders pattern/prefix tokens; validated at definition time. */
+    private String render(DesignSequenceEntity entity, long value,
+                          String scopeKey, Instant instant) {
+        String pattern = entity.getFormatPattern();
+        if (pattern == null) {
+            String prefix = entity.getFormatPrefix() == null
+                    ? "" : renderTokens(entity, entity.getFormatPrefix(),
+                            value, scopeKey, instant, false);
+            String digits = entity.getFormatDigits() == null
+                    || entity.getFormatDigits() <= 0
+                    ? Long.toString(value)
+                    : String.format("%0" + entity.getFormatDigits() + "d",
+                            value);
+            String suffix = entity.getFormatSuffix() == null
+                    ? "" : renderTokens(entity, entity.getFormatSuffix(),
+                            value, scopeKey, instant, false);
+            return prefix + digits + suffix;
+        }
+        return renderTokens(entity, pattern, value, scopeKey, instant,
+                true);
+    }
+
+    private String renderTokens(DesignSequenceEntity entity,
+                                String text, long value, String scopeKey,
+                                Instant instant, boolean seqAllowed) {
+        LocalDate date = ZonedDateTime.ofInstant(instant,
+                ZoneId.of(entity.getResetTimezone())).toLocalDate();
+        Matcher matcher = TOKEN.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (matcher.find()) {
+            String token = matcher.group(1);
+            if (!token.equals(token.trim())) {
+                throw new DesignException(ErrorCodes.INVALID, 400,
+                        "Format token must not contain"
+                        + " spaces: {" + token + "}");
+            }
+            String replacement = switch (token) {
+                case "yyyy" -> String.format("%04d", date.getYear());
+                case "yy" -> String.format("%02d", date.getYear() % 100);
+                case "MM" -> String.format("%02d", date.getMonthValue());
+                case "dd" -> String.format("%02d", date.getDayOfMonth());
+                case "scope" -> scopeKey;
+                case "seq" -> seqAllowed
+                        ? padded(entity, value, null) : matcher.group(0);
+                default -> {
+                    if (seqAllowed && token.startsWith("seq:")) {
+                        yield padded(entity, value,
+                                Integer.parseInt(token.substring(4)));
+                    }
+                    yield matcher.group(0);
+                }
+            };
+            matcher.appendReplacement(out,
+                    Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(out);
+        return out.toString();
+    }
+
+    private String padded(DesignSequenceEntity entity, long value,
+                          Integer width) {
+        int digits = width != null ? width
+                : entity.getFormatDigits() == null
+                        ? 0 : entity.getFormatDigits();
+        return digits <= 0 ? Long.toString(value)
+                : String.format("%0" + digits + "d", value);
+    }
+
+    private void applyExtended(DesignSequenceEntity entity,
+                               Definition definition) {
+        entity.redefineExtended(definition.resetPeriod(),
+                definition.resetTimezone(), definition.scopeMode(),
+                definition.formatPattern());
+        entity.setFormatSuffix(definition.suffix());
+        entity.setMinValue(definition.min());
     }
 
     private record Definition(String name, long start, long increment,
                               Long max, boolean cycle, String prefix,
-                              Integer digits) {
+                              Integer digits, String suffix, Long min,
+                              String resetPeriod, String resetTimezone,
+                              String scopeMode, String formatPattern) {
     }
 
     /** Parses + validates a definition body over an optional base. */
@@ -302,9 +593,9 @@ public class SequenceService {
         long increment = longField(body, "increment",
                 longField(body, "incrementBy",
                         base == null ? 1L : base.getIncrementBy()));
-        if (increment <= 0) {
+        if (increment == 0) {
             throw new DesignException(ErrorCodes.INVALID, 400,
-                    "Field 'increment' must be positive");
+                    "Field 'increment' must not be zero");
         }
         Long max = base == null ? null : base.getMaxValue();
         if (body != null && body.has("max")) {
@@ -346,11 +637,200 @@ public class SequenceService {
             throw new DesignException(ErrorCodes.INVALID, 400,
                     "Field 'format.digits' must be between 1 and 18");
         }
+        String suffix = base == null ? null : base.getFormatSuffix();
+        String pattern = base == null ? null : base.getFormatPattern();
+        if (format != null && format.isObject()) {
+            if (format.has("suffix")) {
+                suffix = format.hasNonNull("suffix")
+                        ? text(format, "suffix") : null;
+            }
+            if (format.has("pattern")) {
+                pattern = format.hasNonNull("pattern")
+                        ? text(format, "pattern") : null;
+            }
+        }
+        if (body != null && body.has("formatSuffix")) {
+            suffix = body.hasNonNull("formatSuffix")
+                    ? text(body, "formatSuffix") : null;
+        }
+        if (body != null && body.has("formatPattern")) {
+            pattern = body.hasNonNull("formatPattern")
+                    ? text(body, "formatPattern") : null;
+        }
+        Long min = base == null ? null : base.getMinValue();
+        if (body != null && body.has("min")) {
+            min = body.hasNonNull("min")
+                    ? longField(body, "min", 0L) : null;
+        } else if (body != null && body.has("minValue")) {
+            min = body.hasNonNull("minValue")
+                    ? longField(body, "minValue", 0L) : null;
+        }
+        if (increment < 0 && (min == null || min >= start)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Descending sequence requires 'min' below start");
+        }
+        if ((prefix != null && prefix.length() > 255)
+                || (suffix != null && suffix.length() > 255)
+                || (pattern != null && pattern.length() > 255)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Format prefix/suffix/pattern must be at most"
+                            + " 255 characters");
+        }
+        if (min != null && min > start) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field 'min' must be <= start (" + start + ")");
+        }
+        String resetPeriod = enumField(body, "resetPeriod",
+                base == null ? "NONE" : base.getResetPeriod(),
+                java.util.Set.of("NONE", "DAY", "MONTH", "YEAR"));
+        String resetTimezone = body != null
+                && body.hasNonNull("resetTimezone")
+                ? text(body, "resetTimezone")
+                : base == null ? "Asia/Ho_Chi_Minh"
+                        : base.getResetTimezone();
+        try {
+            ZoneId.of(resetTimezone);
+        } catch (RuntimeException e) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field 'resetTimezone' must be a valid timezone");
+        }
+        String scopeMode = enumField(body, "scopeMode",
+                base == null ? "NONE" : base.getScopeMode(),
+                java.util.Set.of("NONE", "OPTIONAL", "REQUIRED"));
+        validatePattern(pattern, prefix, suffix, resetPeriod, scopeMode);
         String name = body != null && body.has("name")
                 ? text(body, "name")
                 : base == null ? null : base.getName();
         return new Definition(name, start, increment, max, cycle,
-                prefix, digits);
+                prefix, digits, suffix, min, resetPeriod, resetTimezone,
+                scopeMode, pattern);
+    }
+
+    private String enumField(JsonNode body, String field,
+                             String fallback,
+                             java.util.Set<String> allowed) {
+        if (body == null || !body.hasNonNull(field)) {
+            return fallback;
+        }
+        String value = text(body, field);
+        String normalised = value == null ? ""
+                : value.trim().toUpperCase(java.util.Locale.ROOT);
+        // Friendly aliases from the reference pattern vocabulary.
+        normalised = switch (normalised) {
+            case "DAILY" -> "DAY";
+            case "MONTHLY" -> "MONTH";
+            case "YEARLY" -> "YEAR";
+            default -> normalised;
+        };
+        if (!allowed.contains(normalised)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field '" + field + "' must be one of " + allowed);
+        }
+        return normalised;
+    }
+
+    /**
+     * Fail-closed format validation: unknown tokens, a pattern
+     * without exactly one {seq}, a reset period whose date token is
+     * missing (formatted values would repeat across periods) and a
+     * {scope} token without a scope mode are all rejected at
+     * definition time, never at allocation time.
+     */
+    private void validatePattern(String pattern, String prefix,
+                                 String suffix, String resetPeriod,
+                                 String scopeMode) {
+        validateTokens(prefix, false);
+        validateTokens(suffix, false);
+        if (pattern != null) {
+            int seqCount = validateTokens(pattern, true);
+            if (seqCount != 1) {
+                throw new DesignException(ErrorCodes.INVALID, 400,
+                        "Field 'format.pattern' must contain exactly"
+                                + " one {seq} token");
+            }
+        }
+        String effective = pattern != null ? pattern
+                : (prefix == null ? "" : prefix)
+                        + (suffix == null ? "" : suffix);
+        if ("YEAR".equals(resetPeriod)
+                && !effective.contains("{yyyy}")
+                && !effective.contains("{yy}")) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Yearly reset requires a {yyyy} token in the"
+                            + " format so values stay unique");
+        }
+        if ("MONTH".equals(resetPeriod)
+                && !(effective.contains("{yyyy}")
+                        && effective.contains("{MM}"))) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Monthly reset requires {yyyy} and {MM} tokens"
+                            + " in the format");
+        }
+        if ("DAY".equals(resetPeriod)
+                && !(effective.contains("{yyyy}")
+                        && effective.contains("{MM}")
+                        && effective.contains("{dd}"))) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Daily reset requires {yyyy}, {MM} and {dd}"
+                            + " tokens in the format");
+        }
+        if (effective.contains("{scope}")
+                && "NONE".equals(scopeMode)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Format uses {scope} but scopeMode is NONE");
+        }
+    }
+
+    /** Returns the {seq} count; unknown tokens fail closed. */
+    private int validateTokens(String text, boolean seqAllowed) {
+        if (text == null) {
+            return 0;
+        }
+        int seqCount = 0;
+        Matcher matcher = TOKEN.matcher(text);
+        StringBuffer rest = new StringBuffer();
+        while (matcher.find()) {
+            String token = matcher.group(1);
+            if (!token.equals(token.trim())) {
+                throw new DesignException(ErrorCodes.INVALID, 400,
+                        "Format token must not contain"
+                        + " spaces: {" + token + "}");
+            }
+            boolean seq = token.equals("seq")
+                    || token.startsWith("seq:");
+            if (seq && token.startsWith("seq:")) {
+                try {
+                    int width = Integer.parseInt(token.substring(4));
+                    if (width < 1 || width > 18) {
+                        throw new NumberFormatException();
+                    }
+                } catch (NumberFormatException e) {
+                    throw new DesignException(ErrorCodes.INVALID, 400,
+                            "Token {seq:N} needs N between 1 and 18");
+                }
+            }
+            if (!java.util.Set.of("yyyy", "yy", "MM", "dd", "scope")
+                    .contains(token) && !seq) {
+                throw new DesignException(ErrorCodes.INVALID, 400,
+                        "Unknown format token {" + token + "}");
+            }
+            if (seq) {
+                if (!seqAllowed) {
+                    throw new DesignException(ErrorCodes.INVALID, 400,
+                            "{seq} belongs in format.pattern, not in"
+                                    + " prefix/suffix");
+                }
+                seqCount++;
+            }
+            matcher.appendReplacement(rest, "");
+        }
+        matcher.appendTail(rest);
+        if (rest.toString().contains("{")
+                || rest.toString().contains("}")) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Format contains an unbalanced brace");
+        }
+        return seqCount;
     }
 
     /**
@@ -364,10 +844,38 @@ public class SequenceService {
             return;
         }
         DesignSequenceEntity entity = new DesignSequenceEntity(tenant,
-                SEED_KEY, SEED_NAME, 1L, 1L, Instant.now());
+                SEED_KEY, SEED_NAME, 1L, 1L, now());
         entity.define(SEED_NAME, 1L, 1L, 9999L, true, "Case-", 4,
-                Instant.now());
+                now());
         sequences.save(entity);
+    }
+
+    /**
+     * Seed creation races under concurrent first allocations: the
+     * insert runs in its own transaction and a unique-violation
+     * (another node won) is success, not an allocation failure.
+     */
+    private void ensureSeedSafely(String tenant) {
+        if (sequences.findByTenantIdAndSequenceKey(tenant, SEED_KEY)
+                .isPresent()) {
+            return;
+        }
+        PlatformTransactionManager manager =
+                txManager == null ? null : txManager.getIfAvailable();
+        try {
+            if (manager == null) {
+                ensureSeed(tenant);
+                return;
+            }
+            TransactionTemplate template =
+                    new TransactionTemplate(manager);
+            template.setPropagationBehavior(
+                    TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            template.executeWithoutResult(status -> ensureSeed(tenant));
+        } catch (org.springframework.dao.DataIntegrityViolationException
+                race) {
+            // Another allocation seeded first; proceed to lock.
+        }
     }
 
     private DesignSequenceEntity require(String tenant, String key) {
@@ -424,6 +932,12 @@ public class SequenceService {
         if (e.getFormatPrefix() != null) {
             format.put("prefix", e.getFormatPrefix());
         }
+        if (e.getFormatSuffix() != null) {
+            format.put("suffix", e.getFormatSuffix());
+        }
+        if (e.getFormatPattern() != null) {
+            format.put("pattern", e.getFormatPattern());
+        }
         return new Sequence(e.getSequenceKey(), e.getTenantId(),
                 e.getName(), e.getStartValue(), e.getIncrementBy(),
                 e.nextValue(), e.getVersion(),
@@ -432,7 +946,10 @@ public class SequenceService {
                 e.getStartValue(), e.getIncrementBy(), e.getMaxValue(),
                 format,
                 references.usageCount(tenant, ModelTypes.SEQUENCE,
-                        e.getSequenceKey()));
+                        e.getSequenceKey()),
+                e.getResetPeriod(), e.getResetTimezone(),
+                e.getScopeMode(), e.getFormatPattern(),
+                e.getFormatSuffix(), e.getMinValue());
     }
 
     private String tenant(String tenantId) {

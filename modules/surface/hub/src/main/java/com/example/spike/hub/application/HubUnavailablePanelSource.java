@@ -4,10 +4,9 @@ import com.example.spike.hub.domain.HubConstants;
 import org.springframework.stereotype.Component;
 
 /**
- * Action Instances + Sequence Values panels [docs]: the action
- * module stores definitions only (no execution-instance table)
- * and there is no sequence-value store in the codebase
- * [observed at a650c2c]. Both panels therefore report
+ * Action Instances panel [docs]: the action module stores
+ * definitions only (no execution-instance table). The panel
+ * therefore reports
  * {@code sourceAvailable:false} with an empty list instead of
  * fabricating rows; wiring a real producer is carry-over.
  */
@@ -22,11 +21,6 @@ class HubUnavailablePanelSource implements HubPanelSource {
 
     private HubUnavailablePanelSource(String panel) {
         this.panel = panel;
-    }
-
-    static HubUnavailablePanelSource sequenceValues() {
-        return new HubUnavailablePanelSource(
-                HubConstants.PANEL_SEQUENCE_VALUES);
     }
 
     @Override

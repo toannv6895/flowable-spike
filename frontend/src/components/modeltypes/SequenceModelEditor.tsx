@@ -1,6 +1,6 @@
 import { t as tr } from '../../i18n';
 import { useState } from 'react';
-import { Button, Input, InputNumber, Switch } from 'antd';
+import { Button, Input, InputNumber, Select, Switch } from 'antd';
 import { NumberOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
@@ -23,7 +23,8 @@ export function SequenceModelEditor({ identity, modelKey, modelName,
   const previewBase = current != null && current >= (c.start ?? 1)
     ? current + (c.increment ?? 1) : (c.start ?? 1);
   const preview = [0, 1, 2].map((i) => formatSequenceValue(
-    previewBase + i * (c.increment ?? 1), format.prefix, format.digits));
+    previewBase + i * (c.increment ?? 1), format.prefix, format.digits,
+    format.suffix, format.pattern));
 
   const issueNext = async () => {
     setIssuing(true);
@@ -58,7 +59,7 @@ export function SequenceModelEditor({ identity, modelKey, modelName,
             onChange={(v) => state.patch({ start: v ?? 1 })} />
         </Field>
         <Field label={tr('modelTypes.increment')}>
-          <InputNumber aria-label={tr('modelTypes.increment')} min={1} value={c.increment}
+          <InputNumber aria-label={tr('modelTypes.increment')} value={c.increment}
             style={{ width: '100%' }}
             onChange={(v) => state.patch({ increment: v ?? 1 })} />
         </Field>
@@ -84,10 +85,62 @@ export function SequenceModelEditor({ identity, modelKey, modelName,
               format: { ...format, digits: v ?? null },
             })} />
         </Field>
+        <Field label={tr('modelTypes.minValue')}>
+          <InputNumber aria-label={tr('modelTypes.minValue')}
+            value={c.min ?? undefined} style={{ width: '100%' }}
+            placeholder="—"
+            onChange={(v) => state.patch({ min: v ?? null })} />
+        </Field>
+        <Field label={tr('modelTypes.suffix')}>
+          <Input aria-label={tr('modelTypes.suffix')}
+            value={format.suffix ?? ''}
+            onChange={(e) => state.patch({
+              format: { ...format, suffix: e.target.value },
+            })} />
+        </Field>
+        <Field label={tr('modelTypes.formatPattern')}>
+          <Input aria-label={tr('modelTypes.formatPattern')}
+            value={format.pattern ?? ''}
+            placeholder="HD-{yyyy}-{seq:6}"
+            onChange={(e) => state.patch({
+              format: { ...format,
+                pattern: e.target.value || null },
+            })} />
+        </Field>
+        <Field label={tr('modelTypes.resetPeriod')}>
+          <Select aria-label={tr('modelTypes.resetPeriod')}
+            value={c.resetPeriod ?? 'NONE'} style={{ width: '100%' }}
+            onChange={(resetPeriod) => state.patch({ resetPeriod })}
+            options={[
+              { value: 'NONE', label: tr('modelTypes.resetNone') },
+              { value: 'DAY', label: tr('modelTypes.resetDay') },
+              { value: 'MONTH', label: tr('modelTypes.resetMonth') },
+              { value: 'YEAR', label: tr('modelTypes.resetYear') },
+            ]} />
+        </Field>
+        <Field label={tr('modelTypes.resetTimezone')}>
+          <Input aria-label={tr('modelTypes.resetTimezone')}
+            value={c.resetTimezone ?? 'Asia/Ho_Chi_Minh'}
+            onChange={(e) => state.patch({
+              resetTimezone: e.target.value })} />
+        </Field>
+        <Field label={tr('modelTypes.scopeMode')}>
+          <Select aria-label={tr('modelTypes.scopeMode')}
+            value={c.scopeMode ?? 'NONE'} style={{ width: '100%' }}
+            onChange={(scopeMode) => state.patch({ scopeMode })}
+            options={[
+              { value: 'NONE', label: tr('modelTypes.scopeNone') },
+              { value: 'OPTIONAL',
+                label: tr('modelTypes.scopeOptional') },
+              { value: 'REQUIRED',
+                label: tr('modelTypes.scopeRequired') },
+            ]} />
+        </Field>
         <Field label={tr('common.current')}>
           <span className="badge" aria-label={tr('modelTypes.currentValue')}>
             {current != null
-              ? formatSequenceValue(current, format.prefix, format.digits)
+              ? formatSequenceValue(current, format.prefix, format.digits,
+                  format.suffix, format.pattern)
               : '—'}
           </span>
         </Field>

@@ -466,8 +466,15 @@ public class CmmnRuntimeService
                 // as the configured variable (observed
                 // casesequencevariablename) and as businessKey when
                 // the caller did not supply one [own-decision].
-                sequenceValue = sequencePort
-                        .nextFormattedValue(tenantId, caseSequence.key());
+                String scope = null;
+                if (caseSequence.scopeVariable() != null
+                        && startVariables.get(
+                                caseSequence.scopeVariable())
+                                instanceof String scopeText) {
+                    scope = scopeText;
+                }
+                sequenceValue = sequencePort.nextFormattedValue(
+                        tenantId, caseSequence.key(), scope);
                 startVariables.put(caseSequence.variable(),
                         sequenceValue);
                 if (businessKey == null) {
@@ -2051,7 +2058,8 @@ public class CmmnRuntimeService
                 : tenantId;
     }
 
-    private record CaseSequence(String key, String variable) {
+    private record CaseSequence(String key, String variable,
+                                String scopeVariable) {
     }
 
     /**
@@ -2105,7 +2113,13 @@ public class CmmnRuntimeService
         if (variable == null || !variable.matches("[A-Za-z_]\\w*")) {
             variable = "sequenceValue";
         }
-        return new CaseSequence(key.trim(), variable);
+        String scopeVariable = firstText(caseProps,
+                "sequenceScopeVariable");
+        if (scopeVariable != null
+                && !scopeVariable.matches("[A-Za-z_]\\w*")) {
+            scopeVariable = null;
+        }
+        return new CaseSequence(key.trim(), variable, scopeVariable);
     }
 
     private String referenceKey(JsonNode props, String field) {

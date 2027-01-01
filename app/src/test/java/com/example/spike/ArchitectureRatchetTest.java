@@ -525,7 +525,7 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.engineshared.api.DesignSecurityPolicyPort",
                     Set.of("engineshared", "cmmn", "design")),
             Map.entry("com.example.spike.engineshared.api.SequencePort",
-                    Set.of("engineshared", "cmmn", "design")),
+                    Set.of("engineshared", "bpmn", "cmmn", "design")),
             Map.entry("com.example.spike.engineshared.api.ModelRegistryPort",
                     Set.of("engineshared", "design")),
             Map.entry("com.example.spike.engineshared.api.DecisionServiceCatalogPort",

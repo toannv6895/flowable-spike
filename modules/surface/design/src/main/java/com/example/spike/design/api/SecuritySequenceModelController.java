@@ -186,8 +186,10 @@ public class SecuritySequenceModelController {
         String tenantId = read(user, tenant, groups).effectiveTenant();
         int count = body != null && body.hasNonNull("count")
                 ? body.get("count").asInt(1) : 1;
-        return count == 1 ? sequences.next(tenantId, key)
-                : sequences.nextBatch(tenantId, key, count);
+        String scope = body != null && body.hasNonNull("scope")
+                ? body.get("scope").asText() : null;
+        return count == 1 ? sequences.next(tenantId, key, scope)
+                : sequences.nextBatch(tenantId, key, count, scope);
     }
 
     static Map<String, Object> securityView(
@@ -245,6 +247,10 @@ public class SecuritySequenceModelController {
         view.put("formatPrefix", sequence.formatPrefix());
         view.put("formatDigits", sequence.formatDigits());
         view.put("currentValue", sequence.currentValue());
+        view.put("min", sequence.minValue());
+        view.put("resetPeriod", sequence.resetPeriod());
+        view.put("resetTimezone", sequence.resetTimezone());
+        view.put("scopeMode", sequence.scopeMode());
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("key", sequence.key());
         content.put("name", sequence.name());
@@ -253,6 +259,12 @@ public class SecuritySequenceModelController {
         content.put("max", sequence.max());
         content.put("cycle", sequence.cycle());
         content.put("format", sequence.format());
+        if (sequence.minValue() != null) {
+            content.put("min", sequence.minValue());
+        }
+        content.put("resetPeriod", sequence.resetPeriod());
+        content.put("resetTimezone", sequence.resetTimezone());
+        content.put("scopeMode", sequence.scopeMode());
         view.put("content", content);
         return view;
     }

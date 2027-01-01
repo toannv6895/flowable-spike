@@ -73,8 +73,12 @@ export interface SecurityContent {
 
 export interface SequenceContent {
   key: string; name: string; start: number; increment: number;
-  max?: number | null; cycle: boolean;
-  format: { digits?: number | null; prefix?: string | null };
+  max?: number | null; min?: number | null; cycle: boolean;
+  resetPeriod?: string; resetTimezone?: string; scopeMode?: string;
+  format: {
+    digits?: number | null; prefix?: string | null;
+    suffix?: string | null; pattern?: string | null;
+  };
   [extra: string]: unknown;
 }
 
@@ -286,11 +290,33 @@ export function defaultContent(
 /** Preview chuỗi sequence đã format (khớp backend prefix + zero-pad). */
 export function formatSequenceValue(
   value: number, prefix?: string | null, digits?: number | null,
+  suffix?: string | null, pattern?: string | null,
+  now: Date = new Date(),
 ): string {
-  const raw = String(Math.trunc(value));
-  const padded = digits && digits > raw.length
-    ? raw.padStart(digits, '0') : raw;
-  return `${prefix ?? ''}${padded}`;
+  const pad = (width?: number | null) => {
+    const raw = String(Math.trunc(value));
+    return width && width > raw.length
+      ? raw.padStart(width, '0') : raw;
+  };
+  const tokens = (text: string, seqAllowed: boolean) =>
+    text.replace(/\{([^{}]+)\}/g, (whole, token: string) => {
+      switch (token.trim()) {
+        case 'yyyy': return String(now.getFullYear());
+        case 'yy': return String(now.getFullYear() % 100)
+          .padStart(2, '0');
+        case 'MM': return String(now.getMonth() + 1).padStart(2, '0');
+        case 'dd': return String(now.getDate()).padStart(2, '0');
+        case 'scope': return '…';
+        case 'seq': return seqAllowed ? pad(digits) : whole;
+        default: {
+          const m = /^seq:(\d+)$/.exec(token.trim());
+          return seqAllowed && m ? pad(Number(m[1])) : whole;
+        }
+      }
+    });
+  if (pattern) return tokens(pattern, true);
+  return `${tokens(prefix ?? '', false)}${pad(digits)}`
+    + `${tokens(suffix ?? '', false)}`;
 }
 
 export const csvToList = (value: string): string[] =>
