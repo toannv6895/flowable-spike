@@ -1,7 +1,7 @@
 # Element Registry
 
-Metadata thuần (không React/antd/renderer) cho 98 `ComponentType`
-(97 palette + `hidden`): một nguồn cho palette/properties/docs/validator/
+Metadata thuần (không React/antd/renderer) cho 100 `ComponentType`
+(99 palette + `hidden`): một nguồn cho palette/properties/docs/validator/
 test catalog. Definition đã lưu không đổi shape; prop/enum mới additive
 + optional; enum lạ và class/CSS tùy ý bị validator chặn, prop chưa khai
 và hex cũ chỉ cảnh báo để definition cũ vẫn chạy.
@@ -15,9 +15,10 @@ và hex cũ chỉ cảnh báo để definition cũ vẫn chạy.
 - `entries/` — mỗi file một nhóm palette (input/choice/display/
   container/data/action), chống va chạm merge.
 - `index.ts` — cửa công khai duy nhất; danh sách DISPLAY/CONTAINER/
-  PAGE_ONLY/PALETTE suy ra từ registry, test đối chiếu hai chiều với
-  `formspike/schema.ts` + `formspike/builder.ts` cho tới khi integrator
-  chuyển hẳn sang suy ra (file nóng, lát này không sửa trực tiếp).
+  PAGE_ONLY/PALETTE suy ra từ registry. Từ L15 (2027-01-01)
+  `formspike/builder.ts` PALETTE/PALETTE_GROUPS suy ra trực tiếp từ
+  registry (không còn danh sách tay); test đối chiếu hai chiều với
+  union `ComponentType` trong `formspike/schema.ts`.
 - `validate.ts` — validator fail-closed, trả `messageKey` + params.
 - `deprecation.ts` — version/migration metadata + `planMigration`.
   Transform definition thật và impact report đếm definition đang dùng
