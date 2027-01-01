@@ -546,7 +546,7 @@ descending, Process Sequence, Generate Sequence Task,
 transactions (gap khi caller rollback).
 
 Đã triển khai:
-- V80: `reset_period/reset_timezone/scope_mode/format_pattern/
+- V88 (renumbered from V80, fixall 2027-01-01; after fg2 V85 + wave1 V86/V87): `reset_period/reset_timezone/scope_mode/format_pattern/
   format_suffix/min_value` trên `design_sequence` (mặc định giữ
   hành vi cũ), bảng counter theo (sequence, scope, period) reset
   lười theo kỳ, bảng audit allocation append-only.
