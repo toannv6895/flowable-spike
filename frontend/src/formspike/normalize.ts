@@ -991,6 +991,15 @@ function normalizeUnifiedComponent(raw: unknown, pageKey = ''): FormComponent | 
     if (sorts) component.sorts = sorts;
     else delete component.sorts;
   }
+  if (raw.keywordVariable !== undefined) {
+    const name = typeof raw.keywordVariable === 'string'
+      ? raw.keywordVariable.trim() : '';
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      component.keywordVariable = name;
+    } else {
+      delete component.keywordVariable;
+    }
+  }
   if (raw.type === 'detail') component.type = 'scopeDetail';
   // L14 mixed legacy: một sibling non-legacy kéo cả page sang đường
   // unified, nhưng block legacy vẫn phải giữ nghĩa cũ — text đoạn

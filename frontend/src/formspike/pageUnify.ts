@@ -18,6 +18,23 @@ export const EMPTY_PAGE_CONTEXT: PageContext = {
   temp: {}, currentUser: { id: '', groups: [] }, route: { appUrl: '', pageUrl: '' },
 };
 
+/** L24: biến lọc mặc định cho definition cũ chưa khai keywordVariable. */
+export const DEFAULT_KEYWORD_VARIABLE = 'keyword';
+
+/** Từ khoá lọc của một component dữ liệu: đọc biến đã khai
+ *  (keywordVariable), không khai thì biến mặc định 'keyword' để
+ *  filterBar legacy vẫn lọc như cũ. Tên biến không hợp lệ -> mặc định. */
+export function keywordForComponent(
+  component: { keywordVariable?: string },
+  scope: Record<string, unknown>,
+): string | undefined {
+  const name = component.keywordVariable?.trim();
+  const variable = name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
+    ? name : DEFAULT_KEYWORD_VARIABLE;
+  const value = scope[variable];
+  return typeof value === 'string' && value ? value : undefined;
+}
+
 const EXPRESSION_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const PATH_RE = /^\$?(?:temp|currentUser|route)?(?:\.[A-Za-z_][A-Za-z0-9_]*)*$|^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 

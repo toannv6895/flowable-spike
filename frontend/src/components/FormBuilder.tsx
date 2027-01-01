@@ -2417,6 +2417,14 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
           onChange={(query) => patchDs({ query })} />
       )}
       <div className="field">
+        <label>{tr('formBuilder.keywordVariable')}</label>
+        <TextField aria-label={tr('formBuilder.keywordVariable')}
+          placeholder="keyword" value={component.keywordVariable ?? ''}
+          onChange={(e) => onPatch({
+            keywordVariable: e.target.value.trim() || undefined,
+          })} />
+      </div>
+      <div className="field">
         <label>{tr('common.parameters')} <Hint text={tr('formBuilder.jSONFieldValueOrExpressionEG')} /></label>
         <TextAreaField aria-label={tr('formBuilder.pageParameters')} rows={3} value={paramsText}
           onChange={(event) => {
