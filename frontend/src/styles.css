@@ -7919,3 +7919,62 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-prop-head-name,.builder-prop-head-meta{width:100%;text-align:left}
 .builder-toolbar-menu{top:auto;bottom:calc(100% + 6px)}
 .builder-toolbar-menu{top:calc(100% + 6px);bottom:auto;max-height:280px;overflow-y:auto}
+
+/* R66 font + tab/segmented panel phải (Robert 16:26 vẫn xấu):
+   Be Vietnam Pro self-host chỉ có weight thật 400/500/600/700,
+   nhưng panel dùng 550/650/750 -> trình duyệt tổng hợp nét, dấu
+   tiếng Việt nhỏ bị bóp. Chốt weight thật, letter-spacing 0,
+   nhãn 12.5px/500 rõ hơn. Tab Nội dung/Giao diện + segmented
+   (Một dòng/Nhiều dòng...) pill gọn: nền tint nhạt không viền
+   hộp nặng, active trắng + bóng nhẹ + chữ primary, cao 30px. */
+.builder-properties{font-family:var(--ds-font-family);font-size:13px;
+  line-height:1.5;letter-spacing:0}
+.builder-properties>h3{font-weight:600}
+.builder-prop-head-name{font-weight:700;letter-spacing:0}
+.builder-properties .field>label{font-size:12.5px;font-weight:500;
+  line-height:1.45;color:var(--ds-text-2,var(--ds-text-muted))}
+.builder-properties input,.builder-properties select,
+.builder-properties textarea{font-weight:400;letter-spacing:0}
+.form-builder-root .builder-prop-section{font-weight:600}
+.builder-properties strong{font-weight:600}
+.builder-properties .builder-prop-tabs{gap:2px;padding:3px;
+  background:var(--ds-primary-tint);border:0;border-radius:999px}
+.builder-properties button.builder-prop-tab{min-height:30px;
+  padding:4px 10px;border-radius:999px;font-size:13px;font-weight:500;
+  color:var(--ds-text-muted);transition:background .15s,color .15s}
+.builder-properties button.builder-prop-tab:hover{color:var(--ds-primary)}
+.builder-properties button.builder-prop-tab.active{
+  background:var(--ds-surface);color:var(--ds-primary);font-weight:600;
+  box-shadow:0 1px 4px rgba(15,80,72,.16)}
+.builder-properties .builder-prop-segmented{gap:2px;padding:3px;
+  background:var(--ds-primary-tint);border:0;border-radius:999px}
+.builder-properties .builder-prop-segmented button{min-height:28px;
+  padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:500;
+  color:var(--ds-text-muted);transition:background .15s,color .15s}
+.builder-properties .builder-prop-segmented button:hover{
+  color:var(--ds-primary)}
+.builder-properties .builder-prop-segmented button.active{
+  background:var(--ds-surface);color:var(--ds-primary);font-weight:600;
+  box-shadow:0 1px 4px rgba(15,80,72,.16)}
+.builder-palette-mode{border-radius:999px}
+.builder-palette-mode button.builder-palette-mode-btn{border-radius:999px;
+  font-weight:500}
+.ant-segmented{border-radius:999px;padding:3px}
+.ant-segmented-item{border-radius:999px!important;font-weight:500}
+.ant-segmented-item-selected{font-weight:600}
+.builder-properties .ds-checkbox__label{font-weight:500}
+@media (prefers-reduced-motion:reduce){
+  .builder-properties button.builder-prop-tab,
+  .builder-properties .builder-prop-segmented button{transition:none}}
+/* R66b tab căn trái underline (Robert 16:27: tab canh giữa bo
+   góc hộp nhìn xấu). Bỏ hộp pill canh giữa, tab chữ căn trái,
+   active gạch chân primary 2px + chữ đậm, inactive muted. */
+.builder-properties .builder-prop-tabs{display:flex;gap:18px;padding:0;
+  background:transparent;border:0;border-bottom:1px solid var(--ds-frame);
+  border-radius:0}
+.builder-properties button.builder-prop-tab{flex:0 0 auto;min-height:34px;
+  padding:6px 2px;border-radius:0;background:transparent;text-align:left;
+  box-shadow:inset 0 -2px 0 transparent}
+.builder-properties button.builder-prop-tab.active{background:transparent;
+  color:var(--ds-primary);font-weight:600;
+  box-shadow:inset 0 -2px 0 var(--ds-primary)}

@@ -2805,7 +2805,7 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
           {selected.length > 0 && (
             <Btn variant="secondary" size="sm" className="builder-mini"
               onClick={() => onPatch({ allowedGroups: [] })}>
-              Bỏ chọn tất cả (mọi nhóm)
+              Bỏ chọn tất cả
             </Btn>)}
         </Modal>
       </div>
@@ -2817,10 +2817,10 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
       <div className="builder-overview-tips">
         <h5>Chỉnh sửa nhanh</h5>
         <ul>
-          <li>Bấm một thành phần trên giấy hoặc trong tab Cây để sửa thuộc tính.</li>
-          <li>Kéo thành phần từ bảng trái thả vào vị trí bất kỳ trên giấy.</li>
+          <li>Bấm thành phần để sửa thuộc tính.</li>
+          <li>Kéo từ bảng trái thả vào giấy.</li>
           <li>Ctrl+D nhân bản, Alt+↑/↓ di chuyển, Esc bỏ chọn.</li>
-          <li>Bấm Kiểm tra trước khi Triển khai để xem lỗi cấu hình.</li>
+          <li>Kiểm tra trước khi Triển khai.</li>
         </ul>
       </div>
     </div>
@@ -4580,8 +4580,16 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
   // accordion theo thứ tự dùng nhiều trước, tìm property theo tên
   // hiển thị + tên kỹ thuật. Chỉ section liên quan mới hiện.
   const [bigTab, setBigTab] = useState<'content' | 'style'>('content');
-  const [openSections, setOpenSections] = useState<Set<string>>(
-    () => new Set(['basic']));
+  // R66 gom nhóm thu gọn như Appsmith/Retool: mặc định chỉ mở
+  // Chung, nhóm phụ đóng, nhớ trạng thái; search mở đúng section khớp.
+  const [openSections, setOpenSections] = useState<Set<string>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(
+        'builder-prop-open-sections') ?? 'null');
+      if (Array.isArray(saved) && saved.length) return new Set(saved);
+    } catch { /* mặc định Chung */ }
+    return new Set(['basic']);
+  });
   // R48 mặc định để chấm đã sửa/reset từng property; fx boolean/số
   // lưu propertyExpressions, biểu thức thắng giá trị tĩnh.
   // R48 definition cũ type variant (lookup...): inspector hiện
@@ -4678,6 +4686,10 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
   const toggleSection = (id: PropSectionId) => setOpenSections((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
+    try {
+      localStorage.setItem('builder-prop-open-sections',
+        JSON.stringify([...next]));
+    } catch { /* bỏ qua */ }
     return next;
   });
   const sectionHeader = (id: PropSectionId) => {
@@ -9081,13 +9093,8 @@ function BuilderItem(props: BuilderListProps & {
                 onClick={(event) => event.stopPropagation()}>
                 <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onMoveSibling(component.id, -1); }}>Chuyển lên <kbd>Alt+↑</kbd></button>
                 <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onMoveSibling(component.id, 1); }}>Chuyển xuống <kbd>Alt+↓</kbd></button>
-                <span className="builder-toolbar-menu-span">
-                  <button type="button" aria-label="Thu hẹp cột" disabled={span <= 1}
-                    onClick={() => props.onResize(component.id, Math.max(1, span - 1))}>−</button>
-                  <span aria-label={`Rộng ${span} trên 12 cột`}>{span}/12 cột</span>
-                  <button type="button" aria-label="Mở rộng cột" disabled={span >= 12}
-                    onClick={() => props.onResize(component.id, Math.min(12, span + 1))}>+</button>
-                </span>
+                {/* R66 bỏ span 6/12 khỏi menu: kéo resize trực tiếp,
+                    ô số độ rộng cột giữ trong Bố cục cho chính xác. */}
                 {props.onAddAfter && (
                   <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onAddAfter?.(component.id); }}>Thêm ô nhập bên dưới</button>
                 )}
