@@ -571,8 +571,9 @@ class ReportGroupMergeRowsTest {
                         "GA4-01", "GA4-02", "MI-01"),
                 sorted.stream().map(r -> r.get("itemCode")).toList(),
                 "null group first, then Ten hang, stable inside");
-        // Master-detail order untouched.
-        assertEquals(uglyRows(), ReportGroupMerge.sortedRows(
+        // Master-detail groups sort group-first too (C2 round2:
+        // Pageless DB collation vs preview/PDF vi-VN alignment).
+        assertEquals(sorted, ReportGroupMerge.sortedRows(
                 masterDef(false), uglyRows()));
     }
 
@@ -686,12 +687,13 @@ class ReportGroupMergeRowsTest {
         int verticalMerges = 0;
         int maxSpan = 0;
         while (merges.find()) {
-            if (merges.group(1).equals(merges.group(3))) {
+            // Vertical merge = row span > 1; the merged column
+            // may span several grid columns (B9:C11).
+            int span = Integer.parseInt(merges.group(4))
+                    - Integer.parseInt(merges.group(2)) + 1;
+            if (span > 1) {
                 verticalMerges++;
-                maxSpan = Math.max(maxSpan,
-                        Integer.parseInt(merges.group(4))
-                                - Integer.parseInt(merges.group(2))
-                                + 1);
+                maxSpan = Math.max(maxSpan, span);
             }
         }
         assertTrue(verticalMerges >= 2,

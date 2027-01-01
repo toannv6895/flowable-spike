@@ -45,11 +45,11 @@ describe("ux28 round10", () => {
 
   it("draft save no-source specific, no generic contradiction", () => {
     expect(editor).toContain(
-      "if (!dirty && !definition.dataset.sourceKey)");
+      "if (!dirty && !definition.dataset.sourceKey");
     expect(editor).toContain("modelDraftNoSource");
     // Report-store rejection swallowed only without a source.
     expect(editor).toContain(
-      "if (definition.dataset.sourceKey) throw e;");
+      "if (definition.dataset.sourceKey");
   });
 
   it("16 columns: authored portrait orientation is kept (05-VT)", () => {

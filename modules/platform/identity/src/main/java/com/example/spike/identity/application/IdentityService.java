@@ -146,6 +146,20 @@ public class IdentityService implements IdentityDirectory {
         // Group local/provider chưa đồng bộ canonical không
         // hiện trong picker (hiện mà assign 400 là lệch nguồn);
         // đồng bộ IdP/SCIM đưa group vào canonical trước.
+        // Local/config directory has no IdP sync to populate the
+        // canonical store, so its groups would never reach the
+        // picker (and picker-existence would reject seed groups
+        // such as approvers/managers with pickerValueNotFound).
+        // Ensure them into canonical first: picker, existence
+        // check and assign then read one source. External
+        // providers keep the sync-owned gate above.
+        var resolved = resolveDirectory(tenant);
+        if (resolved != null && resolved.isLocal()) {
+            for (DirectoryGroup group : local.listGroups(tenant)) {
+                membership.ensureGroup(tenant, group.id(),
+                        group.displayName());
+            }
+        }
         var canonical = canonicalGroups
                 .findByTenantIdAndActiveTrueOrderByKindAscGroupKeyAsc(tenant);
         List<Map<String, Object>> items = (canonical == null

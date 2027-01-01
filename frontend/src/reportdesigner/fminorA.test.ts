@@ -105,9 +105,16 @@ describe("fminorA C7 cell/header style contract", () => {
     for (const token of ["reportTable.headerItalic",
       "reportTable.headerBorder", "reportTable.footerBorder",
       "reportTable.cellBold", "reportTable.cellItalic",
-      "reportTable.cellLineSpacing", "đóng băng",
-      "màu nhóm", "căn cột", "withHeaderCellStyle"]) {
+      "reportTable.cellLineSpacing", "SEARCH_KEYWORDS.freeze",
+      "SEARCH_KEYWORDS.groupColor", "SEARCH_KEYWORDS.columnAlign",
+      "withHeaderCellStyle"]) {
       expect(src).toContain(token);
+    }
+    const aliases = readFileSync(
+      new URL("./messages/searchKeywords.ts", import.meta.url),
+      "utf8");
+    for (const token of ["đóng băng", "màu nhóm", "căn cột"]) {
+      expect(aliases).toContain(token);
     }
   });
 });

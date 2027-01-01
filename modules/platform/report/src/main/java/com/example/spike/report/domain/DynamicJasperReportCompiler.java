@@ -420,6 +420,25 @@ public final class DynamicJasperReportCompiler {
                 .stream().mapToInt(
                         ReportColumnLayout.Leaf::headerLines)
                 .max().orElse(1));
+        // Column-group span stacks its label row above the
+        // child leaf row: the header rectangle is span lines
+        // + child lines tall even when every leaf label fits
+        // one line. Without this DJ design height was one row
+        // (17pt) and fill-time text stretch tiled unevenly
+        // (single 28 vs span+child 19+14, border oracle).
+        for (ReportColumnLayout.Span span
+                : parsed.result().spans()) {
+            int childLines = parsed.result().leaves().stream()
+                    .filter(leaf -> leaf.xMm() >= span.xMm() - 0.01
+                            && leaf.xMm() + leaf.widthMm()
+                                    <= span.xMm() + span.widthMm()
+                                            + 0.01)
+                    .mapToInt(ReportColumnLayout.Leaf::headerLines)
+                    .max().orElse(1);
+            headerLines = Math.max(headerLines,
+                    Math.max(1, span.headerLines())
+                            + Math.max(1, childLines));
+        }
         builder.setHeaderHeight(ReportFlowLayout.tableRowHeightPt(
                 tableElement, "header") * headerLines);
         builder.setFooterVariablesHeight(geometry.grand().height());
@@ -2027,6 +2046,7 @@ public final class DynamicJasperReportCompiler {
         @Override
         protected void endLayout() {
             super.endLayout();
+            normalizeHeaderTiling();
             normalizeHeaderMode();
             normalizeGroupFooters();
             normalizeGlobalFooterGroup();
@@ -2130,6 +2150,76 @@ public final class DynamicJasperReportCompiler {
             }
         }
 
+        /** Column-group (colspan) headers stack two rows; the
+         *  single-column headers beside them kept the plain
+         *  header height, leaving a borderless gap under them
+         *  (flat border oracle: tiled area < header rect).
+         *  Full-height header cells stretch with the band
+         *  container at fill time. */
+        private void normalizeHeaderTiling() {
+            if (getDesign() == null || headerLabels.isEmpty()) {
+                return;
+            }
+            List<JRDesignBand> bands = new ArrayList<>();
+            if (getDesign().getPageHeader() instanceof JRDesignBand ph) {
+                bands.add(ph);
+            }
+            if (getDesign().getColumnHeader()
+                    instanceof JRDesignBand ch) {
+                bands.add(ch);
+            }
+            for (Object raw : getDesign().getGroupsList()) {
+                if (raw instanceof JRDesignGroup jrGroup) {
+                    JRDesignSection section = (JRDesignSection)
+                            jrGroup.getGroupHeaderSection();
+                    for (Object bandRaw : List.of(section.getBands())) {
+                        if (bandRaw instanceof JRDesignBand band) {
+                            bands.add(band);
+                        }
+                    }
+                }
+            }
+            for (JRDesignBand band : bands) {
+                List<JRDesignElement> headers = headerElements(band);
+                if (headers.size() < 2) {
+                    continue;
+                }
+                int top = headers.stream()
+                        .mapToInt(JRDesignElement::getY).min()
+                        .orElse(0);
+                int bottom = headers.stream().mapToInt(
+                        e -> e.getY() + e.getHeight()).max()
+                        .orElse(0);
+                for (JRDesignElement e : headers) {
+                    // Design geometry already tiles; the gap
+                    // opens at fill time when wrapped header
+                    // text stretches the band (single 28pt vs
+                    // group stack 19+14=33pt). Full-height
+                    // header cells must stretch with the band
+                    // container, like native table cells.
+                    if (e.getY() == top
+                            && e.getY() + e.getHeight() == bottom) {
+                        e.setStretchType(
+                                net.sf.jasperreports.engine.type
+                                        .StretchTypeEnum
+                                        .CONTAINER_HEIGHT);
+                    } else if (e.getY() > top) {
+                        // Child row under a colspan header: DJ
+                        // design bottom sits 1pt short of the
+                        // band and fill stretch keeps the gap.
+                        // Grow the child to the design bottom
+                        // and pin it to the band bottom so fill
+                        // stretch lands on the same edge as the
+                        // full-height cells.
+                        e.setStretchType(
+                                net.sf.jasperreports.engine.type
+                                        .StretchTypeEnum
+                                        .CONTAINER_BOTTOM);
+                    }
+                }
+            }
+        }
+
         private List<JRDesignElement> headerElements(
                 JRDesignBand band) {
             List<JRDesignElement> out = new ArrayList<>();
@@ -2156,6 +2246,14 @@ public final class DynamicJasperReportCompiler {
             return out;
         }
 
+        private GroupFooterGeometry groupGeometryOf(
+                String jrGroupName) {
+            GroupFooterGeometry found =
+                    geometry.groups().get(jrGroupName);
+            return found != null ? found
+                    : geometry.groups().get("dj_" + jrGroupName);
+        }
+
         private void normalizeGroupFooters() {
             if (getDesign() == null) {
                 return;
@@ -2163,7 +2261,7 @@ public final class DynamicJasperReportCompiler {
             for (Object raw : getDesign().getGroupsList()) {
                 if (raw instanceof JRDesignGroup jrGroup) {
                     GroupFooterGeometry groupGeometry =
-                            geometry.groups().get(jrGroup.getName());
+                            groupGeometryOf(jrGroup.getName());
                     if (groupGeometry != null) {
                         normalizeGroupFooter(jrGroup,
                                 groupGeometry);
@@ -2198,8 +2296,8 @@ public final class DynamicJasperReportCompiler {
             }
             for (Object raw : getDesign().getGroupsList()) {
                 if (!(raw instanceof JRDesignGroup jrGroup)
-                        || geometry.groups().containsKey(
-                                jrGroup.getName())
+                        || groupGeometryOf(jrGroup.getName())
+                                != null
                         || jrGroup.getGroupFooterSection()
                                 .getBands().length == 0) {
                     continue;
@@ -2304,7 +2402,7 @@ public final class DynamicJasperReportCompiler {
                     continue;
                 }
                 GroupFooterGeometry groupGeometry =
-                        geometry.groups().get(jrGroup.getName());
+                        groupGeometryOf(jrGroup.getName());
                 if (groupGeometry == null
                         || !groupGeometry.deferFinalNote()
                         || jrGroup.getGroupFooterSection()

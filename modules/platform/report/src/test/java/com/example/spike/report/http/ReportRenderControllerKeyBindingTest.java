@@ -123,7 +123,7 @@ class ReportRenderControllerKeyBindingTest {
                 0, List.of(), List.of(), Map.of(), false, "real",
                 List.of());
         when(service.pagelessRows(any(), any(), any(), any(), any(),
-                any(), any())).thenReturn(
+                any(), any(), any())).thenReturn(
                         new ReportRenderService.PagelessResult(page,
                                 "hash", 1));
         controller().pagelessRows("user-a", "tenant-a",
@@ -133,7 +133,7 @@ class ReportRenderControllerKeyBindingTest {
         verify(service).pagelessRows(eq("tenant-a"), eq("user-a"),
                 eq(Set.of("access-modeling-write")),
                 eq(Map.of("key", "report-a")), eq(Map.of()), any(),
-                eq("report-a"));
+                eq("report-a"), any());
     }
 
     @Test

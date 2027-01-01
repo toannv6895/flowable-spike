@@ -69,7 +69,7 @@ describe('preview dry-run wiring (seeded regression)', () => {
 
   it('submit guard runs before the outcome POST fetch', () => {
     const guard = view.indexOf('previewSubmitBlocked(props.dryRun)');
-    const post = view.indexOf('const response = await fetch(url');
+    const post = view.indexOf('const response = await fetchWithTimeout(url');
     expect(guard).toBeGreaterThan(-1);
     expect(post).toBeGreaterThan(guard);
   });

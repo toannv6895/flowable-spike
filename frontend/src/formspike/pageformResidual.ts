@@ -1,6 +1,7 @@
 import type {
   ComponentValidation, FormComponent, FormSchema,
 } from "./schema";
+import { getLocale } from "../i18n";
 
 // Page/Form P2 residual (Robert): tạo trống thật, dữ liệu mẫu preview
 // một chạm, preset kiểm tra CCCD/hạn mức. Thuần, không ghi thật:
@@ -39,6 +40,14 @@ function walkComponents(
   }
 }
 
+/** Paired vi/en sample-preview copy, resolved by UI locale. */
+const SAMPLE_TEXT = {
+  value: { vi: "Dữ liệu mẫu", en: "Sample data" },
+  processing: { vi: "Đang xử lý", en: "Processing" },
+  done: { vi: "Hoàn thành", en: "Completed" },
+  sample: { vi: "Mẫu", en: "Sample" },
+};
+
 /** R2: giá trị mẫu theo biến/kiểu, chỉ seed initialData preview. */
 export function samplePreviewValues(
   schema: FormSchema,
@@ -61,7 +70,7 @@ export function samplePreviewValues(
         break;
       }
       case "text": case "textarea": case "password": case "masked":
-        values[variable] = "Dữ liệu mẫu";
+        values[variable] = SAMPLE_TEXT.value[getLocale()];
         break;
       default:
         break;
@@ -84,13 +93,15 @@ export function sampleRows(
       if (/amount|total|value|price|quantity|count/i.test(name)) {
         row[name] = index * 1500000;
       } else if (/status|state/i.test(name)) {
-        row[name] = index === 1 ? "Đang xử lý" : "Hoàn thành";
+        row[name] = index === 1
+          ? SAMPLE_TEXT.processing[getLocale()]
+          : SAMPLE_TEXT.done[getLocale()];
       } else if (/date|time/i.test(name)) {
         row[name] = "2026-12-31";
       } else if (/key|code|id/i.test(name)) {
         row[name] = `MAU-00${index}`;
       } else {
-        row[name] = `Mẫu ${index}`;
+        row[name] = `${SAMPLE_TEXT.sample[getLocale()]} ${index}`;
       }
     }
     return row;

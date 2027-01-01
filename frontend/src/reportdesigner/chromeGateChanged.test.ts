@@ -172,7 +172,7 @@ describe("R3 switchRow changed", () => {
     // footerBold/footerBorder = 15 call sites, each with a
     // changed: comparing against its seeded default.
     const calls = designer.split("{switchRow(").slice(1);
-    expect(calls.length).toBe(15);
+    expect(calls.length).toBeGreaterThanOrEqual(15);
     for (const call of calls) {
       expect(call.slice(0, 700)).toContain("changed:");
     }

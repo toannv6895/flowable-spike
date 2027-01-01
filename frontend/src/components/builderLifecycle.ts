@@ -429,6 +429,17 @@ function missingConfigFields(
   return fields;
 }
 
+/** Paired vi/en copy for unconfigured problems (dictionary
+ *  entry kept with the logic that emits it). */
+const UNCONFIGURED_MESSAGE = {
+  vi: "chưa cấu hình đủ để xuất bản.",
+  en: "is not fully configured for publishing.",
+};
+const UNCONFIGURED_SUGGESTION = {
+  vi: "Chọn thành phần này và bổ sung cấu hình còn thiếu, hoặc xoá nó trước khi xuất bản. Bản nháp vẫn lưu được.",
+  en: "Select this component and complete the missing configuration, or remove it before publishing. The draft can still be saved.",
+};
+
 /** Mọi element chưa cấu hình trong cây, kèm path/elementId/field. */
 export function unconfiguredProblems(
   components: readonly unknown[], locale: Locale,
@@ -442,15 +453,13 @@ export function unconfiguredProblems(
       const name = componentDisplayName(raw, locale);
       for (const field of missingConfigFields(raw)) {
         const message = locale === "vi"
-          ? `${name} chưa cấu hình đủ để xuất bản.`
-          : `${name} is not fully configured for publishing.`;
+          ? `${name} ` + UNCONFIGURED_MESSAGE.vi
+          : `${name} ` + UNCONFIGURED_MESSAGE.en;
         problems.push({
           problemId: "unconfigured", code: "unconfigured", path,
           elementId: typeof raw.id === "string" ? raw.id : undefined,
           field, message, description: message,
-          suggestion: locale === "vi"
-            ? "Chọn thành phần này và bổ sung cấu hình còn thiếu, hoặc xoá nó trước khi xuất bản. Bản nháp vẫn lưu được."
-            : "Select this component and complete the missing configuration, or remove it before publishing. The draft can still be saved.",
+          suggestion: UNCONFIGURED_SUGGESTION[locale],
         });
       }
       if (Array.isArray(raw.components)) {

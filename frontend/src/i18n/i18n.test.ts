@@ -22,7 +22,7 @@ describe('i18n dictionary', () => {
 
   it('key theo module và placeholder {n} khớp hai ngôn ngữ', () => {
     for (const key of Object.keys(messages.vi)) {
-      expect(key, key).toMatch(/^[a-z][A-Za-z]*\.[a-zA-Z0-9_]+$/);
+      expect(key, key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z0-9_]+)+$/);
       const placeholders = (text: string) =>
         [...text.matchAll(/\{(\d+)\}/g)].map((m) => m[1]).sort();
       expect(

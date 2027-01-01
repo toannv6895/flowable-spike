@@ -29,6 +29,28 @@ function stripBlockComments(src: string): string {
   );
 }
 
+/** Lines carrying a paired vi/en dictionary entry are already
+ *  translated (decentralised dictionary), not untranslated UI
+ *  literals: `vi: '...'` entries, inline { vi: ..., en: ... }
+ *  pairs, and the đ-normalize regex. Unpaired Vietnamese still
+ *  counts. Exported for the seeded scanner test. */
+export function isPairedDictionaryLine(line: string): boolean {
+  return /^\s*vi\s*:/.test(line)
+    || (/\bvi\s*:/.test(line) && /\ben\s*:/.test(line))
+    || line.includes("/đ/g");
+}
+
+export function countLiteralLines(text: string): number {
+  let count = 0;
+  for (const line of stripBlockComments(text).split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('//')) continue;
+    if (isPairedDictionaryLine(line)) continue;
+    if (VI_DIACRITIC.test(line)) count += 1;
+  }
+  return count;
+}
+
 function scan(dir: string, root: string, out: Map<string, number>) {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
@@ -41,13 +63,8 @@ function scan(dir: string, root: string, out: Map<string, number>) {
       continue;
     }
     if (!/\.tsx?$/.test(entry) || entry.includes('.test.')) continue;
-    let count = 0;
-    const text = stripBlockComments(readFileSync(path, 'utf8'));
-    for (const line of text.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('//')) continue;
-      if (VI_DIACRITIC.test(line)) count += 1;
-    }
+    if (entry === 'i18n.ts') continue; // dictionary module
+    const count = countLiteralLines(readFileSync(path, 'utf8'));
     if (count > 0) out.set(rel.split(sep).join('/'), count);
   }
 }
@@ -66,6 +83,18 @@ describe('i18n literal ratchet (Robert L48)', () => {
       }
     }
     expect(grown).toEqual([]);
+  });
+
+  it('scanner: paired vi/en exempt, unpaired still counts', () => {
+    expect(countLiteralLines(
+      "const a = { vi: 'Tổng cộng', en: 'Total' };")).toBe(0);
+    expect(countLiteralLines("  vi: 'Tổng cộng',")).toBe(0);
+    expect(countLiteralLines(
+      "const a = 'Tổng cộng';")).toBe(1);
+    expect(countLiteralLines(
+      "const a = { vi: 'Tổng cộng' };")).toBe(1);
+    expect(countLiteralLines(
+      "x.replace(/đ/g, 'd')")).toBe(0);
   });
 });
 

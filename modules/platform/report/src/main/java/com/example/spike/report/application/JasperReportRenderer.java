@@ -945,13 +945,16 @@ public final class JasperReportRenderer {
             }
         }
         // FLATTEN table anchor: detail cells carry no table
-        // key, only the TOC label as anchor name (compiler).
-        // First occurrence is the table's first row page.
+        // key, only the TOC anchor slug as anchor name
+        // (compiler tocAnchorName). First occurrence is the
+        // table's first row page.
         if (label != null && !label.isBlank()) {
+            String slug = JasperDesignCompiler.tocAnchorName(
+                    label, anchor);
             for (int i = 0; i < print.getPages().size(); i++) {
                 if (containsAnchorName(
                         print.getPages().get(i).getElements(),
-                        label)) {
+                        slug)) {
                     return i + 1;
                 }
             }

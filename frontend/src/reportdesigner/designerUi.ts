@@ -2,6 +2,7 @@ import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
 import type { BandType, ElementType } from "./reportTypes";
+import { DONG_SUFFIX } from "./messages/searchKeywords";
 
 /** Shared labels/presets for the report designer surfaces. Visible
  * text resolves through the i18n dictionary at call/read time
@@ -145,7 +146,8 @@ export function formatPresets(): { value: string; label: string }[] {
     { value: "#,##0", label: modelT("reportDesigner.formatExampleInteger") },
     { value: "#,##0.00", label: modelT("reportDesigner.formatExampleDecimal") },
     { value: "#,##0 ₫", label: modelT("reportDesigner.formatExampleMoney") },
-    { value: '#,##0" đ"', label: "12.345.678 đ" },
+    { value: `#,##0" ${DONG_SUFFIX}"`,
+      label: modelT("reportDesigner.formatExampleDong") },
     { value: "#,##0;(#,##0)",
       label: modelT("reportDesigner.formatExampleNegativeParen") },
     { value: "#,##0;[Red](#,##0)",

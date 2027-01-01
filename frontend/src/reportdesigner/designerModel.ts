@@ -847,9 +847,10 @@ export function hasTableFooter(
  *  never trapped in the narrow STT column splitting Cộn/g
  *  (the old typing default stamped colSpan=1). No total
  *  column: the label spans all columns. First column total:
- *  1 (the validator refuses covering a total cell, so the
- *  author must widen/move explicitly). Mirror of the server
- *  JasperDesignCompiler/validator auto-span. */
+ *  0, no label cell (span 1 silently ate that total; the
+ *  validator refuses an authored label covering a total, so
+ *  the auto/default label yields the same way). Mirror of
+ *  the server JasperDesignCompiler/validator auto-span. */
 export function footerLabelSpan(
   columns: TableColumn[],
   label: TableFooterLabel | undefined,
@@ -871,7 +872,7 @@ export function footerLabelSpan(
   const firstTotal = columns.findIndex((c) => groupFooter
     ? c.groupFooterExpression : c.footerExpression);
   const span = firstTotal === -1 ? columns.length
-    : Math.max(1, firstTotal);
+    : firstTotal;
   // FG2 case 10/14: an auto-span ending inside a top-level
   // column group made the native export refuse a definition
   // validate accepted. Shrink to the group boundary (0 when

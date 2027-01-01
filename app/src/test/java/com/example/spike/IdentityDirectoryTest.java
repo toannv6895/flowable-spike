@@ -206,6 +206,43 @@ class IdentityDirectoryTest {
     }
 
     @Test
+    void localDirectoryGroupsAreEnsuredIntoCanonicalPerTenant() {
+        // Seeded regression (BASE 2027-01-01): groups() reads the
+        // canonical store only, but the local/config directory has
+        // no IdP sync, so seed groups (approvers/managers) never
+        // reached the picker and groupOfPeople submit failed 422
+        // pickerValueNotFound. Local groups must be ensured into
+        // canonical, scoped to their own tenant only.
+        DirectoryProperties props = new DirectoryProperties();
+        LocalConfigDirectoryProvider local =
+                new LocalConfigDirectoryProvider(new IdentityProperties());
+        var membership = mock(
+                com.example.spike.identity.sync.CanonicalMembershipService.class);
+        IdentityService service = new IdentityService(props, List.of(local),
+                local, new DirectoryCache(props),
+                mock(com.example.spike.identity.sync.CanonicalGroupRepository.class),
+                membership);
+        service.groups("default");
+        org.mockito.Mockito.verify(membership).ensureGroup(
+                "default", "approvers", "Approvers");
+        org.mockito.Mockito.verify(membership).ensureGroup(
+                "default", "managers", "Managers");
+        org.mockito.Mockito.verify(membership,
+                org.mockito.Mockito.never()).ensureGroup(
+                org.mockito.ArgumentMatchers.eq("default"),
+                org.mockito.ArgumentMatchers.eq("other-tenant-group"),
+                org.mockito.ArgumentMatchers.anyString());
+        service.groups("other");
+        org.mockito.Mockito.verify(membership).ensureGroup(
+                "other", "other-tenant-group", "Other Tenant Group");
+        org.mockito.Mockito.verify(membership,
+                org.mockito.Mockito.never()).ensureGroup(
+                org.mockito.ArgumentMatchers.eq("other"),
+                org.mockito.ArgumentMatchers.eq("approvers"),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
     void cacheHonoursTtl() {
         DirectoryProperties props = new DirectoryProperties();
         props.setCacheTtlSeconds(60);
