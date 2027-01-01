@@ -43,8 +43,9 @@ export const INSPECTOR_SECTIONS: InspectorSectionDef[] = [
   },
   {
     id: 'datasource', tier: 'simple', defaultOpen: false,
-    keys: ['datasource', 'recordBinding'],
-    searchText: 'nguon du lieu datasource data source binding',
+    keys: ['datasource', 'recordBinding', 'pageDatasource',
+      'scopeType', 'scopeFormKey', 'columns'],
+    searchText: 'nguon du lieu datasource data source binding scope pham vi',
   },
   {
     id: 'condition', tier: 'advanced', defaultOpen: false,

@@ -36,17 +36,20 @@ export function ChangedDot({ inherited = false }: {
  * phức tạp (editor lồng) khớp theo textContent của chính nó.
  */
 export function InspectorSection({
-  id, title, query, changed, onReset, children,
+  id, title, query, changed, onReset, defaultOpen, children,
 }: {
   id: InspectorSectionId;
   title: string;
   query: string;
   changed: boolean;
   onReset?: () => void;
+  /** Mở sẵn khi editor chính của thành phần nằm trong mục này
+   *  (vd scopeDetail) — không giấu dưới mục gập. */
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
   const def = inspectorSection(id);
-  const [open, setOpen] = useState(def.defaultOpen);
+  const [open, setOpen] = useState(defaultOpen ?? def.defaultOpen);
   const searching = query.trim().length > 0;
   const ref = useRef<HTMLDetailsElement>(null);
   const titleText = `${title} ${def.searchText}`;

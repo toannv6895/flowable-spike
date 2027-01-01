@@ -30,6 +30,7 @@ import {
 import { parsePollingInput } from '../formspike/listViewPanel';
 import { switchPageDatasourceKind } from '../formspike/pageUnify';
 import { workspaceAppApi } from './workspaceapp/api';
+import { designApi } from '../api/design';
 import { mountPageInConfig, pageHash } from './workspaceapp/logic';
 import {
   simulatedGroups, viewAsBlocked, ViewAsMode,
@@ -2172,19 +2173,28 @@ function PageMountMenu({ identity, schema }: {
   const [runtimeHash, setRuntimeHash] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    workspaceAppApi.list(identity)
-      .then((list) => {
-        if (!alive) return;
-        const next = list.apps.map((app) => ({
-          appKey: app.appKey, appName: app.appName,
-          urlSegment: app.urlSegment,
-          mountedPageUrl: app.pages.find(
+    // L04 chicken-egg: danh sách runtime ẩn app chưa có trang nào
+    // nên app mới không gắn được trang đầu tiên. Nguồn chọn app là
+    // Design (mọi app), runtime chỉ bổ sung trạng thái đã gắn.
+    Promise.all([
+      designApi.listApps(identity).catch(() => []),
+      workspaceAppApi.list(identity).catch(() => null),
+    ]).then(([designApps, runtime]) => {
+      if (!alive) return;
+      const runtimeByKey = new Map((runtime?.apps ?? [])
+        .map((app) => [app.appKey, app]));
+      const next = designApps.map((app) => {
+        const mounted = runtimeByKey.get(app.key);
+        return {
+          appKey: app.key, appName: app.name,
+          urlSegment: mounted?.urlSegment ?? '',
+          mountedPageUrl: mounted?.pages.find(
             (page) => page.pageKey === schema.key)?.urlSegment,
-        }));
-        setApps(next);
-        setAppKey((current) => current || next[0]?.appKey || '');
-      })
-      .catch(() => { if (alive) setApps([]); });
+        };
+      });
+      setApps(next);
+      setAppKey((current) => current || next[0]?.appKey || '');
+    });
     return () => { alive = false; };
   }, [identity, schema.key]);
   const selected = apps.find((app) => app.appKey === appKey);
@@ -2200,15 +2210,19 @@ function PageMountMenu({ identity, schema }: {
       const config = await workspaceAppApi.getConfig(
         identity, selected.appKey);
       const result = mountPageInConfig(config, schema.key, schema.name);
-      if (result.added) {
+      // Gắn vào menu là ý định đưa trang ra runtime: app mới mặc
+      // định chưa bật, không bật thì gắn xong vẫn không thấy.
+      if (result.added || !config.enabled) {
         await workspaceAppApi.saveConfig(identity, selected.appKey, {
-          ...result.config, expectedVersion: config.version,
+          ...result.config, enabled: true,
+          expectedVersion: config.version,
         });
       }
       setApps((current) => current.map((app) => (
         app.appKey === selected.appKey
-          ? { ...app, mountedPageUrl: result.pageUrl } : app)));
-      setRuntimeHash(pageHash(selected.urlSegment, result.pageUrl));
+          ? { ...app, urlSegment: config.urlSegment,
+              mountedPageUrl: result.pageUrl } : app)));
+      setRuntimeHash(pageHash(config.urlSegment, result.pageUrl));
       toastSuccess(tr(result.added
         ? 'formBuilder.mountMenuDone'
         : 'formBuilder.mountMenuAlready'));
@@ -2241,6 +2255,9 @@ function PageMountMenu({ identity, schema }: {
           </SelectField>
           <Btn variant="secondary" size="sm" className="builder-mini"
             disabled={busy || !selected} onClick={() => void mount()}>
+            {selected?.mountedPageUrl
+              ? <EyeOutlined aria-hidden />
+              : <PlusOutlined aria-hidden />}{' '}
             {tr(selected?.mountedPageUrl
               ? 'formBuilder.mountMenuAlready'
               : 'formBuilder.mountMenu')}
@@ -4544,7 +4561,9 @@ function PropertyPanel({ query, identity, locale, component, components, variabl
       </div>
       </InspectorSection>
       {relevant.includes('datasource') && (
-      <InspectorSection {...sectionProps('datasource')}>
+      <InspectorSection {...sectionProps('datasource')}
+        defaultOpen={['scopeDetail', 'kanban', 'calendar',
+          'allocationPanel'].includes(component.type)}>
         {supportsRecordBinding(component.type) && (
           <RecordBindingEditor identity={identity} locale={locale}
             component={component} variables={variables}
@@ -7829,9 +7848,62 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     }
     case 'chart': {
-      // Dữ liệu tĩnh khai trong definition: vẽ cột thật có nhãn;
-      // không có data thì empty state như runtime.
+      // Dữ liệu tĩnh khai trong definition: vẽ đúng loại biểu đồ
+      // (cột/tròn/đường) như runtime; không data thì empty state.
       const points = component.data ?? [];
+      if (points.length > 0 && component.chartType === 'pie') {
+        const slices = points.slice(0, 6).map((point) => ({
+          ...point, value: Math.max(0, point.value),
+        }));
+        const total = slices.reduce((a, p) => a + p.value, 0) || 1;
+        let acc = 0;
+        const gradient = slices.map((point, index) => {
+          const start = (acc / total) * 360;
+          acc += point.value;
+          const end = (acc / total) * 360;
+          const colors = DS_TOKENS.chart;
+          return `${colors[index % colors.length]} ${start}deg ${end}deg`;
+        });
+        return (
+          <span data-mock className="builder-mock mock-chart-pie-wrap">
+            <span className="mock-chart-pie" aria-hidden style={{
+              background: `conic-gradient(${gradient.join(',')})`,
+            }} />
+            <span className="mock-chart-legend">
+              {slices.map((point, index) => (
+                <span key={index}>{canvasDisplayText(
+                  resolveLabel(point.label, locale), currentUser)}
+                  {': '}{point.value}</span>
+              ))}
+            </span>
+          </span>
+        );
+      }
+      if (points.length > 0 && component.chartType === 'line') {
+        const shown = points.slice(0, 6);
+        const max = Math.max(...shown.map((p) => p.value), 1);
+        const coords = shown.map((point, index) => {
+          const x = shown.length === 1 ? 50
+            : 4 + (index * 92) / (shown.length - 1);
+          const y = 56 - (Math.max(0, point.value) / max) * 48;
+          return `${x},${y}`;
+        }).join(' ');
+        return (
+          <span data-mock className="builder-mock mock-chart-line-wrap">
+            <svg className="mock-chart-line" viewBox="0 0 100 64"
+              preserveAspectRatio="none" aria-hidden>
+              <polyline fill="none" strokeWidth={2}
+                stroke={DS_TOKENS.color.primary} points={coords} />
+            </svg>
+            <span className="mock-chart-legend">
+              {shown.map((point, index) => (
+                <span key={index}>{canvasDisplayText(
+                  resolveLabel(point.label, locale), currentUser)}</span>
+              ))}
+            </span>
+          </span>
+        );
+      }
       if (points.length > 0) {
         const max = Math.max(...points.map((point) => point.value), 1);
         return (
