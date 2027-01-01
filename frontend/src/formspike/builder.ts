@@ -198,7 +198,7 @@ export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
   'validationPanel', 'auditDiff',
 ];
 export const PALETTE_POPULAR_TYPES: Record<'form' | 'page', ComponentType[]> = {
-  form: ['text', 'textarea', 'number', 'currency', 'date', 'select',
+  form: ['text', 'textarea', 'number', 'date', 'select', 'radio',
     'checkbox', 'switch', 'file', 'heading', 'panel', 'button'],
   page: ['heading', 'textDisplay', 'badge', 'datatable', 'kpi', 'chart',
     'list', 'link', 'panel', 'tabs', 'image', 'button'],
@@ -221,6 +221,314 @@ export function advancedPaletteItems(
   return PALETTE_ADVANCED_TYPES
     .map((type) => byType.get(type))
     .filter((item): item is PaletteItem => Boolean(item));
+}
+/**
+ * R45 (Robert 2027-01-01 10:06/10:07): phân loại element thành
+ * primitive thật / preset của primitive / composite-block nghiệp
+ * vụ / legacy trùng lặp. Element specific như họ tên người vay,
+ * số tiền vay, CCCD, số điện thoại KHÔNG cần type riêng — chỉ là
+ * textbox/numeric + cấu hình ở properties (nhãn, placeholder,
+ * mask/pattern, validation, format, min/max). Preset là lối tắt
+ * điền hộ cấu hình, không khoá, không tạo type mới; type cũ vẫn
+ * render/validate được (legacy alias), chỉ ẩn khỏi palette.
+ */
+export type ElementClass = 'primitive' | 'preset' | 'composite' | 'legacy';
+export const ELEMENT_CLASS: Record<string, ElementClass> = {
+  // (a) Primitive thật: hành vi/render riêng.
+  text: 'primitive', textarea: 'primitive', number: 'primitive',
+  date: 'primitive', select: 'primitive', radio: 'primitive',
+  checkbox: 'primitive', switch: 'primitive', file: 'primitive',
+  userPicker: 'primitive', richText: 'preset',
+  signature: 'primitive', slider: 'preset', panel: 'primitive',
+  tabs: 'primitive', wizard: 'primitive', accordion: 'primitive',
+  modal: 'primitive', alert: 'preset', chart: 'primitive',
+  splitter: 'primitive', textDisplay: 'primitive',
+  blankSpace: 'legacy', iframe: 'primitive', image: 'primitive',
+  badge: 'primitive', progress: 'primitive', heading: 'primitive',
+  divider: 'primitive', button: 'primitive', link: 'primitive',
+  list: 'primitive', subform: 'primitive', treeSelect: 'primitive',
+  barcode: 'primitive', mapPicker: 'primitive',
+  codeEditor: 'primitive',
+  // (b) Preset của primitive: chỉ khác cấu hình mặc định.
+  password: 'preset', checkboxGroup: 'preset', multiSelect: 'preset',
+  groupOfPeople: 'preset', person: 'preset',
+  dataObjectSelect: 'preset', serviceModelSelect: 'preset',
+  lookup: 'preset', tagbox: 'preset', masked: 'preset',
+  currency: 'preset', dateRange: 'preset', smartInput: 'preset',
+  unitDuration: 'preset', miniChart: 'preset',
+  actionButton: 'preset', createInstanceButton: 'preset',
+  userEventListenerButton: 'preset', expressionButton: 'preset',
+  serviceButton: 'preset', queryTable: 'preset',
+  gridData: 'preset', dataObjectTable: 'preset',
+  serviceModelTable: 'preset', imageGallery: 'preset',
+  sidePanel: 'preset',
+  // (c) Composite/block nghiệp vụ: nhóm element + binding đóng gói.
+  queryBuilder: 'composite', validationPanel: 'composite',
+  taskList: 'composite', processList: 'composite',
+  caseList: 'composite', masterDetail: 'composite',
+  propertyGrid: 'composite', documentGallery: 'composite',
+  pdfViewer: 'composite', attachmentList: 'composite',
+  datatable: 'composite', kpi: 'composite',
+  scopeDetail: 'composite', 'work-action': 'composite',
+  record: 'composite', kanban: 'composite', calendar: 'composite',
+  savedView: 'composite', activityTimeline: 'composite',
+  approvalChecklist: 'composite', importWizard: 'composite',
+  auditDiff: 'composite', notificationCenter: 'composite',
+  cardList: 'composite', orgChart: 'composite',
+  chatThread: 'composite', a11yToolbar: 'composite',
+  navigationBar: 'composite', recordSummary: 'composite',
+  mediaViewer: 'composite', operationsPanel: 'composite',
+  ledgerHistory: 'composite', commandBar: 'composite',
+  allocationPanel: 'composite',
+  // (d) Legacy/trùng lặp: ẩn khỏi palette, định nghĩa cũ vẫn chạy.
+  label: 'legacy', textList: 'legacy',
+};
+/** Preset type cũ -> primitive gốc (mapping legacy khi sửa/tạo mới). */
+export const PRESET_BASE_TYPE: Partial<Record<ComponentType, ComponentType>> = {
+  password: 'text', masked: 'text', smartInput: 'text',
+  currency: 'number', unitDuration: 'number', dateRange: 'date',
+  multiSelect: 'select', checkboxGroup: 'select', lookup: 'select',
+  tagbox: 'select', dataObjectSelect: 'select',
+  serviceModelSelect: 'select', person: 'userPicker',
+  groupOfPeople: 'userPicker', miniChart: 'chart',
+  actionButton: 'button', createInstanceButton: 'button',
+  userEventListenerButton: 'button', expressionButton: 'button',
+  serviceButton: 'button', queryTable: 'datatable',
+  gridData: 'datatable', dataObjectTable: 'datatable',
+  serviceModelTable: 'datatable', imageGallery: 'documentGallery',
+  sidePanel: 'panel', label: 'textDisplay', textList: 'list',
+};
+/**
+ * Type preset/legacy ẩn khỏi palette từ R45 (thay bằng mục
+ * "Mẫu nhanh" + preset trong properties). Định nghĩa đã lưu dùng
+ * các type này vẫn render/validate như cũ.
+ */
+export const PALETTE_HIDDEN_TYPES: ComponentType[] = [
+  'currency', 'masked', 'dateRange', 'multiSelect', 'password',
+  'smartInput', 'person', 'groupOfPeople', 'checkboxGroup',
+  'unitDuration', 'label', 'textList',
+];
+export function isPaletteHiddenType(type: ComponentType): boolean {
+  return PALETTE_HIDDEN_TYPES.includes(type);
+}
+
+export interface DataPreset {
+  id: string;
+  baseType: ComponentType;
+  label: { vi: string; en: string };
+  /** Patch cấu hình điền hộ; mọi giá trị sửa tiếp ở properties. */
+  patch: Partial<FormComponent>;
+  variableBase: string;
+}
+/**
+ * Preset dữ liệu cho primitive (R45): chọn trong properties mục
+ * "Kiểu dữ liệu" hoặc kéo từ mục "Mẫu nhanh" ở palette. Áp preset
+ * chỉ điền nhãn gợi ý/placeholder/mask/validation/format/min-max;
+ * user sửa tiếp như cấu hình thường.
+ */
+export const DATA_PRESETS: DataPreset[] = [
+  { id: 'text', baseType: 'text', variableBase: 'text',
+    label: { vi: 'Văn bản', en: 'Text' },
+    patch: { masked: undefined, secret: undefined, validations: [] } },
+  { id: 'borrowerName', baseType: 'text', variableBase: 'borrowerName',
+    label: { vi: 'Họ tên người vay', en: 'Borrower name' },
+    patch: {
+      label: { vi: 'Họ tên người vay', en: 'Borrower name' },
+      placeholder: { vi: 'Nhập họ tên đầy đủ', en: 'Full name' },
+      required: true, masked: undefined, secret: undefined,
+      validations: [{ type: 'minLength', value: 3,
+        message: { vi: 'Họ tên tối thiểu 3 ký tự', en: 'At least 3 characters' } }],
+    } },
+  { id: 'cccd', baseType: 'text', variableBase: 'cccd',
+    label: { vi: 'CCCD', en: 'National ID' },
+    patch: {
+      label: { vi: 'Số CCCD', en: 'National ID number' },
+      placeholder: { vi: '12 chữ số', en: '12 digits' },
+      required: true, secret: undefined,
+      masked: { mask: '0000 0000 0000', sensitive: true },
+      validations: [{ type: 'pattern', pattern: '^\\d{12}$',
+        message: { vi: 'CCCD phải gồm đúng 12 chữ số', en: 'ID must be 12 digits' } }],
+    } },
+  { id: 'phone', baseType: 'text', variableBase: 'phone',
+    label: { vi: 'Số điện thoại', en: 'Phone number' },
+    patch: {
+      label: { vi: 'Số điện thoại', en: 'Phone number' },
+      placeholder: { vi: '09xx xxx xxx', en: 'Phone' },
+      required: true, masked: undefined, secret: undefined,
+      validations: [{ type: 'pattern', pattern: '^0\\d{9}$',
+        message: { vi: 'Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0', en: '10 digits starting with 0' } }],
+    } },
+  { id: 'email', baseType: 'text', variableBase: 'email',
+    label: { vi: 'Email', en: 'Email' },
+    patch: {
+      label: { vi: 'Email', en: 'Email' },
+      placeholder: { vi: 'ten@congty.vn', en: 'name@company.com' },
+      masked: undefined, secret: undefined,
+      validations: [{ type: 'email',
+        message: { vi: 'Email chưa đúng định dạng', en: 'Invalid email' } }],
+    } },
+  { id: 'password', baseType: 'text', variableBase: 'password',
+    label: { vi: 'Mật khẩu', en: 'Password' },
+    patch: {
+      label: { vi: 'Mật khẩu', en: 'Password' },
+      secret: true, masked: undefined,
+      validations: [{ type: 'minLength', value: 8,
+        message: { vi: 'Mật khẩu tối thiểu 8 ký tự', en: 'At least 8 characters' } }],
+    } },
+  { id: 'number', baseType: 'number', variableBase: 'number',
+    label: { vi: 'Số', en: 'Number' },
+    patch: { currency: undefined, percent: undefined, validations: [] } },
+  { id: 'loanAmount', baseType: 'number', variableBase: 'loanAmount',
+    label: { vi: 'Số tiền vay', en: 'Loan amount' },
+    patch: {
+      label: { vi: 'Số tiền vay', en: 'Loan amount' },
+      placeholder: { vi: 'Ví dụ: 250.000.000', en: 'e.g. 250,000,000' },
+      required: true, percent: undefined,
+      currency: { code: 'VND', decimals: 0, min: '1000000' },
+      validations: [{ type: 'min', value: 1000000,
+        message: { vi: 'Số tiền vay tối thiểu 1.000.000', en: 'Minimum 1,000,000' } }],
+    } },
+  { id: 'currency', baseType: 'number', variableBase: 'amount',
+    label: { vi: 'Tiền tệ', en: 'Currency' },
+    patch: {
+      label: { vi: 'Số tiền', en: 'Amount' },
+      percent: undefined, currency: { code: 'VND', decimals: 0 },
+      validations: [],
+    } },
+  { id: 'percent', baseType: 'number', variableBase: 'percent',
+    label: { vi: 'Phần trăm', en: 'Percent' },
+    patch: {
+      label: { vi: 'Tỷ lệ (%)', en: 'Rate (%)' },
+      currency: undefined, percent: true, min: 0, max: 100,
+      validations: [
+        { type: 'min', value: 0, message: { vi: 'Không nhỏ hơn 0%', en: 'At least 0%' } },
+        { type: 'max', value: 100, message: { vi: 'Không lớn hơn 100%', en: 'At most 100%' } },
+      ],
+    } },
+  { id: 'dateRange', baseType: 'date', variableBase: 'dateRange',
+    label: { vi: 'Khoảng ngày', en: 'Date range' },
+    patch: { label: { vi: 'Khoảng ngày', en: 'Date range' },
+      dateRange: {} } },
+  { id: 'multiSelect', baseType: 'select', variableBase: 'selection',
+    label: { vi: 'Chọn nhiều', en: 'Multi-select' },
+    patch: { label: { vi: 'Chọn nhiều', en: 'Multi-select' },
+      multiple: true } },
+];
+export function dataPresetsFor(type: ComponentType): DataPreset[] {
+  return DATA_PRESETS.filter((preset) => preset.baseType === type);
+}
+/** Patch áp preset lên component hiện có (giữ id/biến/span). */
+export function applyDataPreset(
+  _component: FormComponent,
+  presetId: string,
+): Partial<FormComponent> {
+  const preset = DATA_PRESETS.find((entry) => entry.id === presetId);
+  if (!preset) return {};
+  return { ...preset.patch, dataPreset: preset.id };
+}
+/** Tạo primitive mới từ preset (Mẫu nhanh ở palette). */
+export function createPresetComponent(
+  presetId: string,
+  existing: FormComponent[] = [],
+): FormComponent {
+  const preset = DATA_PRESETS.find((entry) => entry.id === presetId)
+    ?? DATA_PRESETS[0];
+  const component = createComponent(preset.baseType, existing);
+  Object.assign(component, preset.patch, { dataPreset: preset.id });
+  component.variable = uniqueVariable(existing, preset.variableBase);
+  return component;
+}
+
+/**
+ * R45 Custom = nhóm element (block), không phải element đơn lẻ:
+ * user cấu hình element đơn lẻ khá dễ, giá trị tái sử dụng nằm ở
+ * nhóm. Block declarative: cây component đóng gói, kéo vào canvas
+ * ra đúng nhóm (panel chứa các element con, id/biến cấp mới).
+ * Plugin code React đơn lẻ là ngoại lệ cho UI thật sự thiếu.
+ */
+export interface CustomBlock {
+  id: string;
+  name: { vi: string; en: string };
+  /** Element gốc của nhóm (panel/section hoặc element đơn). */
+  root: FormComponent;
+  builtin?: boolean;
+}
+export const STARTER_BLOCKS: CustomBlock[] = [
+  {
+    id: 'borrower-info', builtin: true,
+    name: { vi: 'Thông tin người vay', en: 'Borrower information' },
+    root: {
+      id: 'block-borrower', type: 'panel',
+      label: { vi: 'Thông tin người vay', en: 'Borrower information' },
+      components: [
+        { id: 'bb-name', type: 'text', dataPreset: 'borrowerName',
+          label: { vi: 'Họ tên người vay', en: 'Borrower name' },
+          variable: 'borrowerName', required: true, span: 6,
+          placeholder: { vi: 'Nhập họ tên đầy đủ', en: 'Full name' },
+          validations: [{ type: 'minLength', value: 3 }] },
+        { id: 'bb-cccd', type: 'text', dataPreset: 'cccd',
+          label: { vi: 'Số CCCD', en: 'National ID number' },
+          variable: 'cccd', required: true, span: 6,
+          masked: { mask: '0000 0000 0000', sensitive: true },
+          validations: [{ type: 'pattern', pattern: '^\\d{12}$' }] },
+        { id: 'bb-phone', type: 'text', dataPreset: 'phone',
+          label: { vi: 'Số điện thoại', en: 'Phone number' },
+          variable: 'phone', required: true, span: 6,
+          validations: [{ type: 'pattern', pattern: '^0\\d{9}$' }] },
+        { id: 'bb-amount', type: 'number', dataPreset: 'loanAmount',
+          label: { vi: 'Số tiền vay', en: 'Loan amount' },
+          variable: 'loanAmount', required: true, span: 6,
+          currency: { code: 'VND', decimals: 0, min: '1000000' },
+          validations: [{ type: 'min', value: 1000000 }] },
+      ],
+    },
+  },
+];
+/** Đóng gói component đang chọn thành block tái sử dụng. */
+export function makeCustomBlock(
+  component: FormComponent,
+  name: string,
+): CustomBlock {
+  return {
+    id: `block-${Date.now().toString(36)}`,
+    name: { vi: name, en: name },
+    root: JSON.parse(JSON.stringify(component)) as FormComponent,
+  };
+}
+/** Nhân bản block vào canvas: id mới, biến không trùng cây hiện có. */
+export function instantiateBlock(
+  block: CustomBlock,
+  existing: FormComponent[] = [],
+): FormComponent {
+  const clone = JSON.parse(JSON.stringify(block.root)) as FormComponent;
+  const takenIds = collectIds(existing);
+  const takenVars = new Set<string>();
+  const collectVars = (list: FormComponent[]) => {
+    for (const entry of list) {
+      if (entry.variable) takenVars.add(entry.variable);
+      for (const child of childLists(entry)) collectVars(child);
+    }
+  };
+  collectVars(existing);
+  const reassign = (node: FormComponent) => {
+    let n = 1;
+    while (takenIds.has(`c${n}`)) n += 1;
+    node.id = `c${n}`;
+    takenIds.add(node.id);
+    if (node.variable) {
+      let variable = node.variable;
+      let k = 2;
+      while (takenVars.has(variable)) {
+        variable = `${node.variable}${k}`;
+        k += 1;
+      }
+      node.variable = variable;
+      takenVars.add(variable);
+    }
+    for (const list of childLists(node)) list.forEach(reassign);
+  };
+  reassign(clone);
+  return clone;
 }
 /**
  * Tab inspector đã có cấu hình hay chưa (UI loop R17): chấm nhỏ

@@ -1349,6 +1349,16 @@ export interface FormComponent {
   /** Vẫn render + giữ giá trị trong form nhưng loại khỏi payload submit. */
   ignored?: boolean;
   placeholder?: LocalizedText;
+  /** R45 preset cấu hình (Robert 10:06/10:07): lối tắt điền hộ
+   *  nhãn/placeholder/mask/validation/format cho primitive
+   *  text/number/select — không phải type mới, mọi giá trị điền
+   *  sẵn sửa tiếp được ở properties. Chỉ ghi preset đã chọn để
+   *  inspector hiện lại; runtime đọc cấu hình thật bên dưới. */
+  dataPreset?: string;
+  /** text: che ký tự như mật khẩu (preset password cũ). */
+  secret?: boolean;
+  /** number: hiển thị hậu tố % (preset phần trăm). */
+  percent?: boolean;
   datasource?: Datasource | LegacyDatasource;
   /** userPicker: mặc định 'userGroup'. */
   pickerKind?: PickerKind;

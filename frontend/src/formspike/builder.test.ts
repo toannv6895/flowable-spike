@@ -27,8 +27,17 @@ import {
   updateComponent,
   updateOutcome,
   withLocalizedValue,
+  ELEMENT_CLASS,
+  PALETTE_HIDDEN_TYPES,
+  DATA_PRESETS,
+  createPresetComponent,
+  applyDataPreset,
+  STARTER_BLOCKS,
+  instantiateBlock,
+  makeCustomBlock,
 } from './builder';
 import { FormComponent, FormSchema } from './schema';
+import { validateValue } from './validation';
 
 const text = (id: string, variable: string): FormComponent => ({
   id, type: 'text', label: variable, variable,
@@ -750,5 +759,91 @@ describe('builder: diff modal Thay đổi (UI loop R18)', () => {
     const diff = diffComponents(before, after);
     expect(diff.changed.map((c) => c.after.id)).toEqual(['p']);
     expect(diff.removed.map((c) => c.id)).toEqual(['a']);
+  });
+});
+
+
+describe('builder: R45 mô hình 4 lớp primitive/preset/block/plugin', () => {
+  it('phân loại đủ 99 type, primitive trong khoảng 25-35', () => {
+    const counts = { primitive: 0, preset: 0, composite: 0, legacy: 0 };
+    for (const item of PALETTE) {
+      const cls = ELEMENT_CLASS[item.type];
+      expect(cls, item.type).toBeDefined();
+      counts[cls] += 1;
+    }
+    expect(counts.primitive).toBeGreaterThanOrEqual(25);
+    expect(counts.primitive).toBeLessThanOrEqual(35);
+    expect(counts.preset + counts.composite + counts.legacy)
+      .toBe(99 - counts.primitive);
+  });
+  it('preset tạo primitive + cấu hình, không tạo type specific', () => {
+    const cccd = createPresetComponent('cccd', []);
+    expect(cccd.type).toBe('text');
+    expect(cccd.masked?.mask).toBe('0000 0000 0000');
+    expect(cccd.validations?.[0].pattern).toBe('^\\d{12}$');
+    expect(cccd.required).toBe(true);
+    const amount = createPresetComponent('loanAmount', []);
+    expect(amount.type).toBe('number');
+    expect(amount.currency?.code).toBe('VND');
+    expect(amount.validations?.[0]).toMatchObject(
+      { type: 'min', value: 1000000 });
+    const name = createPresetComponent('borrowerName', []);
+    expect(name.type).toBe('text');
+    expect(name.variable).toBe('borrowerName');
+  });
+  it('áp preset trong properties chỉ điền cấu hình, giữ id/biến', () => {
+    const base = createComponent('text', []);
+    const patch = applyDataPreset(base, 'phone');
+    expect(patch.dataPreset).toBe('phone');
+    expect(patch.validations?.[0].pattern).toBe('^0\\d{9}$');
+    expect(patch.id).toBeUndefined();
+    expect(patch.variable).toBeUndefined();
+  });
+  it('type preset/legacy ẩn khỏi palette nhưng vẫn tạo/render được', () => {
+    expect(PALETTE_HIDDEN_TYPES).toContain('currency');
+    expect(PALETTE_HIDDEN_TYPES).toContain('masked');
+    // Legacy alias: định nghĩa cũ type currency vẫn tạo được.
+    expect(createComponent('currency', []).type).toBe('currency');
+    expect(DATA_PRESETS.every((preset) =>
+      ['text', 'number', 'date', 'select'].includes(preset.baseType)))
+      .toBe(true);
+  });
+  it('block Custom là nhóm: instantiate cấp id/biến mới, đủ con', () => {
+    const existing: FormComponent[] = [
+      { id: 'c1', type: 'text', label: 'x', variable: 'borrowerName' },
+    ];
+    const root = instantiateBlock(STARTER_BLOCKS[0], existing);
+    expect(root.type).toBe('panel');
+    expect(root.components).toHaveLength(4);
+    const vars = root.components?.map((child) => child.variable);
+    expect(vars).not.toContain('borrowerName');
+    expect(new Set(root.components?.map((child) => child.id)).size)
+      .toBe(4);
+    const saved = makeCustomBlock(root, 'Nhóm của tôi');
+    expect(saved.name.vi).toBe('Nhóm của tôi');
+    expect(saved.root.components).toHaveLength(4);
+  });
+});
+
+
+describe('R45 preset validation có hiệu lực runtime', () => {
+  it('CCCD sai pattern báo lỗi, đúng 12 số qua', () => {
+    const cccd = createPresetComponent('cccd', []);
+    expect(validateValue(cccd, '12345', {}, 'vi').length)
+      .toBeGreaterThan(0);
+    expect(validateValue(cccd, '012345678901', {}, 'vi')).toEqual([]);
+    expect(validateValue(cccd, '', {}, 'vi').length).toBeGreaterThan(0);
+  });
+  it('họ tên người vay bắt buộc + tối thiểu 3 ký tự', () => {
+    const name = createPresetComponent('borrowerName', []);
+    expect(validateValue(name, '', {}, 'vi').length).toBeGreaterThan(0);
+    expect(validateValue(name, 'An', {}, 'vi').length).toBeGreaterThan(0);
+    expect(validateValue(name, 'Nguyễn Văn An', {}, 'vi')).toEqual([]);
+  });
+  it('số tiền vay dưới mức tối thiểu báo lỗi', () => {
+    const amount = createPresetComponent('loanAmount', []);
+    expect(validateValue(amount, 500000, {}, 'vi').length)
+      .toBeGreaterThan(0);
+    expect(validateValue(amount, 250000000, {}, 'vi')).toEqual([]);
   });
 });

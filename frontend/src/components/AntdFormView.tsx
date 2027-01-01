@@ -1186,13 +1186,42 @@ function FieldControl(props: {
     showSearch: true, allowClear: true, filterOption: false,
     onSearch, options, loading: !loaded, onChange: selectChange,
   };
+  // R45 preset trên primitive: cấu hình quyết định render, không
+  // cần type riêng (text+masked/secret, number+currency,
+  // date+dateRange). Type cũ currency/masked/... vẫn đi đường cũ.
+  if ((c.type === 'text' && c.masked)
+    || (c.type === 'number' && c.currency)
+    || (c.type === 'date' && c.dateRange)) {
+    const shim = { ...c, type: (c.masked ? 'masked'
+      : c.currency ? 'currency' : 'dateRange') as typeof c.type };
+    return (
+      <Suspense fallback={<Input disabled placeholder={placeholder} />}>
+        <P0ElementField component={shim} locale={ctx.locale}
+          disabled={props.disabled} placeholder={placeholder}
+          value={props.value} onChange={props.onChange}
+          options={options} loaded={loaded} onSearch={onSearch}
+          siblingValues={ctx.values} identity={ctx.identity}
+          onSiblingChange={(filled) => {
+            ctx.form.setFieldsValue(filled);
+            ctx.setValues((prev) => ({ ...prev, ...filled }));
+          }} />
+      </Suspense>
+    );
+  }
   switch (c.type) {
-    case 'text': return <Input {...common} />;
+    case 'text':
+      return c.secret
+        ? <Input.Password {...common} />
+        : <Input {...common} />;
     case 'password': return <Input.Password {...common} />;
     case 'textarea': return <Input.TextArea {...common} rows={3} />;
     case 'number': {
       const bounds = numericBounds(c);
-      return <InputNumber {...common} min={bounds.min} max={bounds.max} />;
+      return c.percent
+        ? <InputNumber {...common} min={bounds.min} max={bounds.max}
+            formatter={(v) => (v == null ? '' : `${v}%`)}
+            parser={(v) => Number(String(v ?? '').replace('%', '')) as never} />
+        : <InputNumber {...common} min={bounds.min} max={bounds.max} />;
     }
     case 'date':
       return (
@@ -1203,7 +1232,9 @@ function FieldControl(props: {
         />
       );
     case 'select':
-      return <Select {...common} {...selectProps} />;
+      return c.multiple
+        ? <Select {...common} {...selectProps} mode="multiple" />
+        : <Select {...common} {...selectProps} />;
     case 'multiSelect':
       return <Select {...common} {...selectProps} mode="multiple" />;
     case 'radio':

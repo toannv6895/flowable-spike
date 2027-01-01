@@ -84,6 +84,15 @@ import {
   PaletteMode,
   popularPaletteItems,
   searchPalette,
+  DATA_PRESETS,
+  dataPresetsFor,
+  applyDataPreset,
+  createPresetComponent,
+  isPaletteHiddenType,
+  STARTER_BLOCKS,
+  makeCustomBlock,
+  instantiateBlock,
+  CustomBlock,
   shortPaletteLabel,
   SIMPLE_CONDITION_OPS,
   SimpleConditionOp,
@@ -153,6 +162,8 @@ import { AllocationPanelEditor } from './elements/AllocationPanelEditor';
 
 type DragPayload =
   | { kind: 'palette'; type: ComponentType }
+  | { kind: 'preset'; type: ComponentType; presetId: string }
+  | { kind: 'block'; type: ComponentType; blockId: string }
   | { kind: 'move'; id: string; type: ComponentType };
 
 /** Danh sách mục có nhãn của tabs/wizard/accordion (rỗng nếu không phải). */
@@ -282,6 +293,16 @@ export function FormBuilder({
   // UI loop v7.4 pilot: Cơ bản = Phổ biến + nhóm thường; Nâng cao
   // hiện thêm nhóm thành phần nâng cao và mở tab Nâng cao ở inspector.
   const [paletteMode, setPaletteMode] = useState<PaletteMode>('basic');
+  // R45 Custom = block nhóm element: block mẫu + block user lưu
+  // từ nhóm đang chọn (localStorage, prototype declarative).
+  const [customBlocks, setCustomBlocks] = useState<CustomBlock[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('builder-custom-blocks');
+      const saved = raw ? JSON.parse(raw) as CustomBlock[] : [];
+      return [...STARTER_BLOCKS, ...saved];
+    } catch { return STARTER_BLOCKS; }
+  });
+  const [blockName, setBlockName] = useState('');
   // UI9B palette desktop: chỉ mở sẵn 2 nhóm dùng nhiều nhất để mọi
   // tiêu đề nhóm vừa một màn hình (không pill cuộn che tile cuối);
   // tìm kiếm vẫn mở mọi nhóm có kết quả.
@@ -545,6 +566,49 @@ export function FormBuilder({
     setSelectedId(component.id);
   };
 
+  const addComponentAt = (
+    component: FormComponent, target?: DropTarget,
+  ) => {
+    const drop = target
+      ?? { parentId: null, index: schema.components.length };
+    const parent = drop.parentId
+      ? findComponent(schema.components, drop.parentId) : null;
+    if (!canInsertInto(parent?.type ?? null, component.type)) {
+      setMessage(tr('formBuilder.cannotPlaceInside',
+        [component.type, parent?.type ?? 'form']));
+      return;
+    }
+    applyComponents(insertComponentAt(
+      schema.components, component, drop.parentId, drop.index,
+      drop.tabIndex, drop.listKey));
+    setSelectedId(component.id);
+  };
+  const addPreset = (presetId: string, target?: DropTarget) =>
+    addComponentAt(createPresetComponent(presetId, schema.components),
+      target);
+  const addBlock = (blockId: string, target?: DropTarget) => {
+    const block = customBlocks.find((entry) => entry.id === blockId);
+    if (block) {
+      addComponentAt(instantiateBlock(block, schema.components), target);
+    }
+  };
+  const saveSelectedAsBlock = () => {
+    if (!selected) return;
+    const name = blockName.trim()
+      || resolveLabel(selected.label, locale) || selected.type;
+    const block = makeCustomBlock(selected, name);
+    setCustomBlocks((prev) => {
+      const next = [...prev, block];
+      try {
+        window.localStorage.setItem('builder-custom-blocks',
+          JSON.stringify(next.filter((entry) => !entry.builtin)));
+      } catch { /* localStorage đầy/khoá: block vẫn dùng trong phiên */ }
+      return next;
+    });
+    setBlockName('');
+    setMessage(tr('formBuilder.blockSaved', [name]));
+  };
+
   // Quick search Ctrl+K (Design shell): thêm component / mở settings /
   // lọc property panel theo tên.
   useEffect(() => {
@@ -580,6 +644,14 @@ export function FormBuilder({
     }
     if (drag.kind === 'palette') {
       addFromPalette(drag.type, target);
+      return;
+    }
+    if (drag.kind === 'preset') {
+      addPreset(drag.presetId, target);
+      return;
+    }
+    if (drag.kind === 'block') {
+      addBlock(drag.blockId, target);
       return;
     }
     const parent = target.parentId
@@ -763,8 +835,13 @@ export function FormBuilder({
             .forEach((el) => el.remove());
           ghost.appendChild(clone);
         } else {
-          const component = createComponent(payload.type,
-            schema.components);
+          const component = payload.kind === 'preset'
+            ? createPresetComponent(payload.presetId, schema.components)
+            : payload.kind === 'block'
+              ? instantiateBlock(
+                customBlocks.find((entry) => entry.id === payload.blockId)
+                  ?? STARTER_BLOCKS[0], schema.components)
+              : createComponent(payload.type, schema.components);
           const canvas = document.querySelector(
             '.builder-canvas[data-drop-list]') as HTMLElement | null;
           const canvasW = canvas?.getBoundingClientRect().width ?? 720;
@@ -1105,6 +1182,57 @@ export function FormBuilder({
       </Btn>
     </Tooltip>
   );
+  // R45 Mẫu nhanh: preset cấu hình sẵn của primitive, không giả
+  // làm type riêng — kéo/bấm tạo textbox/numeric + cấu hình.
+  const renderPresetTile = (preset: (typeof DATA_PRESETS)[number]) => (
+    <Tooltip key={preset.id}
+      title={`${resolveLabel(preset.label, locale)} · ${preset.baseType}`}
+      mouseEnterDelay={0.4}>
+      <Btn variant="ghost" className="builder-palette-tile builder-preset-tile"
+        data-preset-id={preset.id}
+        aria-label={resolveLabel(preset.label, locale)}
+        onPointerDown={(event) => startPointerDrag(event,
+          { kind: 'preset', type: preset.baseType, presetId: preset.id },
+          resolveLabel(preset.label, locale))}
+        onClick={() => {
+          if (Date.now() < suppressClickUntil.current) return;
+          addPreset(preset.id);
+        }}>
+        <span className="builder-palette-tile-icon" aria-hidden>
+          <PaletteTypeIcon type={preset.baseType} />
+        </span>
+        <span className="builder-palette-tile-label">
+          {resolveLabel(preset.label, locale)}
+        </span>
+      </Btn>
+    </Tooltip>
+  );
+  const renderBlockTile = (block: CustomBlock) => {
+    const childCount = block.root.components?.length ?? 0;
+    const childLabels = (block.root.components ?? [])
+      .map((child) => resolveLabel(child.label, locale)).join(' · ');
+    return (
+      <Btn key={block.id} variant="ghost"
+        className="builder-block-tile" data-block-id={block.id}
+        aria-label={resolveLabel(block.name, locale)}
+        title={childLabels}
+        onPointerDown={(event) => startPointerDrag(event,
+          { kind: 'block', type: block.root.type, blockId: block.id },
+          resolveLabel(block.name, locale))}
+        onClick={() => {
+          if (Date.now() < suppressClickUntil.current) return;
+          addBlock(block.id);
+        }}>
+        <span className="builder-block-tile-name">
+          {resolveLabel(block.name, locale)}
+        </span>
+        <span className="builder-block-tile-meta">
+          {tr('formBuilder.blockElements', [childCount])}
+          {childLabels ? ` — ${childLabels}` : ''}
+        </span>
+      </Btn>
+    );
+  };
   const popularItems = popularPaletteItems(modelType);
   const businessItems = businessPaletteItems(modelType);
   const advancedItems = advancedPaletteItems(modelType);
@@ -1278,6 +1406,17 @@ export function FormBuilder({
                 </div>
               </div>
             )}
+            {!paletteQuery.trim() && paletteMode === 'basic' && (
+              <div className="builder-palette-group builder-palette-presets">
+                <div className="builder-palette-group-title builder-palette-section-title">
+                  <span>{tr('formBuilder.quickPresets')}</span>
+                  <span className="muted">({DATA_PRESETS.length})</span>
+                </div>
+                <div className="builder-palette-grid">
+                  {DATA_PRESETS.map(renderPresetTile)}
+                </div>
+              </div>
+            )}
             {/* R44 tab Nghiệp vụ: composite đóng gói sẵn (Hồ sơ,
                 danh sách việc...) tách khỏi Cơ bản cho đỡ rối. */}
             {!paletteQuery.trim() && paletteMode === 'business' && (
@@ -1303,16 +1442,32 @@ export function FormBuilder({
               </div>
             )}
             {!paletteQuery.trim() && paletteMode === 'custom' && (
-              <div className="builder-custom-empty" role="status">
-                <p>{tr('formBuilder.paletteCustomEmpty')}</p>
-                <p className="muted">
-                  {tr('formBuilder.paletteCustomSearchHint')}
+              <div className="builder-custom-blocks">
+                <p className="muted builder-custom-hint">
+                  {tr('formBuilder.paletteCustomHint2')}
                 </p>
+                {customBlocks.map(renderBlockTile)}
+                <div className="builder-save-block">
+                  <TextField aria-label={tr('formBuilder.blockName')}
+                    placeholder={tr('formBuilder.blockNamePlaceholder')}
+                    value={blockName}
+                    onChange={(event) => setBlockName(event.target.value)} />
+                  <Btn variant="secondary" size="sm" disabled={!selected}
+                    onClick={saveSelectedAsBlock}>
+                    {tr('formBuilder.saveAsBlock')}
+                  </Btn>
+                  {!selected && (
+                    <p className="muted">
+                      {tr('formBuilder.saveAsBlockHint')}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
             {(paletteQuery.trim() || paletteMode === 'basic')
               && PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery, modelType)
+                .filter((item) => !isPaletteHiddenType(item.type))
                 .filter((item) => paletteGroupOf(item.type) === group.id)
                 // Không tìm kiếm: Phổ biến đã hiện ở trên, thành phần
                 // nâng cao chỉ hiện trong nhóm Nâng cao khi bật chế độ.
@@ -1344,7 +1499,28 @@ export function FormBuilder({
                 </div>
               );
             })}
-            {searchPalette(paletteQuery, modelType).length === 0 && (
+            {paletteQuery.trim()
+              && DATA_PRESETS.filter((preset) =>
+                resolveLabel(preset.label, locale).toLowerCase()
+                  .includes(paletteQuery.trim().toLowerCase())).length > 0 && (
+              <div className="builder-palette-group builder-palette-presets">
+                <div className="builder-palette-group-title builder-palette-section-title">
+                  <span>{tr('formBuilder.quickPresets')}</span>
+                </div>
+                <div className="builder-palette-grid">
+                  {DATA_PRESETS.filter((preset) =>
+                    resolveLabel(preset.label, locale).toLowerCase()
+                      .includes(paletteQuery.trim().toLowerCase()))
+                    .map(renderPresetTile)}
+                </div>
+              </div>
+            )}
+            {searchPalette(paletteQuery, modelType)
+              .filter((item) => !isPaletteHiddenType(item.type))
+              .length === 0
+              && !DATA_PRESETS.some((preset) =>
+                resolveLabel(preset.label, locale).toLowerCase()
+                  .includes(paletteQuery.trim().toLowerCase())) && (
               <div className="builder-palette-nomatch" role="status">
                 <p className="muted" style={{ fontSize: 12, margin: 0 }}>
                   {tr('formBuilder.noMatchFor')}{paletteQuery}”.
@@ -3729,6 +3905,61 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
       <P1CPropertyEditor component={component} onPatch={onPatch} />
       <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
+      )}
+      {dataPresetsFor(component.type).length > 0 && (
+        <div className="field builder-data-preset">
+          <label htmlFor="prop-data-preset">
+            {tr('formBuilder.dataPreset')}
+            <Hint text={tr('formBuilder.dataPresetHint')} />
+          </label>
+          <SelectField id="prop-data-preset"
+            value={component.dataPreset ?? ''}
+            onChange={(event) => {
+              if (event.target.value) {
+                onPatch(applyDataPreset(component, event.target.value));
+              }
+            }}>
+            <option value="">{tr('formBuilder.dataPresetNone')}</option>
+            {dataPresetsFor(component.type).map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {resolveLabel(preset.label, locale)}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+      )}
+      {component.masked && (
+        <div className="field">
+          <label htmlFor="prop-mask">{tr('formBuilder.mask')}</label>
+          <TextField id="prop-mask" value={component.masked.mask}
+            onChange={(event) => onPatch({
+              masked: { ...component.masked, mask: event.target.value },
+            })} />
+        </div>
+      )}
+      {component.currency && (
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-currency-code">
+              {tr('formBuilder.currencyCode')}</label>
+            <TextField id="prop-currency-code"
+              value={component.currency.code ?? 'VND'}
+              onChange={(event) => onPatch({
+                currency: { ...component.currency,
+                  code: event.target.value },
+              })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-currency-min">
+              {tr('formBuilder.currencyMin')}</label>
+            <TextField id="prop-currency-min" type="number"
+              value={component.currency.min ?? ''}
+              onChange={(event) => onPatch({
+                currency: { ...component.currency,
+                  min: event.target.value || undefined },
+              })} />
+          </div>
+        </div>
       )}
       <div className="field">
         <label htmlFor="prop-label">{tr('common.label')}<Hint text={tr('formBuilder.labelShownToUsersOneTextFor')} /></label>
@@ -7014,11 +7245,18 @@ function CanvasMock({ component, locale, currentUser }: {
             <i />
           </MockPart>
         </MockControl>
+      ) : component.currency ? (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-text">{placeholder}</span>
+          <span className="mock-input-suffix">
+            {component.currency.code ?? 'VND'}</span>
+        </span>
       ) : (
         <MockControl kind="number"
           className="builder-mock mock-input mock-select">
           <MockPart part="value" slot={0} className="mock-input-text">
-            {placeholder}
+            {component.percent && placeholder.trim()
+              ? `${placeholder} %` : placeholder}
           </MockPart>
           <MockPart part="stepper" slot={1} className="mock-stepper">
             <CanonicalIcon action="chevronUp" />
@@ -7686,7 +7924,21 @@ function CanvasMock({ component, locale, currentUser }: {
       // chỉ làm canvas khác preview/runtime.
       return null;
     case 'text':
-      return (
+      // R45 preset: mask/secret hiện ngay trên canvas.
+      return component.masked ? (
+        <span data-mock className="builder-mock mock-input">
+          {component.masked.mask}</span>
+      ) : component.secret ? (
+        <MockControl kind="password"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="value" slot={0} className="mock-input-text">
+            ••••••••
+          </MockPart>
+          <MockPart part="suffix" slot={1} className="mock-input-suffix">
+            <CanonicalIcon action="eye" />
+          </MockPart>
+        </MockControl>
+      ) : (
         <MockControl kind="text"
           className="builder-mock mock-input">
           <MockPart part="value" slot={1} className="mock-input-text">
