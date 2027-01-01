@@ -29,6 +29,11 @@ import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.GridTypes;
 import com.example.spike.form.domain.QueryTypes;
 import com.example.spike.kernel.context.CurrentUserContext;
+import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.RecordQuery;
+import com.example.spike.recordstore.api.RecordStore;
+import com.example.spike.recordstore.api.RecordStoreException;
+import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -118,16 +123,19 @@ public class FormQueryTableService {
     private final DataObjectInstanceService dataObjectInstanceService;
     private final RuntimeService runtimeService;
     private final CurrentUserContext userContext;
+    private final ObjectProvider<RecordStore> recordStore;
     private final GridFormulaEngine gridFormula =
             GridFormulaEngine.create();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormQueryTableService(DataObjectInstanceService dataObjectInstanceService,
                                  RuntimeService runtimeService,
-                                 CurrentUserContext userContext) {
+                                 CurrentUserContext userContext,
+                                 ObjectProvider<RecordStore> recordStore) {
         this.dataObjectInstanceService = dataObjectInstanceService;
         this.runtimeService = runtimeService;
         this.userContext = userContext;
+        this.recordStore = recordStore;
     }
 
     public Map<String, Object> query(String userId, String tenantId, Set<String> groups,
@@ -212,7 +220,9 @@ public class FormQueryTableService {
                     dataObjectRows(userId, tenantId, groups, query.definitionKey());
             case QueryTypes.SOURCE_PROCESS_VARIABLES ->
                     processVariableRows(tenantId, query.definitionKey());
-            default -> throw invalid("Query source must be one of dataObject, processVariables");
+            case QueryTypes.SOURCE_RECORD ->
+                    recordRows(userId, tenantId, groups, query.definitionKey());
+            default -> throw invalid("Query source must be one of dataObject, processVariables, record");
         };
         // Computed row columns before filters/sort/paginate. The
         // definition travels with the component (published shape);
@@ -431,12 +441,59 @@ public class FormQueryTableService {
             }
             return rows;
         } catch (DataObjectException e) {
+            // Page cũ khai dataObject nhưng key thực chất là Record type
+            // (Hồ sơ vay): nối Page-Record thay vì 404, vẫn qua cổng
+            // phân quyền RecordStore theo actor/tenant.
+            if (e.getStatus() == 404) {
+                try {
+                    return recordRows(userId, tenantId, groups, definitionKey);
+                } catch (FormException recordMissing) {
+                    // fall through to original datasource error
+                }
+            }
             throw new FormException(e.getStatus() == 404 ? ErrorCodes.DATASOURCE_NOT_FOUND
                     : ErrorCodes.QUERY_INVALID, e.getStatus(),
                     ProblemIds.INVALID_QUERY,
                     e.getMessage());
         } finally {
             userContext.clear();
+        }
+    }
+
+    private List<ObjectNode> recordRows(String userId, String tenantId,
+                                        Set<String> groups, String typeKey) {
+        RecordStore store = recordStore == null ? null : recordStore.getIfAvailable();
+        if (store == null || userId == null || userId.isBlank()) {
+            throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                    ProblemIds.INVALID_QUERY, "record type not found");
+        }
+        ActorContext actor = new ActorContext(effectiveTenant(tenantId), userId,
+                groups == null ? Set.of() : groups, ActorContext.Source.UI);
+        try {
+            if (store.definition(actor, typeKey).isEmpty()) {
+                throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                        ProblemIds.INVALID_QUERY, "record type not found");
+            }
+            var page = store.query(actor, typeKey,
+                    new RecordQuery(null, List.of(), null, 1000, null));
+            List<ObjectNode> rows = new ArrayList<>();
+            for (var record : page.items()) {
+                ObjectNode row = record.data() == null
+                        ? objectMapper.createObjectNode()
+                        : (ObjectNode) objectMapper.valueToTree(record.data());
+                putIfAbsent(row, "id", record.id().toString());
+                putIfAbsent(row, "externalId", record.externalId());
+                putIfAbsent(row, "businessKey", record.businessKey());
+                putIfAbsent(row, FormFields.DEFINITION_KEY, record.typeKey());
+                putIfAbsent(row, "status", record.status());
+                rows.add(row);
+            }
+            return rows;
+        } catch (RecordStoreException e) {
+            boolean notFound = e.errorCode() != null && e.errorCode().contains("NOT_FOUND");
+            throw new FormException(notFound ? ErrorCodes.DATASOURCE_NOT_FOUND
+                    : ErrorCodes.QUERY_INVALID, notFound ? 404 : 400,
+                    ProblemIds.INVALID_QUERY, e.getMessage());
         }
     }
 
@@ -491,7 +548,7 @@ public class FormQueryTableService {
         }
         String source = text(body, FormFields.SOURCE);
         if (source == null || !QueryTypes.SOURCES.contains(source)) {
-            throw invalid("Query source must be one of dataObject, processVariables");
+            throw invalid("Query source must be one of dataObject, processVariables, record");
         }
         String definitionKey = text(body, FormFields.DEFINITION_KEY);
         JsonNode definitionKeyNode = body.get(FormFields.DEFINITION_KEY);
@@ -499,9 +556,10 @@ public class FormQueryTableService {
                 && (definitionKey == null || definitionKey.isBlank())) {
             throw invalid("Query definitionKey must be a non-blank string");
         }
-        if (QueryTypes.SOURCE_DATA_OBJECT.equals(source)
+        if ((QueryTypes.SOURCE_DATA_OBJECT.equals(source)
+                || QueryTypes.SOURCE_RECORD.equals(source))
                 && (definitionKey == null || definitionKey.isBlank())) {
-            throw invalid("dataObject query requires a definitionKey");
+            throw invalid("dataObject/record query requires a definitionKey");
         }
         String keyword = text(body, "keyword");
         if (keyword != null && keyword.length() > 200) {

@@ -7103,6 +7103,7 @@ function P0GridPropertyEditor({ component, onPatch }: {
                   },
                 })}>
                 <option value="dataObject">{tr('common.dataObject')}</option>
+                <option value="record">{tr('formBuilder.recordType')}</option>
                 <option value="processVariables">{tr('common.variables')}</option>
               </SelectField>
             </div>

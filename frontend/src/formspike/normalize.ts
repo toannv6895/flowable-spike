@@ -394,7 +394,7 @@ export function normalizePageDatasource(raw: unknown, dataUrl: string): PageData
       return {
         type: 'query',
         query: {
-          source: query.source === 'processVariables' ? 'processVariables' : 'dataObject',
+          source: query.source === 'processVariables' || query.source === 'record' ? query.source : 'dataObject',
           ...(asString(query.definitionKey)
             ? { definitionKey: asString(query.definitionKey) } : {}),
           filters: Array.isArray(query.filters) ? query.filters.filter(isRecord)

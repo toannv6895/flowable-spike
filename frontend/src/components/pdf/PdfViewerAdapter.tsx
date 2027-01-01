@@ -6,15 +6,14 @@ import {
   ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Document, Page, pdfjs } from 'react-pdf';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 // PDF adapter (P0 elements): react-pdf 11.1.0 (MIT) + pdfjs-dist
 // 6.5.438 (Apache-2.0), both pinned exact in package.json. This module
 // is only reached through React.lazy in AntdDisplay, so the PDF engine
 // and its worker stay out of the main bundle until a pdfViewer renders.
 // Worker is self-hosted from the pinned package, never a CDN.
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url,
-).toString();
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 

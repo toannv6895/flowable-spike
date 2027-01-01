@@ -504,7 +504,7 @@ export interface QueryFilter {
 }
 
 export interface FormQuery {
-  source: 'dataObject' | 'processVariables';
+  source: 'dataObject' | 'processVariables' | 'record';
   definitionKey?: string;
   filters: QueryFilter[];
 }
