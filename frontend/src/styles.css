@@ -7169,3 +7169,49 @@ html[data-a11y-focus="strong"] :focus-visible {
     padding-bottom:20px;scroll-padding-bottom:20px}
 }
 .builder-canvas-footer{padding-right:8px;box-sizing:border-box}
+
+/* UI loop R36: bo panel bao ngoai moi element triet de ke ca
+   container long nhau — mac dinh phang nhu runtime, khong border/
+   nen/shadow thuong truc; chrome chi overlay hover/select/focus/
+   drag, 0 layout shift (border 1px trong suot giu hit area).
+   Chi card that cua runtime (noi dung mock) giu kieu card. */
+.builder-item[data-component-type="panel"],
+.builder-item[data-component-type="tabs"],
+.builder-item[data-component-type="wizard"],
+.builder-item[data-component-type="accordion"],
+.builder-item[data-component-type="subform"],
+.builder-item[data-component-type="modal"],
+.builder-item[data-component-type="sidePanel"]{
+  border-color:transparent;background:transparent;box-shadow:none;
+}
+.builder-item:hover{border-color:transparent;
+  outline:1px solid var(--ds-frame);outline-offset:1px}
+.builder-item.selected{outline:2px solid var(--ds-primary)}
+.builder-nested{border-color:transparent;background:transparent}
+.builder-item:hover .builder-nested,
+.builder-item.selected .builder-nested{border-color:transparent;
+  outline:1px dashed var(--ds-frame);outline-offset:-1px}
+.builder-layout.show-frames .builder-item{
+  border-color:var(--ds-frame);background:transparent}
+.builder-layout.show-frames .builder-nested{
+  border-color:var(--ds-frame);background:transparent}
+
+/* R36 Pointer DnD: ghost/placeholder/chip overlay fixed, khong
+   tham gia layout nen khong reflow nhay; element nguon mo di. */
+body.builder-dragging{cursor:grabbing;user-select:none}
+.builder-pointer-ghost{position:fixed;left:0;top:0;z-index:1200;
+  pointer-events:none;will-change:transform}
+.builder-drop-placeholder{position:fixed;left:0;top:0;height:30px;
+  z-index:1190;pointer-events:none;border:2px dashed var(--success);
+  border-radius:8px;background:color-mix(in srgb,var(--success) 12%,transparent);
+  will-change:transform;box-sizing:border-box}
+.builder-drop-placeholder.invalid{border-color:var(--ds-danger-fill);
+  background:color-mix(in srgb,var(--ds-danger-fill) 10%,transparent)}
+.builder-drop-chip{position:fixed;left:0;top:0;z-index:1195;
+  pointer-events:none;font-size:11px;font-weight:600;line-height:1;
+  padding:5px 8px;border-radius:999px;color:var(--ds-surface);
+  background:var(--success);will-change:transform;white-space:nowrap}
+.builder-drop-chip.invalid{background:var(--ds-danger-fill)}
+.builder-item[data-dragging="true"]{opacity:.45}
+.builder-palette-tile{touch-action:none;cursor:grab}
+.builder-item-label{touch-action:none;cursor:grab}

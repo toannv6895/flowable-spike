@@ -624,6 +624,178 @@ export function FormBuilder({
     setGridHighlight(null);
   };
 
+  /* R36 DnD thật bằng Pointer Events (Robert 08:01 cho phép thư viện;
+     spike chọn engine tự viết sau cùng resolver vì @dnd-kit/core
+     6.x đóng băng 12/2024 và mô hình sortable không khớp cây lồng
+     nhau + lưới 12 cột — xem pageform-canvas-dnd-technique).
+     Hành vi: kéo từ palette/element, thả mọi điểm chèn gồm khe hở,
+     cột trống cạnh span<12, giấy trống; phân biệt vào trong container
+     (vùng danh sách lồng) vs cạnh container (ngoài danh sách lồng);
+     ghost + placeholder + chip lý do khi từ chối, auto-scroll mép,
+     Esc huỷ, touch qua pointer events, schema commit một lần khi
+     thả, trạng thái kéo nằm ngoài React tree (chỉ dropTarget đổi
+     khi điểm chèn đổi) nên không re-render toàn canvas mỗi move. */
+  const suppressClickUntil = useRef(0);
+  const startPointerDrag = (
+    event: React.PointerEvent, payload: DragPayload, label: string,
+  ) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let active = false;
+    let ghost: HTMLDivElement | null = null;
+    let placeholder: HTMLDivElement | null = null;
+    let chip: HTMLDivElement | null = null;
+    let current: DropTarget | null = null;
+    let currentValid = false;
+    let lastKey = '';
+    const sourceEl = payload.kind === 'move'
+      ? document.querySelector(
+        `.builder-item[data-component-id="${payload.id}"]`) as HTMLElement | null
+      : null;
+
+    const resolveAt = (x: number, y: number) => {
+      const lists = [...document.querySelectorAll<HTMLElement>(
+        '.builder-canvas[data-drop-list], .builder-nested[data-drop-list]')]
+        .filter((el) => el.getBoundingClientRect().width > 0);
+      if (!lists.length) return null;
+      const containing = lists.filter((el) => {
+        const r = el.getBoundingClientRect();
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      });
+      // Danh sách sâu nhất chứa con trỏ thắng (vào trong container);
+      // ngoài danh sách lồng thì danh sách cha quyết định (cạnh
+      // container). Ngoài mọi danh sách nhưng trên giấy: danh sách
+      // gốc gần nhất, chèn theo điểm gần nhất.
+      const list = containing.sort((a, b) =>
+        Number(b.dataset.dropDepth ?? 0) - Number(a.dataset.dropDepth ?? 0))[0]
+        ?? lists.find((el) => el.dataset.dropDepth === '0') ?? lists[0];
+      const items = [...list.querySelectorAll<HTMLElement>(
+        ':scope > .builder-item')];
+      const rects = items.map((el) => el.getBoundingClientRect());
+      const index = nearestInsertionIndex(rects, x, y);
+      const parentId = list.dataset.dropParent || null;
+      const parentType = (list.dataset.dropParentType || null) as
+        ComponentType | null;
+      const insideOwn = Boolean(sourceEl && list !== sourceEl
+        && sourceEl.contains(list));
+      const valid = !insideOwn && canInsertInto(parentType, payload.type);
+      const target: DropTarget = {
+        parentId,
+        tabIndex: list.dataset.dropTab
+          ? Number(list.dataset.dropTab) : undefined,
+        listKey: (list.dataset.dropListkey || undefined) as
+          DropTarget['listKey'],
+        index,
+      };
+      const listRect = list.getBoundingClientRect();
+      const anchorRect = items[index]?.getBoundingClientRect()
+        ?? items[items.length - 1]?.getBoundingClientRect() ?? listRect;
+      const top = items[index]
+        ? anchorRect.top - 17
+        : anchorRect.bottom + 4;
+      const parentLabel = parentId
+        ? document.querySelector(
+          `.builder-item[data-component-id="${parentId}"]`)
+          ?.getAttribute('aria-label') : null;
+      return { target, valid, top,
+        left: Math.max(listRect.left, anchorRect.left),
+        width: Math.min(listRect.width, Math.max(120, anchorRect.width)),
+        parentLabel };
+    };
+
+    const cleanup = () => {
+      ghost?.remove(); placeholder?.remove(); chip?.remove();
+      sourceEl?.removeAttribute('data-dragging');
+      document.body.classList.remove('builder-dragging');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('keydown', onKey, true);
+    };
+    const cancel = () => { cleanup(); endDrag(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && active) {
+        e.preventDefault(); e.stopPropagation(); cancel();
+      }
+    };
+    const autoScroll = (x: number, y: number) => {
+      const edge = 56;
+      const dy = y < edge ? -14 : y > window.innerHeight - edge ? 14 : 0;
+      const dx = x < edge ? -14 : x > window.innerWidth - edge ? 14 : 0;
+      if (dx || dy) window.scrollBy(dx, dy);
+      const scroller = document.elementFromPoint(x, y)
+        ?.closest('.builder-palette, .builder-properties') as HTMLElement | null;
+      if (scroller) {
+        const r = scroller.getBoundingClientRect();
+        if (y < r.top + edge) scroller.scrollTop -= 14;
+        else if (y > r.bottom - edge) scroller.scrollTop += 14;
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!active) {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
+        active = true;
+        dragRef.current = payload;
+        setDragPayload(payload);
+        document.body.classList.add('builder-dragging');
+        sourceEl?.setAttribute('data-dragging', 'true');
+        ghost = document.createElement('div');
+        ghost.className = 'builder-drag-ghost builder-pointer-ghost';
+        ghost.textContent = label;
+        document.body.appendChild(ghost);
+        placeholder = document.createElement('div');
+        placeholder.className = 'builder-drop-placeholder';
+        document.body.appendChild(placeholder);
+        chip = document.createElement('div');
+        chip.className = 'builder-drop-chip';
+        document.body.appendChild(chip);
+      }
+      e.preventDefault();
+      autoScroll(e.clientX, e.clientY);
+      if (ghost) {
+        ghost.style.transform =
+          `translate(${e.clientX + 14}px, ${e.clientY + 16}px)`;
+      }
+      const resolved = resolveAt(e.clientX, e.clientY);
+      if (!resolved) return;
+      current = resolved.target;
+      currentValid = resolved.valid;
+      const key = dropKey(current) + String(currentValid);
+      if (key !== lastKey) {
+        lastKey = key;
+        setDropTarget(currentValid ? current : null);
+      }
+      if (placeholder) {
+        placeholder.style.transform =
+          `translate(${resolved.left}px, ${resolved.top}px)`;
+        placeholder.style.width = `${resolved.width}px`;
+        placeholder.classList.toggle('invalid', !resolved.valid);
+      }
+      if (chip) {
+        chip.textContent = resolved.valid
+          ? (resolved.parentLabel
+            ? `→ ${resolved.parentLabel}` : `#${current.index + 1}`)
+          : tr('formBuilder.cannotDropHere');
+        chip.classList.toggle('invalid', !resolved.valid);
+        chip.style.transform =
+          `translate(${resolved.left}px, ${resolved.top - 26}px)`;
+      }
+    };
+    const onUp = () => {
+      const wasActive = active;
+      const target = current;
+      const valid = currentValid;
+      cleanup();
+      if (!wasActive) return;
+      suppressClickUntil.current = Date.now() + 250;
+      if (target && valid) onDropAt(target);
+      else endDrag();
+    };
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('keydown', onKey, true);
+  };
+
   const openDefinition = async () => {
     if (!openKey) return;
     setBusy(true);
@@ -877,7 +1049,7 @@ export function FormBuilder({
   const renderPaletteTile = (item: (typeof PALETTE)[number]) => (
     <Tooltip key={item.type} title={resolveLabel(item.label, locale)}
       mouseEnterDelay={0.4}>
-      <Btn variant="ghost" className="builder-palette-tile" data-align-item draggable aria-label={resolveLabel(item.label, locale)} onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })} onDragEnd={endDrag} onClick={() => addFromPalette(item.type)}>
+      <Btn variant="ghost" className="builder-palette-tile" data-align-item aria-label={resolveLabel(item.label, locale)} onPointerDown={(event) => startPointerDrag(event, { kind: 'palette', type: item.type }, resolveLabel(item.label, locale))} onClick={() => { if (Date.now() < suppressClickUntil.current) return; addFromPalette(item.type); }}>
         <span className="builder-palette-tile-icon" aria-hidden>
           <PaletteTypeIcon type={item.type} />
         </span>
@@ -1172,6 +1344,10 @@ export function FormBuilder({
               onDragStartItem={(event, component) => startDrag(event, {
                 kind: 'move', id: component.id, type: component.type,
               })}
+              onPointerDragItem={(event, component) => startPointerDrag(
+                event, { kind: 'move', id: component.id,
+                  type: component.type },
+                resolveLabel(component.label, locale) || component.type)}
               onDragEnd={endDrag}
               onDragOverTarget={setDropTarget}
               onDropTarget={onDropAt}
@@ -6099,6 +6275,8 @@ interface BuilderListProps {
   onDuplicate: (id: string) => void;
   onRemove: (id: string) => void;
   onDragStartItem: (event: DragEvent, component: FormComponent) => void;
+  onPointerDragItem?: (event: React.PointerEvent,
+    component: FormComponent) => void;
   onDragEnd: () => void;
   onDragOverTarget: (target: DropTarget | null) => void;
   onDropTarget: (target: DropTarget) => void;
@@ -6122,6 +6300,12 @@ function BuilderList(props: BuilderListProps) {
   };
   return (
     <div
+      data-drop-list="true"
+      data-drop-parent={parentId ?? ''}
+      data-drop-parent-type={props.parentType ?? ''}
+      data-drop-tab={tabIndex ?? ''}
+      data-drop-listkey={listKey ?? ''}
+      data-drop-depth={depth}
       className={(depth === 0 ? 'builder-canvas' : 'builder-nested')
         + (props.showGrid ? ' grid-on' : '')}
       style={blocked ? { outline: '2px dashed var(--ds-danger-fill)' } : undefined}
@@ -6298,6 +6482,7 @@ function BuilderItem(props: BuilderListProps & {
   };
   return (
     <div data-align-item data-component-type={component.type}
+      data-component-id={component.id}
       className={`builder-item${component.id === selectedId ? ' selected' : ''}`
         + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
         + `${resizingSpan !== null ? ' resizing' : ''}`
@@ -6344,12 +6529,16 @@ function BuilderItem(props: BuilderListProps & {
           props.onRemove(component.id);
         }
       }}
-      draggable={resizingSpan === null}
-      onDragStart={(event) => {
-        event.stopPropagation();
-        props.onDragStartItem(event, component);
+      onPointerDown={(event) => {
+        // Kéo element bằng Pointer Events; control tương tác con và
+        // tay nắm resize giữ hành vi riêng, không khởi động kéo.
+        if (resizingSpan !== null) return;
+        const t = event.target as HTMLElement;
+        if (t.closest('input, textarea, select, button, a, '
+          + '[contenteditable], .builder-resize-handle, '
+          + '.builder-floating-toolbar')) return;
+        props.onPointerDragItem?.(event, component);
       }}
-      onDragEnd={props.onDragEnd}
       onDragOver={(event) => {
         event.stopPropagation();
         if (props.dragType !== null
