@@ -39,7 +39,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
 
     static final String ERR_FORBIDDEN = "RBAC_FORBIDDEN";
     static final String FORBIDDEN_MESSAGE =
-            "Không có quyền truy cập bề mặt này";
+            "You do not have permission for this action";
 
     private record Route(RbacSurface surface, String permission,
                          boolean legacyAllowed,
@@ -138,6 +138,26 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             return;
         }
         try {
+            // R3: package deploy/rollback bi chan o cong RBAC van
+            // audit dung action/category cua controller gate.
+            java.util.regex.Matcher pkg = java.util.regex.Pattern
+                    .compile("^/api/design/apps/([^/]+)/package/"
+                            + "(deploy|rollback)$")
+                    .matcher(path == null ? "" : path);
+            if (pkg.matches()) {
+                auditTrail.record(AuditTrail.AuditEvent.user(
+                        request.getHeader("X-Tenant"),
+                        AuditDefaults.CONFIG,
+                        "app-package." + pkg.group(2), user,
+                        "appPackage", pkg.group(1),
+                        AuditDefaults.FAILURE,
+                        "rejected: rbac gate permission="
+                                + route.permission())
+                        .withContext(AuditTrail.Context.of(
+                                "security", "design")
+                                .withSensitive(true)));
+                return;
+            }
             auditTrail.record(AuditTrail.AuditEvent.user(
                     request.getHeader("X-Tenant"),
                     AuditDefaults.AUTHORITY, "rbac.deny", user,
@@ -400,25 +420,29 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         if (rest.isEmpty() && "POST".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:publish", designWrite,
-                    "access-forms");
+                    "access-forms",
+                    List.of("work:task:update"));
         }
         if (rest.matches("/[^/]+/validate")
                 && "POST".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:update", designWrite,
-                    "access-forms");
+                    "access-forms",
+                    List.of("work:task:update"));
         }
         if (rest.matches("/[^/]+")
                 && "PUT".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:publish", designWrite,
-                    "access-forms");
+                    "access-forms",
+                    List.of("work:task:update"));
         }
         if (rest.matches("/[^/]+")
                 && "DELETE".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:delete", designWrite,
-                    "access-forms");
+                    "access-forms",
+                    List.of("work:task:delete"));
         }
         return null;
     }
@@ -444,7 +468,8 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         // Favorite/homepage là tuỳ chọn cá nhân, cùng quyền xem.
         if (under(path, "/api/workspace-apps")) {
             return new Route(RbacSurface.WORK, "work:task:view",
-                    workLegacy, null);
+                    workLegacy, null,
+                    List.of("design:model:view"));
         }
         // Search + Reports (count/facet/heat-map): đọc Work,
         // POST là truy vấn. Index rebuild/purge + extractor là
@@ -456,7 +481,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 return new Route(RbacSurface.HUB, "hub:index:read",
                         RbacSurfaceGate.legacyAllowed(
                                 RbacSurface.HUB, false, user, groups),
-                        "access-hub");
+                        "access-forms");
             }
             if (path.contains("/index/rebuild")
                     && !"GET".equals(method)
@@ -487,6 +512,35 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         }
         // Model authoring ngoài /api/design (platform-api) và
         // tài liệu (content-api/platform-api content-items).
+        if (under(path, "/api/platform-api")) {
+            // Runtime model actions la Work (access-forms o
+            // controller), authoring PUT/DELETE/GET model la
+            // Design; definitions cho Work xem la Work.
+            if (!write && (path.contains("document-definitions")
+                    || path.contains(
+                            "dashboard-component-definitions"))) {
+                return new Route(RbacSurface.WORK,
+                        "work:task:view", workLegacy,
+                        "access-forms");
+            }
+            if ("POST".equals(method)
+                    && (path.endsWith("/evaluate")
+                            || path.endsWith("/preview")
+                            || path.endsWith("/resolve"))) {
+                return new Route(RbacSurface.WORK,
+                        "work:task:view", workLegacy,
+                        "access-forms");
+            }
+            if ("POST".equals(method)
+                    && (path.endsWith("/execute")
+                            || path.endsWith("/test-send")
+                            || path.endsWith("/next")
+                            || path.contains("/invoke/"))) {
+                return new Route(RbacSurface.WORK,
+                        "work:task:update", workLegacy,
+                        "access-forms");
+            }
+        }
         if (under(path, "/api/platform-api")
                 || under(path, "/api/content-api")) {
             if (path.contains("content-items")
@@ -687,6 +741,8 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                         || path.startsWith(
                                 "/api/service-registry/")
                                 && path.endsWith("/test")
+                        || path.endsWith("/evaluate")
+                        || path.endsWith("/next")
                         || path.endsWith("/audit-trail")));
     }
 

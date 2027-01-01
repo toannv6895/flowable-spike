@@ -669,11 +669,11 @@ class ModelingHttpTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(dmnSaveBody(systemKey, "V1", null)))
                 .andExpect(status().isOk());
-        mockMvc.perform(post(BASE + "/dmn/" + systemKey + "/lock").header(TENANT, "default"))
+        mockMvc.perform(post(BASE + "/dmn/" + systemKey + "/lock").header(USER, "system").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.locked").value(true))
                 .andExpect(jsonPath("$.owner").value("system"));
-        mockMvc.perform(delete(BASE + "/dmn/" + systemKey + "/lock").header(TENANT, "default"))
+        mockMvc.perform(delete(BASE + "/dmn/" + systemKey + "/lock").header(USER, "system").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.locked").value(false));
     }

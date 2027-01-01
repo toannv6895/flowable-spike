@@ -69,8 +69,9 @@ public class RbacSurfaceGate {
         return switch (surface) {
             case HUB -> hubPermission(p, write);
             case DESIGN -> {
-                if (p.contains("/deploy") || p.contains("/publish")
-                        || p.contains("/package/")) {
+                if (write && (p.contains("/deploy")
+                        || p.contains("/publish")
+                        || p.contains("/package/"))) {
                     yield "design:model:publish";
                 }
                 if ("DELETE".equals(method)) {

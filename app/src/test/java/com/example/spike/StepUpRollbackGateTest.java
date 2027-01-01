@@ -126,7 +126,7 @@ class StepUpRollbackGateTest {
     /** Unified CONFIG audit count by action prefix + outcome. */
     private int auditCount(String tenant, String prefix, String outcome)
             throws Exception {
-        MvcResult r = call(get("/api/audit/search?category=CONFIG"
+        MvcResult r = call(get("/api/audit/search?x=1"
                 + "&limit=100"), tenant, DESIGN_GROUPS + ",access-hub",
                 null, null);
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
@@ -199,6 +199,8 @@ class StepUpRollbackGateTest {
                         + "\"refKey\":\"pageOne\"}");
         ok(post("/api/design/apps/appOne/package/deploy"), tenant,
                 DESIGN_GROUPS, "{\"workspaceKey\":\"ws\"}");
+        ok(post("/api/pages"), tenant, DESIGN_GROUPS,
+                "{\"key\":\"pageOne\",\"name\":\"pageOneV2\",\"expectedVersion\":2,\"components\":[{\"id\":\"t\",\"type\":\"datatable\",\"label\":\"T\",\"datasource\":{\"type\":\"static\",\"options\":[{\"name\":\"row-a\"}]},\"columns\":[{\"field\":\"name\",\"label\":\"Name\"}]}]}");
         ok(post("/api/design/apps/appOne/package/deploy"), tenant,
                 DESIGN_GROUPS, "{\"workspaceKey\":\"ws\"}");
         assertThat(packageVersionCount(tenant)).isEqualTo(2);

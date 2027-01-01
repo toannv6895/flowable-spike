@@ -1725,6 +1725,7 @@ public class RbacRoleService implements RbacAccess {
         for (String group : groups) {
             if (canonical.contains(group)
                     || "admin".equals(group)
+                    || "approvers".equals(group)
                     || group.startsWith("access-")) {
                 kept.add(group);
             } else {
