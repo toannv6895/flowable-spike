@@ -7956,6 +7956,37 @@ export default function ReportDesigner({
         { id: "advanced.max-rows",
           changed: value.dataset.maxRows !== 10000 })}
       </PropSection>
+      {/* R40: danh sách phần tử theo dải, bấm chọn ngay trong
+          inspector trang — lấp đáy panel bằng việc thật, ít chữ. */}
+      <PropSection id="page-outline" searching={searching}
+        query={propQuery} mode={propMode}
+        title={t('reportDesigner.elementsTab')}>
+        <div className="rd-outline">
+          {value.bands.filter((band) => band.elements.length > 0)
+            .map((band) => (
+              <div key={band.key} className="rd-outline-band">
+                <div className="rd-outline-band-title">
+                  {BAND_LABEL[band.type]}
+                  <span className="rd-muted"> ({band.elements.length})</span>
+                </div>
+                {band.elements.map((element) => (
+                  <button key={element.key} type="button"
+                    className="rd-outline-item"
+                    onClick={() => {
+                      setBandKey(band.key);
+                      selectElement({ bandKey: band.key,
+                        elementKey: element.key }, false);
+                    }}>
+                    <span aria-hidden>{ELEMENT_ICON[element.type]}</span>
+                    <span className="rd-outline-label">
+                      {elementDisplayName(value, element)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ))}
+        </div>
+      </PropSection>
     </>
   );
 

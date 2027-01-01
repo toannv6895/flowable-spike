@@ -2177,3 +2177,16 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   color:var(--ds-primary);
   background:color-mix(in srgb,var(--ds-primary) 12%,transparent);
   border:1px solid color-mix(in srgb,var(--ds-primary) 35%,transparent)}
+
+/* UI loop R40: outline phan tu theo dai trong inspector trang. */
+.rd-outline{display:flex;flex-direction:column;gap:8px}
+.rd-outline-band-title{font-size:11px;font-weight:700;
+  letter-spacing:.05em;text-transform:uppercase;
+  color:var(--ds-text-muted);margin-bottom:2px}
+.rd-outline-item{display:flex;align-items:center;gap:8px;width:100%;
+  min-height:32px;padding:4px 6px;border:none;background:transparent;
+  border-bottom:1px solid var(--ds-frame);border-radius:6px;
+  text-align:left;cursor:pointer;color:inherit;font:inherit}
+.rd-outline-item:hover{background:var(--ds-surface-2)}
+.rd-outline-label{flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:13px}
