@@ -2572,3 +2572,23 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-prop-body > .rd-prop-section { flex: none; }
 
 .rd-expr-bool{display:inline-flex;align-items:center;gap:8px}
+/* fixall-ux 2027-01-01: panel defects measured live (switch
+   159px stretched by rd-inline first-child flex, table action
+   buttons truncated at flex 1 1 0 x3, info tip alone on its own
+   row under Basic/Advanced). */
+.rd-properties .rd-row > .rd-inline > .ant-switch {
+  flex: none; justify-self: start; width: 44px;
+}
+.rd-properties .rd-row > .rd-inline > .rd-fit-btn { flex: none; }
+.rd-properties .rd-prop-actions .ant-btn {
+  flex: 1 1 42%; min-height: 28px; height: auto;
+  white-space: normal; line-height: 1.25; padding: 4px 8px;
+}
+.rd-prop-level {
+  flex-direction: row; flex-wrap: wrap; align-items: center;
+}
+.rd-prop-level > span[data-ui-gate-prop-search] {
+  flex: 0 0 100%; width: 100%;
+}
+.rd-prop-level .rd-prop-mode { flex: 1 1 auto; width: auto; }
+.rd-prop-level .rd-info-tip { flex: none; }
