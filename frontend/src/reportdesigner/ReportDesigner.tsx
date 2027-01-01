@@ -9392,7 +9392,7 @@ export default function ReportDesigner({
         </div>
         {propRow(t('reportDesigner.fitToPage'), (
           <Tooltip title={t('reportDesigner.fitToPageHint')}>
-            <Button size="small" disabled={locked}
+            <Button size="small" disabled={locked} className="rd-fit-btn"
               title={t('reportDesigner.fitToPageHint')}
               aria-label={`${t('reportDesigner.fitToPage')}. ${t('reportDesigner.fitToPageHint')}`}
               onClick={() => emit(fitContentToPage(value))}>
