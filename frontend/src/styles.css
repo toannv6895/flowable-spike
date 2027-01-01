@@ -8349,3 +8349,34 @@ body.builder-dragging .builder-grid-column{
   grid-column:1/-1}
 .builder-style-editor .builder-prop-segmented button{
   white-space:nowrap;font-size:12px}
+
+/* R76 FormEngine selected (Robert 19:37): selection frame ôm
+   sát component như FormEngine, floating toolbar trên frame.
+   Button Gửi hồ sơ control gốc đơn: mock fit-content (R75 sót
+   button variants), outline chọn ôm button, không hộp span
+   trống/panel. Ghost kéo control đơn cũng co theo control. */
+.builder-item[data-component-type="button"]>.builder-mock,
+.builder-item[data-component-type="actionButton"]>.builder-mock,
+.builder-item[data-component-type="createInstanceButton"]>.builder-mock,
+.builder-item[data-component-type="userEventListenerButton"]>.builder-mock,
+.builder-item[data-component-type="expressionButton"]>.builder-mock,
+.builder-item[data-component-type="serviceButton"]>.builder-mock,
+.builder-item[data-component-type="work-action"]>.builder-mock{
+  width:fit-content;max-width:100%}
+.builder-drag-preview[data-single="true"]{
+  width:fit-content!important;max-width:320px}
+.builder-drag-preview[data-single="true"] .builder-item{
+  width:auto!important}
+.builder-drag-preview[data-single="true"] .builder-mock{
+  width:fit-content;max-width:100%}
+/* R76 toolbar gọn FormEngine (Robert 19:41): ít nút, icon nhỏ,
+   menu phụ ba chấm, giữ phía trên z-order cao nhất (18:50). */
+.builder-item .builder-floating-toolbar{
+  padding:2px;gap:1px;border-radius:8px;top:-32px}
+.builder-item .builder-floating-toolbar button{
+  width:24px;height:24px;min-width:24px;padding:0;font-size:12px}
+.builder-toolbar-name{max-width:120px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;
+  padding:0 4px}
+.builder-toolbar-name small{display:none}
+.builder-toolbar-grip{padding:0 1px;font-size:12px}

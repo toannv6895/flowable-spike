@@ -1060,6 +1060,14 @@ export function FormBuilder({
         ghost = document.createElement('div');
         ghost.className = 'builder-pointer-ghost builder-drag-preview';
         ghost.dataset.dragPreview = payload.type;
+        // R76 FormEngine: control gốc đơn ghost co ôm control,
+        // không rộng hết span như hộp bao (button Gửi hồ sơ).
+        if (['checkbox','switch','radio','checkboxGroup','button',
+          'actionButton','createInstanceButton','userEventListenerButton',
+          'expressionButton','serviceButton','work-action','link',
+          'badge','rating'].includes(payload.type)) {
+          ghost.dataset.single = 'true';
+        }
         if (sourceEl) {
           const rect = sourceEl.getBoundingClientRect();
           ghost.style.width = `${Math.round(rect.width)}px`;
