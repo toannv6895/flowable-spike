@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import { csrfHeaders } from './identitySession';
 import { sanitizeApiErrorMessage } from './errorSanitize';
 import { ApiError, normalizeTenantId, type Identity } from './types';
@@ -102,7 +103,7 @@ async function requestJson<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetchWithTimeout(path, {
       ...init,
       headers: headers(identity, Boolean(init.body)),
       credentials: 'same-origin',
@@ -122,7 +123,7 @@ async function requestBlob(
 ): Promise<{ blob: Blob; fileName: string }> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetchWithTimeout(path, {
       headers: headers(identity, false),
       credentials: 'same-origin',
     });
@@ -212,7 +213,7 @@ export const recordExcelApi = {
     form.append('file', file);
     let response: Response;
     try {
-      response = await fetch(
+      response = await fetchWithTimeout(
         `${base(typeKey)}/import/preview?mode=${mode}`,
         {
           method: 'POST',

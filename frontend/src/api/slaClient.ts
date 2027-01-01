@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 // Client SLA phase 1 + đa cấp (pha 2/3) theo contract thật:
 // expand mẫu lặp, urgency inbox, overview, /api/sla/multilevel/**
 // và POST /api/work/tasks/next. Lỗi trung thực: 404/501 = chưa sẵn
@@ -33,7 +34,7 @@ async function slaRequest<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetchWithTimeout(path, {
       ...init,
       headers: {
         ...identityHeaders(identity),

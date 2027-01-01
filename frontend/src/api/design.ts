@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import { t as tr } from '../i18n';
 import { Identity } from './types';
 import { FormApiError, identityHeaders, requestJson } from '../formspike/api';
@@ -198,7 +199,7 @@ export const designApi = {
     workspaceKey?: string): Promise<void> => {
     let response: Response;
     try {
-      response = await fetch(
+      response = await fetchWithTimeout(
         `${BASE}/apps/${encodeURIComponent(appKey)}/package/export`
         + (workspaceKey
           ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : ''),

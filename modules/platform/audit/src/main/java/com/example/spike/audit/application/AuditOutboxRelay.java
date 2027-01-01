@@ -1,5 +1,7 @@
 package com.example.spike.audit.application;
 
+import com.example.spike.kernel.concurrent.BoundedExecutors;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,11 +47,7 @@ public class AuditOutboxRelay {
     private final AuditOutboxRepository repository;
     private final QuickwitClient client;
     private final ExecutorService executor =
-            Executors.newSingleThreadExecutor(runnable -> {
-                Thread thread = new Thread(runnable, "audit-outbox-relay");
-                thread.setDaemon(true);
-                return thread;
-            });
+            BoundedExecutors.single("audit-outbox-relay", 1024);
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile boolean indexEnsured;
 

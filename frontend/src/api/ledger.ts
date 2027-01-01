@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 // Client sổ cái P0: gọi API thật /api/ledger/**, tiền giữ dạng
 // chuỗi thập phân (không parse float), lỗi sanitize trước khi UI
 // hiển thị. Element/panel không tự ghi số dư — chỉ journal/template.
@@ -89,7 +90,7 @@ async function ledgerRequest<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetchWithTimeout(path, {
       ...init,
       headers: {
         ...identityHeaders(identity),

@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import { t as tr } from '../i18n';
 import { csrfHeaders } from './identitySession';
 import { sanitizeApiErrorMessage } from './errorSanitize';
@@ -257,7 +258,7 @@ async function request<T>(
   };
   let response: Response;
   try {
-    response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+    response = await fetchWithTimeout(path, { ...init, headers, credentials: 'same-origin' });
   } catch {
     throw new ApiError('NETWORK_ERROR', tr('common.cannotConnectToTheBackendCheckThe'), 0);
   }

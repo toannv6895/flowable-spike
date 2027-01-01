@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 import { t as tr } from '../i18n';
 import {
   lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,
@@ -3209,7 +3210,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       };
     }
     try {
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

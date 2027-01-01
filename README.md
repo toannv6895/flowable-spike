@@ -16,6 +16,12 @@ assembly), React frontend (`frontend/`).
 ## Gates (local, fail-closed)
 - `ci/pipeline.sh` — full local/EC2 pipeline; `TEST_TIER=release`
   is the release gate and cannot be downgraded by env.
+- `ci/quality-ratchet.py` — quality/architecture debt ratchet
+  (zero-test modules, god files, raw fetch, unbounded executors,
+  literal/axe/round-trip coverage); baseline in
+  `ci/quality-ratchet-baseline.json`, seeded tests
+  `ci/test_quality_ratchet.py`. Decision packet cache/pipeline:
+  `docs/cache-pipeline-decisions-t6.md`.
 - `ci/credential-scan.py`, `ci/supplychain-gate.py`,
   `ci/bundle-budget.py` — see `docs/config-and-secrets-runbook.md`.
 - Opt-in pre-push trigger: `ci/install-hooks.sh`.

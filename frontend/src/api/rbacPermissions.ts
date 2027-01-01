@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import {
   createContext, createElement, useContext, useEffect, useState,
   type ReactNode,
@@ -28,7 +29,7 @@ export function loadMyPermissions(
   const key = cacheKey(identity);
   let pending = cache.get(key);
   if (!pending) {
-    pending = fetch('/api/rbac/me/permissions', {
+    pending = fetchWithTimeout('/api/rbac/me/permissions', {
       headers: {
         'X-Tenant': normalizeTenantId(identity.tenant),
         'X-User': identity.user || 'anonymous',
@@ -45,6 +46,12 @@ export function loadMyPermissions(
         : []);
     }).catch(() => null);
     cache.set(key, pending);
+    // Failure must not poison the cache (L54): a null result is
+    // evicted so the next caller retries instead of reusing the
+    // failed load for the whole session.
+    void pending.then((value) => {
+      if (value === null && cache.get(key) === pending) cache.delete(key);
+    });
   }
   return pending;
 }

@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../../api/http';
 import { t as tr } from '../../i18n';
 import { sanitizeApiErrorMessage } from '../../api/errorSanitize';
 import { Identity } from '../../api/types';
@@ -35,7 +36,7 @@ async function request<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${BASE}${path}`, {
+    response = await fetchWithTimeout(`${BASE}${path}`, {
       ...init,
       headers: {
         ...identityHeaders(identity),

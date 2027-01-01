@@ -74,4 +74,26 @@ class BoundedExecutorsRobertL74Test {
             Thread.currentThread().interrupt();
         }
     }
+
+    @Test
+    void singleRejectingOverflowSurfacesToCaller() throws Exception {
+        ThreadPoolExecutor executor =
+                BoundedExecutors.singleRejecting("test-single-l74", 1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch started = new CountDownLatch(1);
+        try {
+            executor.execute(() -> {
+                started.countDown();
+                await(release);
+            });
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            executor.execute(() -> { });
+            assertThrows(RejectedExecutionException.class,
+                    () -> executor.execute(() -> { }));
+            assertEquals(1, BoundedExecutors.queueDepth("test-single-l74"));
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
 }

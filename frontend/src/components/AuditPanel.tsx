@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api/http';
 // Unified audit panel (Hub/Identity) ít chữ: lọc category/actor/action,
 // export CSV/JSON. GET /api/audit, GET /api/audit/export.
 import { formatDateTime, t as tr, type MessageKey } from '../i18n';
@@ -81,7 +82,7 @@ export function AuditPanel({ identity }: { identity: Identity }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch(`/api/audit?${query()}`, {
+      const response = await fetchWithTimeout(`/api/audit?${query()}`, {
         credentials: 'same-origin', headers: headers(),
       });
       const body = await response.json().catch(() => null);
@@ -100,7 +101,7 @@ export function AuditPanel({ identity }: { identity: Identity }) {
 
   const exportAs = async (format: 'csv' | 'json') => {
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `/api/audit/export?format=${format}&${query()}`,
         { credentials: 'same-origin', headers: headers() });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

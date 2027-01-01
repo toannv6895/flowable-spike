@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 // Client bình luận cộng tác (/api/comments). Contract thật
 // (CommentController/ApiPaths): body (không phải message), PATCH sửa,
 // DELETE ?expectedVersion=, reactions trả {commentId,reactions},
@@ -348,7 +349,7 @@ export const commentsApi = {
     identity: Identity, commentId: string,
     attachment: CommentAttachment,
   ): Promise<Blob> {
-    const response = await fetch(
+    const response = await fetchWithTimeout(
       commentsApi.attachmentUrl(commentId, attachment),
       { credentials: 'same-origin', headers: identityHeaders(identity) });
     if (!response.ok) {
@@ -385,11 +386,12 @@ export function subscribeComments(
   let closed = false;
   void (async () => {
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `${BASE}/events?${scopeQuery(scopeType, scopeId)}`, {
           credentials: 'same-origin',
           headers: { ...identityHeaders(identity), Accept: 'text/event-stream' },
           signal: controller.signal,
+          timeoutMs: 0, // SSE stream dài hạn, không deadline 30s (L77)
         });
       if (!response.ok || !response.body) {
         throw new Error(apiErrorFallback(response.status));

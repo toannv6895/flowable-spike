@@ -80,6 +80,24 @@ public final class BoundedExecutors {
         return executor;
     }
 
+    /**
+     * Single worker with a bounded queue (Robert L74 residual:
+     * the JDK single-thread factory hides an unbounded
+     * queue). Overflow drops + counts, never inline; for poll/drain
+     * triggers whose next scheduled pass recovers the work.
+     */
+    public static ThreadPoolExecutor single(String name, int capacity) {
+        return afterCommit(name, 1, capacity);
+    }
+
+    /**
+     * Single worker, bounded queue, overflow rejects to the caller;
+     * for submitted runs that must not vanish silently.
+     */
+    public static ThreadPoolExecutor singleRejecting(String name, int capacity) {
+        return boundedPool(name, 1, capacity);
+    }
+
     /** Overflow drops counted for {@code name} (metric surface). */
     public static long rejectedCount(String name) {
         AtomicLong count = REJECTED.get(name);

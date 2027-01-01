@@ -1,5 +1,7 @@
 package com.example.spike.history.application;
 
+import com.example.spike.kernel.concurrent.BoundedExecutors;
+
 import com.example.spike.history.api.Housekeeping;
 import com.example.spike.history.api.Housekeeping.RunFilter;
 
@@ -66,11 +68,7 @@ public class HousekeepingService implements Housekeeping {
      * progress and Stop Run can land mid-run [docs]. One run per
      * tenant is already enforced, so a single worker is enough. */
     private final ExecutorService runExecutor =
-            Executors.newSingleThreadExecutor(task -> {
-                Thread thread = new Thread(task, "housekeeping-run");
-                thread.setDaemon(true);
-                return thread;
-            });
+            BoundedExecutors.singleRejecting("housekeeping-run", 1024);
 
     /** Cooperative stop flags, checked between instances. */
     private final Set<String> stopRequests =

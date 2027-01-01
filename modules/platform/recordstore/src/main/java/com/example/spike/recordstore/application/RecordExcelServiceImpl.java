@@ -1,5 +1,7 @@
 package com.example.spike.recordstore.application;
 
+import com.example.spike.kernel.concurrent.BoundedExecutors;
+
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.time.Instant;
@@ -59,12 +61,7 @@ public class RecordExcelServiceImpl implements RecordExcelService {
     private final ExcelExportJobRunner runner;
     private final ExcelImportService importer;
     private final ExecutorService executor =
-            Executors.newFixedThreadPool(2, runnable -> {
-                Thread thread = new Thread(runnable,
-                        "record-excel-export");
-                thread.setDaemon(true);
-                return thread;
-            });
+            BoundedExecutors.boundedPool("record-excel-export", 2, 128);
 
     @Autowired
     public RecordExcelServiceImpl(DataSource dataSource,

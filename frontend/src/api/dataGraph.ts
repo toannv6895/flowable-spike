@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import { t as tr } from '../i18n';
 import { ApiError, Identity, normalizeTenantId } from './types';
 import { csrfHeaders } from './identitySession';
@@ -140,7 +141,7 @@ async function request<T>(
   };
   let response: Response;
   try {
-    response = await fetch(`${BASE}${path}`, {
+    response = await fetchWithTimeout(`${BASE}${path}`, {
       ...init, headers, credentials: 'same-origin',
     });
   } catch {
