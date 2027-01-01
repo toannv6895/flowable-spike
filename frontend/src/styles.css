@@ -8225,3 +8225,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
   .builder-toolbar-menu,
 .builder-canvas>.builder-item:first-child .builder-toolbar-menu{
   top:calc(100% + 6px);bottom:auto}
+
+/* R73 action chaining trực quan kiểu Retool: step số + connector nhánh */
+.builder-action-step{position:relative;margin-bottom:8px}
+.builder-action-step-no{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--ds-primary,#0f766e);color:#fff;font-size:11px;font-weight:700;flex:0 0 auto}
+.builder-action-branches{border-left:2px solid color-mix(in srgb,var(--ds-primary,#0f766e) 35%,transparent)}
+.builder-action-branches>.field>label{font-size:12px;font-weight:600}
+[data-style-opacity] input[type=range]{accent-color:var(--ds-primary,#0f766e)}

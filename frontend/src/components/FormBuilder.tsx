@@ -3153,6 +3153,20 @@ function StyleEditor({ component, onPatch }: {
           </SelectField>
         </div>
       </div>
+      <div className="field" data-style-opacity="true">
+        <label htmlFor="prop-opacity">Độ mờ</label>
+        <div className="builder-prop-fx-row">
+          <input id="prop-opacity" type="range" min={20} max={100} step={5}
+            value={Math.round((style.opacity ?? 1) * 100)}
+            onChange={(e) => patchStyle({ opacity: Number(e.target.value) >= 100
+              ? undefined : Number(e.target.value) / 100 })} />
+          <span className="builder-prop-gutter">
+            <span aria-hidden="true">{Math.round((style.opacity ?? 1) * 100)}%</span>
+            <PropResetBtn modified={style.opacity !== undefined}
+              onReset={() => patchStyle({ opacity: undefined })} />
+          </span>
+        </div>
+      </div>
       <div className="builder-box-model" aria-label={tr('formBuilder.boxModel')}>
         <span className="bm-margin">Lề {style.marginTop ?? 0} · {style.marginBottom ?? 0}</span>
         <span className="bm-padding">Đệm {style.paddingTop ?? 0} {style.paddingRight ?? 0} {style.paddingBottom ?? 0} {style.paddingLeft ?? 0}</span>
@@ -5995,13 +6009,18 @@ function ColumnsEditor({ component, onPatch }: {
             value={column.name}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, name: event.target.value } : c))}  />
-          <TextField aria-label={tr('formBuilder.columnComputed')}
-            placeholder="[@qty] * [@price]"
-            value={typeof column.computed === 'string'
-              ? column.computed : column.computed?.source ?? ''}
-            onChange={(event) => setColumns(columns.map((c, i) => i === index
-              ? { ...c, computed: event.target.value || undefined }
-              : c))}  />
+          <span className="builder-prop-fx-row" data-column-computed-fx="true">
+            <TextField aria-label={tr('formBuilder.columnComputed')}
+              placeholder="fx [@qty] * [@price]"
+              value={typeof column.computed === 'string'
+                ? column.computed : column.computed?.source ?? ''}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, computed: event.target.value || undefined }
+                : c))}  />
+            <PropResetBtn modified={Boolean(column.computed)}
+              onReset={() => setColumns(columns.map((c, i) => i === index
+                ? { ...c, computed: undefined } : c))} />
+          </span>
           <TextField aria-label={tr('formBuilder.columnLabelVI')} placeholder={tr('common.labelVI')}
             value={localizedValue(column.label, 'vi')}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
@@ -8161,8 +8180,9 @@ function ActionListEditor({ label, actions, componentIds, onChange,
     <div className="field">
       <label>{label}</label>
       {actions.map((action, index) => (
-        <div key={index} style={{ marginBottom: 8 }}>
+        <div key={index} className="builder-action-step" data-action-step={index + 1}>
           <div className="builder-option">
+            <span className="builder-action-step-no" aria-hidden="true">{index + 1}</span>
             <SelectField aria-label={`${label} kind`} value={action.kind}
               onChange={(event) => patchAction(index, {
                 kind: event.target.value as FormAction['kind'],
@@ -8543,9 +8563,14 @@ function ChartEditor({ component, variables = [], onPatch }: {
             onChange={(event) => setData(data.map((d, i) => i === index
               ? { ...d, label: withLocalizedValue(d.label, 'en', event.target.value) }
               : d))}  />
-          <TextField aria-label={tr('formBuilder.dataPointValue')} type="number" value={point.value}
-            onChange={(event) => setData(data.map((d, i) => i === index
-              ? { ...d, value: Number(event.target.value) || 0 } : d))}  />
+          <span className="builder-prop-fx-row" data-chart-point-reset="true">
+            <TextField aria-label={tr('formBuilder.dataPointValue')} type="number" value={point.value}
+              onChange={(event) => setData(data.map((d, i) => i === index
+                ? { ...d, value: Number(event.target.value) || 0 } : d))}  />
+            <PropResetBtn modified={point.value !== 0}
+              onReset={() => setData(data.map((d, i) => i === index
+                ? { ...d, value: 0 } : d))} />
+          </span>
           <DsIconBtn label={tr('formBuilder.deletePoint')} danger
             onClick={() => setData(data.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
         </div>
