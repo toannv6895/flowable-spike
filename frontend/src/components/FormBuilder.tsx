@@ -4603,7 +4603,7 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
   const showDatasourceTab = hasDatasource || hasPageDatasource
     || supportsRecordBinding(component.type)
     || ['kanban', 'calendar', 'allocationPanel', 'record',
-      'calculated', 'dynamicPanel', 'rating']
+      'calculated', 'dynamicPanel', 'rating', 'matrix']
       .includes(component.type);
   const showValidationTab = !display;
   type PropSectionId = 'basic' | 'datasource' | 'validation'
@@ -5052,8 +5052,91 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
               showValue: event.target.checked || undefined } })} />
         </div>
       )}
+      {(component.type === 'matrix' || component.matrixConfig) && component.matrixConfig && (() => {
+        const cfg = component.matrixConfig;
+        const patchCfg = (next: typeof cfg) => onPatch({ type: 'matrix',
+          repeat: true, components: undefined, matrixConfig: next });
+        const slug = (v: string, fb: string) => v.toLowerCase()
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '') || fb;
+        return (
+        <div className="matrix-props" data-testid="matrix-props">
+          <CheckboxField className="builder-check"
+            label="Mỗi hàng phải điền ít nhất một ô"
+            checked={Boolean(cfg.requireEachRow)}
+            onChange={(event) => patchCfg({ ...cfg,
+              requireEachRow: event.target.checked || undefined })} />
+          <strong>Hàng</strong>
+          {cfg.rows.map((row, i) => (
+            <div key={row.key} className="matrix-props-row">
+              <TextField aria-label={`Nhãn hàng ${i + 1}`}
+                value={resolveLabel(row.label, 'vi')}
+                onChange={(event) => patchCfg({ ...cfg, rows: cfg.rows.map(
+                  (r, j) => j === i ? { ...r,
+                    label: { vi: event.target.value, en: event.target.value } } : r) })} />
+              <button type="button" aria-label={`Xoá hàng ${i + 1}`}
+                disabled={cfg.rows.length <= 1}
+                onClick={() => patchCfg({ ...cfg,
+                  rows: cfg.rows.filter((_, j) => j !== i) })}>×</button>
+            </div>
+          ))}
+          <button type="button" onClick={() => patchCfg({ ...cfg, rows: [
+            ...cfg.rows, { key: slug(`hang ${cfg.rows.length + 1}`, 'row')
+              + cfg.rows.length,
+              label: { vi: `Hàng ${cfg.rows.length + 1}`,
+                en: `Row ${cfg.rows.length + 1}` } }] })}>
+            + Thêm hàng</button>
+          <strong>Cột</strong>
+          {cfg.columns.map((col, i) => (
+            <div key={col.key} className="matrix-props-row">
+              <TextField aria-label={`Nhãn cột ${i + 1}`}
+                value={resolveLabel(col.label, 'vi')}
+                onChange={(event) => patchCfg({ ...cfg, columns: cfg.columns.map(
+                  (c, j) => j === i ? { ...c,
+                    label: { vi: event.target.value, en: event.target.value } } : c) })} />
+              <select aria-label={`Kiểu ô cột ${i + 1}`} value={col.cellType}
+                onChange={(event) => patchCfg({ ...cfg, columns: cfg.columns.map(
+                  (c, j) => j === i ? { ...c,
+                    cellType: event.target.value as typeof c.cellType,
+                    options: (event.target.value === 'radio'
+                      || event.target.value === 'select')
+                      ? (c.options?.length ? c.options : [
+                        { label: { vi: 'Kém', en: 'Poor' }, value: 'poor' },
+                        { label: { vi: 'Tốt', en: 'Good' }, value: 'good' }])
+                      : c.options } : c) })}>
+                <option value="radio">Chọn mức</option>
+                <option value="checkbox">Hộp kiểm</option>
+                <option value="text">Văn bản</option>
+                <option value="number">Số</option>
+                <option value="select">Danh sách</option>
+              </select>
+              <CheckboxField className="builder-check" label="Bắt buộc"
+                checked={Boolean(col.required)}
+                onChange={(event) => patchCfg({ ...cfg, columns: cfg.columns.map(
+                  (c, j) => j === i ? { ...c,
+                    required: event.target.checked || undefined } : c) })} />
+              <button type="button" aria-label={`Xoá cột ${i + 1}`}
+                disabled={cfg.columns.length <= 1}
+                onClick={() => patchCfg({ ...cfg,
+                  columns: cfg.columns.filter((_, j) => j !== i) })}>×</button>
+            </div>
+          ))}
+          <button type="button" onClick={() => patchCfg({ ...cfg, columns: [
+            ...cfg.columns, { key: `col${cfg.columns.length + 1}`,
+              label: { vi: `Cột ${cfg.columns.length + 1}`,
+                en: `Column ${cfg.columns.length + 1}` },
+              cellType: 'text' as const }] })}>
+            + Thêm cột</button>
+          <button type="button" onClick={() => onPatch({ type: 'matrix',
+            repeat: true, components: undefined,
+            matrixConfig: createComponent('matrix', []).matrixConfig })}>
+            Đặt lại hàng/cột mặc định</button>
+        </div>
+        );
+      })()}
       {(component.type === 'dynamicPanel'
-        || component.type === 'subform') && (
+        || (component.type === 'subform' && !component.matrixConfig)) && (
         <div className="grid-2" data-testid="dynamic-props">
           <div className="field">
             <label htmlFor="prop-min-rows">Dòng tối thiểu</label>
@@ -8897,7 +8980,8 @@ function BuilderItem(props: BuilderListProps & {
           <DsIconBtn label={tr('form.clear')} icon={<DeleteIcon />} dataIcon="trash" size="sm" danger onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }} />
         </span>
       )}
-      {(component.type === 'subform' || component.type === 'dynamicPanel'
+      {((component.type === 'subform' && !component.matrixConfig)
+        || component.type === 'dynamicPanel'
         || component.type === 'panel'
         || component.type === 'modal' || component.type === 'sidePanel') && (
         <div className="builder-nested-wrap">
@@ -9065,6 +9149,30 @@ function CanvasMock({ component, locale, currentUser }: {
             component.repeatConfig?.maxRows ?? '∞'} dòng · + Thêm dòng
         </span>
       );
+    case 'matrix': {
+      const cfg = component.matrixConfig;
+      if (!cfg) return <span data-mock className="builder-mock muted">Ma trận</span>;
+      return (
+        <span data-mock className="builder-mock mock-matrix">
+          <table className="matrix-table"><thead><tr><th />
+            {cfg.columns.map((col) => <th key={col.key}>
+              {resolveLabel(col.label, locale)}{col.required ? ' *' : ''}</th>)}
+          </tr></thead><tbody>
+            {cfg.rows.map((row) => <tr key={row.key}>
+              <th scope="row">{resolveLabel(row.label, locale)}</th>
+              {cfg.columns.map((col) => <td key={col.key}>
+                {col.cellType === 'radio'
+                  ? (col.options ?? []).map((o) =>
+                    `○ ${resolveLabel(o.label, locale)}`).join('  ')
+                  : col.cellType === 'checkbox' ? '☐'
+                  : col.cellType === 'number' ? '0'
+                  : col.cellType === 'select' ? 'Chọn ▾' : 'Nhập…'}
+              </td>)}
+            </tr>)}
+          </tbody></table>
+        </span>
+      );
+    }
     case 'label': case 'textDisplay':
       return (
         <span data-mock className={componentClassName(component, 'builder-mock')}

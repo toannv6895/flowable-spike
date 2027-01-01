@@ -21,7 +21,7 @@ export const STYLED_COMPONENT_TYPES: readonly ComponentType[] = [
   'kpi', 'chart', 'scopeDetail', 'list', 'record',
   // R57: control nhập chính cũng có Giao diện depth.
   'text', 'number', 'select', 'date', 'checkbox', 'switch', 'radio',
-  'rating', 'calculated', 'panel', 'dynamicPanel',
+  'rating', 'calculated', 'panel', 'dynamicPanel', 'matrix',
 ];
 
 export function isButtonComponent(type: ComponentType): boolean {

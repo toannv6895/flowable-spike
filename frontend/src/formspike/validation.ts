@@ -250,6 +250,33 @@ export function validateValue(
       errors.push(MESSAGES[locale].pattern(label));
     }
   }
+  if ((component.type === 'matrix' || component.matrixConfig)
+      && component.matrixConfig) {
+    const cfg = component.matrixConfig;
+    const rows = Array.isArray(value) ? value as Record<string, unknown>[] : [];
+    const byKey = new Map(rows.map((r) => [String(r?.row ?? ''), r]));
+    let bad = rows.length > cfg.rows.length;
+    for (const row of cfg.rows) {
+      const cells = byKey.get(row.key) ?? {};
+      const filled = cfg.columns.some((col) => {
+        const v = cells[col.key];
+        return v !== undefined && v !== null && v !== '' && v !== false;
+      });
+      if (cfg.requireEachRow && !filled) bad = true;
+      for (const col of cfg.columns) {
+        const v = cells[col.key];
+        if (col.required && (v === undefined || v === null || v === '')) bad = true;
+        if (col.cellType === 'number' && v !== undefined && v !== ''
+            && !Number.isFinite(Number(v))) bad = true;
+        if ((col.cellType === 'radio' || col.cellType === 'select')
+            && v !== undefined && v !== '' && col.options?.length
+            && !col.options.some((o) => o.value === String(v))) bad = true;
+      }
+    }
+    if (bad) errors.push(locale === 'vi'
+      ? `${label}: điền đủ các hàng/cột bắt buộc trong ma trận.`
+      : `${label}: complete the required matrix rows/columns.`);
+  }
   if (component.type === 'tagbox'
     && component.tagbox?.maxTags
     && Array.isArray(value) && value.length > component.tagbox.maxTags) {
@@ -363,6 +390,14 @@ export function validateComponents(
       const label = prefix + (resolveLabel(component.label, locale)
         || component.variable);
       const value = scope[component.variable];
+      if (component.type === 'matrix' || component.matrixConfig) {
+        for (const message of validateValue(component, value, scope, locale,
+          { required: Boolean(component.required), expressionOptions: options })) {
+          errors.push({ variable: path + component.variable,
+            componentId: component.id, label, message });
+        }
+        continue;
+      }
       if (component.type === 'subform'
         || component.type === 'dynamicPanel'
         || (component.type === 'panel' && component.repeat

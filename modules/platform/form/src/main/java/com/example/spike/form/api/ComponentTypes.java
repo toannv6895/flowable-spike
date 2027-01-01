@@ -285,6 +285,14 @@ public final class ComponentTypes {
     public static final String SIDE_PANEL = "sidePanel";
     /** Display-only allocation/reservation/matching panel (ADR-0014). */
     public static final String ALLOCATION_PANEL = "allocationPanel";
+    // R61 root control SurveyJS/Appsmith: rating/dynamicPanel/
+    // calculated/matrix. Frontend serialize sang type gốc khi
+    // deploy (slider/subform/textDisplay/subform+matrixConfig);
+    // khai ở đây để validator/catalog nhận type trong definition.
+    public static final String RATING = "rating";
+    public static final String DYNAMIC_PANEL = "dynamicPanel";
+    public static final String CALCULATED = "calculated";
+    public static final String MATRIX = "matrix";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, QUERY_BUILDER, SIGNATURE,
@@ -308,7 +316,7 @@ public final class ComponentTypes {
             KANBAN, CALENDAR,
             NAVIGATION_BAR, RECORD_SUMMARY, MEDIA_VIEWER,
             OPERATIONS_PANEL, COMMAND_BAR, SIDE_PANEL, ALLOCATION_PANEL,
-            LEDGER_HISTORY);
+            LEDGER_HISTORY, RATING, DYNAMIC_PANEL, CALCULATED, MATRIX);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,

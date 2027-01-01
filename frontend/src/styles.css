@@ -7615,3 +7615,56 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
     color-mix(in srgb,var(--ds-frame) 70%,transparent) 1px,transparent 1px);
     background-size:24px 24px}
 }
+/* R61 matrix nhập liệu: bảng phẳng, chỉ lưới ô nội tại. */
+.matrix-field{display:flex;flex-direction:column;gap:8px;overflow-x:auto}
+.matrix-table{border-collapse:collapse;width:100%;font-size:13px}
+.matrix-table th,.matrix-table td{border-bottom:1px solid var(--ds-frame);
+  padding:8px 10px;text-align:left;vertical-align:middle}
+.matrix-table thead th{color:var(--ds-text-muted);font-weight:600;
+  border-bottom:2px solid var(--ds-accent-soft)}
+.matrix-table tbody th{font-weight:600;white-space:nowrap}
+.matrix-table .ant-radio-wrapper{margin-inline-end:10px}
+.builder-mock.mock-matrix{display:block;width:100%}
+.builder-mock.mock-matrix table{width:100%}
+.matrix-props{display:flex;flex-direction:column;gap:10px}
+.matrix-props-row{display:flex;gap:6px;align-items:center}
+.matrix-props-row input{flex:1;min-width:0}
+/* R61 canvas audit (Robert 14:42/14:43): left panel ổn, canvas
+   chưa — element chọn từng có border + outline + nested dashed
+   thành hộp bao đôi như panel wrapper. Chốt một lớp outline mỏng
+   offset ngoài, không nền fill, không viền đôi, trừ Custom block.
+   Giấy bỏ lưới chấm bên trong (chấm chỉ ở workspace stage), giấy
+   theo nội dung hết trống đáy, mật độ hàng/cột rõ phân cấp. */
+.builder-item{border-color:transparent!important;background:transparent!important;
+  box-shadow:none!important;padding:6px 8px}
+.builder-item:hover{outline:1px solid var(--ds-accent-soft);
+  outline-offset:3px;border-color:transparent!important}
+.builder-item.selected,.builder-item:focus-visible{
+  outline:1.5px solid var(--ds-primary);outline-offset:3px;
+  border-color:transparent!important;background:transparent!important;
+  box-shadow:none!important}
+.builder-item:hover .builder-nested,
+.builder-item.selected .builder-nested{outline:none;border-color:transparent}
+.builder-item[data-custom-block="true"]{border-color:var(--ds-accent-soft)!important}
+.builder-layout.show-frames .builder-item{border-color:var(--ds-frame)!important}
+.builder-floating-toolbar{top:-14px;box-shadow:var(--ds-shadow-sm)}
+.builder-paper{background-image:none!important;padding:26px 30px 30px}
+@media (min-width:761px){
+  .builder-paper{min-height:min(340px,calc(100dvh - 240px))}
+  .builder-paper .builder-canvas{row-gap:18px;column-gap:16px;
+    padding-top:8px}
+}
+.builder-item-label{font-size:13px;font-weight:600;line-height:1.35}
+.builder-layout.model-form .builder-item[data-component-type="heading"]{
+  padding-top:14px}
+/* R61 sửa tiếp: tay nắm resize mỏng trong suốt, editor cột matrix
+   xuống hàng không chồng switch. */
+.builder-item .builder-resize-handle,
+.builder-item .builder-resize-handle-left{
+  width:5px;background:transparent!important;opacity:.55}
+.builder-item.selected .builder-resize-handle,
+.builder-item.selected .builder-resize-handle-left{
+  background:color-mix(in srgb,var(--ds-primary) 35%,transparent)!important}
+.matrix-props-row{flex-wrap:wrap}
+.matrix-props-row select{flex:1 1 110px;min-width:0}
+.matrix-props-row .builder-check{flex:0 0 auto}

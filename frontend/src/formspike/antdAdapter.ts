@@ -1,7 +1,8 @@
 import { t as tr } from '../i18n';
 import {
   Datasource, FormComponent, FormSchema, expressionSemanticsOf,
-  isDisplayComponent, LegacyDatasource, Locale, PageSort, resolveLabel,
+  isDisplayComponent, LegacyDatasource, Locale, matrixChildComponents,
+  PageSort, resolveLabel,
 } from './schema';
 import { evaluateCondition, isEmptyValue } from './wizard';
 import {
@@ -192,7 +193,7 @@ function collectFrom(
       }
       continue;
     }
-    if (c.type === 'subform' && c.variable) {
+    if ((c.type === 'subform' || c.type === 'matrix') && c.variable) {
       const raw = source[c.variable];
       const collectRow = (row: unknown): Values => {
         const rowSource: Values = (row && typeof row === 'object'
@@ -200,7 +201,8 @@ function collectFrom(
         const rowOut: Values = {};
         // Con đọc giá trị từ chính dòng (kể cả container/subform lồng);
         // điều kiện thấy thêm biến ngoài qua conditionScope.
-        collectFrom(c.components ?? [], rowSource, rowOut, currentUser,
+        collectFrom(c.type === 'matrix' ? matrixChildComponents(c)
+          : c.components ?? [], rowSource, rowOut, currentUser,
           { ...conditionScope, ...rowSource }, options);
         return rowOut;
       };
@@ -281,7 +283,8 @@ export const ALL_COMPONENT_TYPES = [
   'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',
   'kanban', 'calendar',
   'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
-  'commandBar', 'sidePanel', 'allocationPanel', 'ledgerHistory',
+  'commandBar', 'sidePanel', 'allocationPanel', 'ledgerHistory', 'rating', 'dynamicPanel',
+  'calculated', 'matrix',
 ] as const;
 
 export function staticOptions(

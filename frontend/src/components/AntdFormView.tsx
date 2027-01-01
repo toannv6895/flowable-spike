@@ -1488,6 +1488,94 @@ function DateField(props: {
   );
 }
 
+/** R61 matrix nhập liệu: bảng hàng cố định × cột, payload mảng dòng
+ * [{row, <cột>: giá trị}] khớp subform repeat backend validate. */
+function MatrixField(props: {
+  ctx: Ctx; component: FormComponent; scope: Values;
+  namePath: (string | number)[] | null; disabled: boolean;
+}) {
+  const { ctx, component: c, scope } = props;
+  const cfg = c.matrixConfig;
+  if (!cfg || !c.variable) return null;
+  const raw = Array.isArray(scope[c.variable])
+    ? scope[c.variable] as Record<string, unknown>[] : [];
+  const byKey = new Map(raw.map((r) => [String(r?.row ?? ''), r]));
+  const rows = cfg.rows.map((row) => ({ row: row.key, ...(byKey.get(row.key) ?? {}) }));
+  const update = (rowKey: string, colKey: string, value: unknown) => {
+    const next = rows.map((r) => r.row === rowKey
+      ? { ...r, [colKey]: value } : r);
+    const path = props.namePath ? [...props.namePath, c.variable!] : [c.variable!];
+    ctx.form.setFieldValue(path as never, next as never);
+    if (!props.namePath) {
+      ctx.setValues((prev) => ({ ...prev, [c.variable!]: next }));
+    }
+  };
+  const label = resolveLabel(c.label, ctx.locale);
+  return (
+    <div data-testid="matrix-field" className="matrix-field">
+      <Typography.Text strong>{label}
+        {c.required ? <span style={{ color: 'var(--ds-danger)' }}> *</span> : null}
+      </Typography.Text>
+      <table className="matrix-table">
+        <thead><tr><th aria-label="Hàng" />
+          {cfg.columns.map((col) => (
+            <th key={col.key}>{resolveLabel(col.label, ctx.locale)}
+              {col.required ? ' *' : ''}</th>))}
+        </tr></thead>
+        <tbody>
+          {cfg.rows.map((row) => {
+            const cells = byKey.get(row.key) ?? {};
+            return (
+              <tr key={row.key}>
+                <th scope="row">{resolveLabel(row.label, ctx.locale)}</th>
+                {cfg.columns.map((col) => {
+                  const v = cells[col.key];
+                  const aria = `${resolveLabel(row.label, ctx.locale)} - ${resolveLabel(col.label, ctx.locale)}`;
+                  let control: React.ReactNode;
+                  if (col.cellType === 'radio') {
+                    control = (
+                      <Radio.Group aria-label={aria} disabled={props.disabled}
+                        value={(v as string) ?? undefined}
+                        onChange={(e) => update(row.key, col.key, e.target.value)}
+                        options={(col.options ?? []).map((o) => ({
+                          label: resolveLabel(o.label, ctx.locale), value: o.value }))} />
+                    );
+                  } else if (col.cellType === 'checkbox') {
+                    control = <Checkbox aria-label={aria} disabled={props.disabled}
+                      checked={Boolean(v)}
+                      onChange={(e) => update(row.key, col.key, e.target.checked)} />;
+                  } else if (col.cellType === 'number') {
+                    control = <InputNumber aria-label={aria} disabled={props.disabled}
+                      value={typeof v === 'number' ? v : undefined}
+                      onChange={(n) => update(row.key, col.key, n ?? undefined)} />;
+                  } else if (col.cellType === 'select') {
+                    control = <Select aria-label={aria} disabled={props.disabled}
+                      style={{ minWidth: 140 }} allowClear
+                      value={(v as string) ?? undefined}
+                      onChange={(n) => update(row.key, col.key, n)}
+                      options={(col.options ?? []).map((o) => ({
+                        label: resolveLabel(o.label, ctx.locale), value: o.value }))} />;
+                  } else {
+                    control = <Input aria-label={aria} disabled={props.disabled}
+                      value={typeof v === 'string' ? v : ''}
+                      onChange={(e) => update(row.key, col.key, e.target.value)} />;
+                  }
+                  return <td key={col.key}>{control}</td>;
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {ctx.errors.filter((e) => e.name === c.variable
+        || e.name.startsWith(`${c.variable}.`)
+        || e.name.startsWith(`${c.variable}[`)).map((e) => (
+        <Alert key={e.name} type="error" showIcon
+          message={e.errors[0]} />))}
+    </div>
+  );
+}
+
 function renderComponent(
   ctx: Ctx,
   c: FormComponent,
@@ -1534,6 +1622,11 @@ function renderComponent(
       return renderComponent(ctx, { ...c, type: effective }, scope,
         namePath, inheritedDisabled);
     }
+  }
+  if (c.type === 'matrix' || (c.type === 'subform' && c.matrixConfig)) {
+    return <MatrixField ctx={ctx} component={c} scope={scope}
+      namePath={namePath}
+      disabled={inheritedDisabled || isDisabled(c, scope, ctx.exprOptions)} />;
   }
   if (c.type === 'dynamicPanel') {
     return renderComponent(ctx,

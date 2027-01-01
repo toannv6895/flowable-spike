@@ -95,7 +95,10 @@ export type ComponentType =
   // R49 control gốc SurveyJS/Appsmith còn thiếu: rating nhập điểm,
   // dynamicPanel nhóm trường lặp thêm/xoá dòng, calculated biểu thức
   // chỉ đọc tự tính lại và bind biến kết quả.
-  | 'rating' | 'dynamicPanel' | 'calculated';
+  | 'rating' | 'dynamicPanel' | 'calculated'
+  // R61 matrix nhập liệu hàng×cột kiểu SurveyJS: payload mảng dòng
+  // [{row, <cột>: giá trị}], deploy serialize subform+repeat.
+  | 'matrix';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -1385,6 +1388,46 @@ export interface CustomExposedProp {
    * label|variable|defaultValue|required|placeholder. */
   target: string;
 }
+export type MatrixCellType = 'radio' | 'checkbox' | 'text' | 'number' | 'select';
+export interface MatrixRow { key: string; label: LocalizedText }
+export interface MatrixColumn {
+  key: string; label: LocalizedText; cellType: MatrixCellType;
+  required?: boolean;
+  options?: { label: LocalizedText; value: string }[];
+}
+export interface MatrixConfig {
+  rows: MatrixRow[]; columns: MatrixColumn[];
+  /** Mọi hàng phải có ít nhất một ô được chọn/điền. */
+  requireEachRow?: boolean;
+}
+/** Component con sinh từ cột matrix khi serialize deploy: backend
+ * validate từng dòng subform như form thường. */
+export function matrixChildComponents(
+  component: FormComponent,
+): FormComponent[] {
+  const cfg = component.matrixConfig;
+  if (!cfg) return component.components ?? [];
+  const children: FormComponent[] = [{
+    id: `${component.id}-row`, type: 'text', variable: 'row',
+    label: { vi: 'Hàng', en: 'Row' }, required: true, span: 12,
+  }];
+  for (const col of cfg.columns) {
+    const base: FormComponent = {
+      id: `${component.id}-${col.key}`,
+      type: col.cellType === 'number' ? 'number'
+        : col.cellType === 'select' ? 'select'
+        : col.cellType === 'checkbox' ? 'checkbox' : 'text',
+      variable: col.key, label: col.label,
+      required: Boolean(col.required), span: 12,
+    };
+    if (col.cellType === 'select') {
+      base.datasource = { type: 'static', options: (col.options ?? [])
+        .map((o) => ({ label: o.label, value: o.value })) };
+    }
+    children.push(base);
+  }
+  return children;
+}
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -1472,6 +1515,10 @@ export interface FormComponent {
     addLabel?: LocalizedText };
   /** R49 rating: thang điểm + nửa sao + hiện số cạnh sao. */
   rating?: { max?: number; allowHalf?: boolean; showValue?: boolean };
+  /** R61 matrix: hàng cố định × cột nhập liệu. Kiểu ô theo cột:
+   * radio/checkbox chọn mức, text/number nhập, select danh sách.
+   * Payload: mảng dòng [{row: key hàng, <key cột>: giá trị}]. */
+  matrixConfig?: MatrixConfig;
   /** R49 textDisplay Kiểu: chữ/cảnh báo/trạng thái/tiến độ/tính toán.
    *  Type alert/badge/progress cũ migrate về textDisplay + displayKind. */
   displayKind?: 'text' | 'alert' | 'badge' | 'progress' | 'calculated';
@@ -1791,6 +1838,14 @@ export function serializeComponentsForBackend(
       clone.type = 'textarea';
     } else if (clone.type === 'rating') clone.type = 'slider';
     else if (clone.type === 'dynamicPanel') clone.type = 'subform';
+    else if (clone.type === 'matrix') {
+      // R61: backend chưa nhận type matrix -> subform repeat +
+      // matrixConfig + component con theo cột để validator dòng
+      // kiểm required/kiểu từng ô; runtime suy ngược matrix.
+      clone.type = 'subform';
+      clone.repeat = true;
+      clone.components = matrixChildComponents(clone);
+    }
     else if (clone.type === 'calculated') {
       clone.type = 'textDisplay';
       clone.displayKind = 'calculated';
@@ -1843,6 +1898,8 @@ export function effectiveComponentType(
       return 'datatable';
     case 'chart':
       return component.miniChart ? 'miniChart' : 'chart';
+    case 'subform':
+      return component.matrixConfig ? 'matrix' : 'subform';
     case 'panel':
       // R53: dynamicPanel serialize thành panel+repeat khi deploy.
       if (component.repeat && component.repeatConfig) {

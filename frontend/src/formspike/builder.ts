@@ -133,6 +133,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'rating', label: { vi: 'Đánh giá sao', en: 'Rating' }, variableBase: 'rating' },
   { type: 'dynamicPanel', label: { vi: 'Nhóm lặp', en: 'Dynamic panel' }, variableBase: 'items' },
   { type: 'calculated', label: { vi: 'Tính toán', en: 'Calculated' }, variableBase: 'calculated' },
+  { type: 'matrix', label: { vi: 'Ma trận nhập liệu', en: 'Matrix input' }, variableBase: 'matrix' },
 ];
 
 /** Palette theo model type: Form 88, Page 90 (kanban/calendar/queryBuilder + P1 cả hai). Page trừ
@@ -152,7 +153,7 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
-  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread','rating'] },
+  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread','rating','matrix'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary','calculated'] },
   { id: 'container', label: { vi: 'Bố cục', en: 'Layout' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel','dynamicPanel'] },
@@ -339,7 +340,7 @@ export const ELEMENT_CLASS: Record<string, ElementClass> = {
   list: 'primitive', subform: 'primitive', treeSelect: 'primitive',
   barcode: 'primitive', mapPicker: 'primitive',
   codeEditor: 'primitive', rating: 'primitive',
-  dynamicPanel: 'primitive', calculated: 'primitive',
+  dynamicPanel: 'primitive', calculated: 'primitive', matrix: 'primitive',
   // (b) Preset của primitive: chỉ khác cấu hình mặc định.
   password: 'preset', checkboxGroup: 'preset', multiSelect: 'preset',
   groupOfPeople: 'preset', person: 'preset',
@@ -1710,6 +1711,7 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   rating: { vi: 'Đánh giá', en: 'Rating' },
   dynamicPanel: { vi: 'Nhóm lặp', en: 'Dynamic panel' },
   calculated: { vi: 'Tính toán', en: 'Calculated' },
+  matrix: { vi: 'Ma trận', en: 'Matrix' },
   kanban: { vi: 'Giai đoạn', en: 'Kanban' },
   calendar: { vi: 'Lịch', en: 'Calendar' },
 };
@@ -1745,7 +1747,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
-  rating:'★', dynamicPanel:'⊞+', calculated:'ƒx=', kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
+  rating:'★', dynamicPanel:'⊞+', calculated:'ƒx=', matrix:'▞', kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -1780,6 +1782,7 @@ const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
   rating:'danh gia sao rating diem hai long',
   dynamicPanel:'nhom lap dynamic panel repeat them dong',
   calculated:'tinh toan calculated bieu thuc cong thuc expression',
+  matrix:'ma tran matrix bang nhap lieu hang cot danh gia muc do',
   alert:'canh bao alert', badge:'nhan trang thai badge',
   progress:'tien do progress', link:'lien ket link',
 };
@@ -2656,6 +2659,29 @@ export function createComponent(
           label: { vi: 'Số lượng', en: 'Quantity' },
           variable: 'quantity', span: 6 },
       ];
+      break;
+    case 'matrix':
+      component.repeat = true;
+      component.matrixConfig = {
+        requireEachRow: true,
+        rows: [
+          { key: 'speed', label: { vi: 'Tốc độ xử lý', en: 'Speed' } },
+          { key: 'quality', label: { vi: 'Chất lượng', en: 'Quality' } },
+          { key: 'support', label: { vi: 'Hỗ trợ', en: 'Support' } },
+        ],
+        columns: [
+          { key: 'score', label: { vi: 'Mức đánh giá', en: 'Rating' },
+            cellType: 'radio', required: true,
+            options: [
+              { label: { vi: 'Kém', en: 'Poor' }, value: 'poor' },
+              { label: { vi: 'Khá', en: 'Fair' }, value: 'fair' },
+              { label: { vi: 'Tốt', en: 'Good' }, value: 'good' },
+              { label: { vi: 'Rất tốt', en: 'Excellent' }, value: 'excellent' },
+            ] },
+          { key: 'note', label: { vi: 'Ghi chú', en: 'Note' },
+            cellType: 'text' },
+        ],
+      };
       break;
     case 'calculated':
       component.displayKind = 'calculated';

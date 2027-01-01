@@ -85,9 +85,9 @@ describe('builder: createComponent', () => {
       'orgChart', 'chatThread', 'a11yToolbar', 'navigationBar',
       'recordSummary', 'mediaViewer', 'operationsPanel', 'ledgerHistory',
       'commandBar', 'sidePanel', 'allocationPanel',
-      'rating', 'dynamicPanel', 'calculated',
+      'rating', 'dynamicPanel', 'calculated', 'matrix',
     ]);
-    expect(PALETTE).toHaveLength(102);  });
+    expect(PALETTE).toHaveLength(103);  });
 
   it('thuật ngữ VI: taskList là Danh sách việc (F6 terminology)', () => {
     const item = PALETTE.find((entry) => entry.type === 'taskList');
@@ -595,8 +595,8 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
     expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard', 'importWizard']);
     expect(searchPalette('dropdown').map((i) => i.type)).toContain('select');
     expect(searchPalette('upload').map((i) => i.type)).toContain('file');
-    expect(searchPalette('')).toHaveLength(99);
-    expect(searchPalette('', 'page')).toHaveLength(101);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
+    expect(searchPalette('')).toHaveLength(100); // R61 +matrix
+    expect(searchPalette('', 'page')).toHaveLength(102);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });
   it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {
     const a = createComponent('text', []);
@@ -714,8 +714,8 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
   });
 
   it('R52 bỏ tab Nghiệp vụ: type cũ còn trong registry, không lẫn Cơ bản', () => {
-    expect(paletteFor('page')).toHaveLength(101);
-    expect(paletteFor('form')).toHaveLength(99);
+    expect(paletteFor('page')).toHaveLength(102);
+    expect(paletteFor('form')).toHaveLength(100);
     expect(PALETTE_BUSINESS_TYPES).toHaveLength(24);
     for (const modelType of ['form', 'page'] as const) {
       expect(popularPaletteItems(modelType)
@@ -811,7 +811,7 @@ describe('builder: diff modal Thay đổi (UI loop R18)', () => {
 
 
 describe('builder: R45 mô hình 4 lớp primitive/preset/block/plugin', () => {
-  it('phân loại đủ 102 type, primitive trong khoảng 25-35', () => {
+  it('phân loại đủ 103 type, primitive trong khoảng 25-35', () => {
     const counts = { primitive: 0, preset: 0, composite: 0, legacy: 0 };
     for (const item of PALETTE) {
       const cls = ELEMENT_CLASS[item.type];
@@ -821,7 +821,7 @@ describe('builder: R45 mô hình 4 lớp primitive/preset/block/plugin', () => {
     expect(counts.primitive).toBeGreaterThanOrEqual(25);
     expect(counts.primitive).toBeLessThanOrEqual(35);
     expect(counts.preset + counts.composite + counts.legacy)
-      .toBe(102 - counts.primitive);
+      .toBe(103 - counts.primitive); // R61 +matrix
   });
   it('preset tạo primitive + cấu hình, không tạo type specific', () => {
     const cccd = createPresetComponent('cccd', []);
@@ -970,8 +970,8 @@ describe('builder: R47 variant ở properties, palette Cơ bản gọn', () => {
         .not.toContain(type);
     }
     // R49 tile Cơ bản 27/29; R54 gộp textarea -> 26/28.
-    expect(basicPaletteItems('form')).toHaveLength(26);
-    expect(basicPaletteItems('page')).toHaveLength(28);
+    expect(basicPaletteItems('form')).toHaveLength(27); // R61 +matrix
+    expect(basicPaletteItems('page')).toHaveLength(29); // R61 +matrix
   });
   it('áp variant không đổi type gốc, không ghi đè nhãn tự sửa', () => {
     const select = createComponent('select', []);
@@ -1072,8 +1072,8 @@ describe('R49 control gốc + palette gọn + migrate preset cũ', () => {
   });
   it('palette Cơ bản 26/28, variant hiển thị/link ẩn thành Kiểu', () => {
     const form = basicPaletteItems('form').map((i) => i.type);
-    expect(form).toHaveLength(26);
-    expect(basicPaletteItems('page')).toHaveLength(28);
+    expect(form).toHaveLength(27); // R61 +matrix
+    expect(basicPaletteItems('page')).toHaveLength(29); // R61 +matrix
     for (const type of ['rating', 'dynamicPanel', 'calculated']) {
       expect(form).toContain(type);
     }
@@ -1190,7 +1190,7 @@ describe('R54 gộp Văn bản/Văn bản dài', () => {
   it('palette Cơ bản không còn tile textarea, tìm văn bản dài ra preset', () => {
     expect(basicPaletteItems('form').some((i) => i.type === 'textarea'))
       .toBe(false);
-    expect(basicPaletteItems('form')).toHaveLength(26);
+    expect(basicPaletteItems('form')).toHaveLength(27); // R61 +matrix
     const found = searchVariantPresets('văn bản dài');
     expect(found.some((p) => p.id === 'textMultiline')).toBe(true);
   });

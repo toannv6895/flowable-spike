@@ -19,7 +19,7 @@ import {
   FunnelPlotOutlined,
   FunctionOutlined,
   GlobalOutlined, GroupOutlined, IdcardOutlined,
-  InsertRowBelowOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
+  InsertRowBelowOutlined, InsertRowLeftOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
   MenuOutlined, MinusOutlined, NumberOutlined, OrderedListOutlined,
   EyeOutlined as A11yEyeOutlined, HeatMapOutlined, MessageOutlined,
   PaperClipOutlined, PartitionOutlined, ShareAltOutlined,
@@ -145,6 +145,7 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   rating: StarOutlined,
   dynamicPanel: InsertRowBelowOutlined,
   calculated: FunctionOutlined,
+  matrix: InsertRowLeftOutlined,
   hidden: EyeInvisibleOutlined,
 };
 
