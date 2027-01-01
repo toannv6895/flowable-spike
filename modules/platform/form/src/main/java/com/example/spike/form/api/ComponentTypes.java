@@ -336,7 +336,7 @@ public final class ComponentTypes {
     public static final Set<String> BADGE_LEVELS = Set.of("info", "success", "warning", "danger");
 
     /** Allowed {@code chartType} values of a chart component. */
-    public static final Set<String> CHART_TYPES = Set.of("bar", "line");
+    public static final Set<String> CHART_TYPES = Set.of("bar", "line", "pie");
 
     /** Allowed {@code action.kind} values of an actionButton component. */
     public static final Set<String> ACTION_KINDS = Set.of("script", "service", "event");

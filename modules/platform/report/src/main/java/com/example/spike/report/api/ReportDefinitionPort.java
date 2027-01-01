@@ -12,7 +12,12 @@ import java.util.Set;
 public interface ReportDefinitionPort {
 
     record Version(int version, String status,
-                   Map<String, Object> definition) {
+                   Map<String, Object> definition,
+                   String contentHash) {
+        public Version(int version, String status,
+                       Map<String, Object> definition) {
+            this(version, status, definition, null);
+        }
     }
 
     int saveDraftVersion(String tenant, String user,

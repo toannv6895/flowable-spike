@@ -1,7 +1,7 @@
 import { Locale, resolveLabel } from '../../formspike/schema';
 import { isTaskFilter } from '../taskLogic';
 import {
-  WorkspaceAppKind, WorkspaceAppLayout, WorkspaceAppList,
+  WorkspaceAppConfig, WorkspaceAppKind, WorkspaceAppLayout, WorkspaceAppList,
   WorkspaceAppPageMount, WorkspaceAppRef, WorkspaceAppSummary,
 } from './api';
 
@@ -332,6 +332,39 @@ export function slugify(key: string): string {
     .toLowerCase().replace(/[^a-z0-9-]/g, '-')
     .replace(/-+/g, '-').replace(/^-|-$/g, '');
   return slug || 'page';
+}
+
+/** L04: gắn một Trang mẫu đã deploy vào menu của một ứng dụng.
+ *  Idempotent: đã gắn thì trả nguyên config (added=false) để bấm
+ *  lại không nhân đôi mục menu; urlSegment duy nhất trong app,
+ *  order nối cuối menu. Không tự đoán app — người dùng chọn app
+ *  ở builder, hàm này chỉ thực thi lựa chọn đó. */
+export function mountPageInConfig(
+  config: WorkspaceAppConfig,
+  pageKey: string,
+  label: WorkspaceAppPageMount['label'],
+): { config: WorkspaceAppConfig; added: boolean; pageUrl: string } {
+  const existing = config.pages.find((page) => page.pageKey === pageKey);
+  if (existing) {
+    return { config, added: false, pageUrl: existing.urlSegment };
+  }
+  const taken = new Set(config.pages.map((page) => page.urlSegment));
+  const base = slugify(pageKey);
+  let pageUrl = base;
+  for (let suffix = 2; taken.has(pageUrl); suffix += 1) {
+    pageUrl = `${base}-${suffix}`;
+  }
+  const order = config.pages.reduce(
+    (max, page) => Math.max(max, page.order ?? 0), 0) + 10;
+  const mount: WorkspaceAppPageMount = {
+    pageKey, urlSegment: pageUrl, label, order,
+    accessPermissions: [], icon: 'layout', menuGroup: null,
+    hidden: false,
+  };
+  return {
+    config: { ...config, pages: [...config.pages, mount] },
+    added: true, pageUrl,
+  };
 }
 
 /** Theme Workspace App định sẵn: accent + nền menu/header ở Work.

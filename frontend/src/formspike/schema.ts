@@ -1482,6 +1482,11 @@ export interface FormComponent {
   /** Tham số bind động gửi kèm page data (field -> biểu thức/giá trị). */
   parameters?: Record<string, unknown>;
   filterField?: string;
+  /** L24: biến ô lọc (filterBar/text) mà component dữ liệu này nghe;
+   *  vắng mặt = 'keyword' (tương thích definition cũ). Khai tường
+   *  minh thay magic scope.keyword cứng: đổi tên biến lọc thì khai
+   *  ở đây, hai thanh lọc độc lập dùng hai biến khác nhau. */
+  keywordVariable?: string;
   exportCsv?: boolean;
   sorts?: PageSort[];
   pollingSeconds?: number;

@@ -85,7 +85,7 @@ import {
 } from './AntdDisplay';
 import { WorkActionView } from './modeltypes/WorkActionView';
 import {
-  EMPTY_PAGE_CONTEXT, PageContext, resolveExpression, resolveParameters,
+  EMPTY_PAGE_CONTEXT, keywordForComponent, PageContext, resolveExpression, resolveParameters,
 } from '../formspike/pageUnify';
 import {
   antdButtonProps, componentClassName, componentCssStyle, styleClassName,
@@ -1742,7 +1742,7 @@ function renderComponent(
           parameters={resolveParameters(
             { ...(c.pageDatasource?.parameters ?? {}), ...(c.parameters ?? {}) },
             { ...ctx.pageContext, temp: scope })}
-          keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
+          keyword={keywordForComponent(c, scope)}
           scopeId={typeof scope.scopeId === 'string' ? scope.scopeId : undefined}
           onSelection={(rows) => {
             const variable = c.selectionVariable ?? c.variable;
@@ -1764,7 +1764,7 @@ function renderComponent(
           parameters={resolveParameters(
             { ...(c.pageDatasource.parameters ?? {}), ...(c.parameters ?? {}) },
             { ...ctx.pageContext, temp: scope })}
-          keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
+          keyword={keywordForComponent(c, scope)}
         />
       ) : <ChartView component={c} locale={ctx.locale} />;
     case 'validationPanel': {
@@ -1883,7 +1883,7 @@ function renderComponent(
             parameters={resolveParameters(
               { ...(c.pageDatasource.parameters ?? {}), ...(c.parameters ?? {}) },
               { ...ctx.pageContext, temp: scope })}
-            keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
+            keyword={keywordForComponent(c, scope)}
           />
         );
       }

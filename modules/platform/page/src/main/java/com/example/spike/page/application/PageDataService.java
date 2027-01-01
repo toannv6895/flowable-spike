@@ -595,6 +595,26 @@ public class PageDataService implements PageData {
      * client cap): KPI count/sum/avg of valueField; chart points grouped
      * by labelField summing valueField (or counting rows).
      */
+    /** L21: số thật hoặc chuỗi số (trim, không rỗng, hữu hạn). */
+    private static Double numericValue(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (node.isNumber()) {
+            double value = node.asDouble();
+            return Double.isFinite(value) ? value : null;
+        }
+        if (node.isString() && !node.asString().isBlank()) {
+            try {
+                double value = Double.parseDouble(node.asString().trim());
+                return Double.isFinite(value) ? value : null;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     private Map<String, Object> aggregateView(JsonNode component,
                                               List<JsonNode> rows) {
         Map<String, Object> view = new LinkedHashMap<>();
@@ -606,9 +626,11 @@ public class PageDataService implements PageData {
         String labelField = text(component, PageFields.LABEL_FIELD);
         for (JsonNode row : rows) {
             JsonNode valueNode = valueField == null ? null : path(row, valueField);
-            double value = valueNode != null && valueNode.isNumber()
-                    ? valueNode.asDouble() : 0;
-            if (valueNode != null && valueNode.isNumber()) {
+            // L21 oracle số khớp client numericValue: số thật hoặc
+            // chuỗi số mới tính; null/boolean/chuỗi chữ bỏ qua.
+            Double parsed = numericValue(valueNode);
+            double value = parsed == null ? 0 : parsed;
+            if (parsed != null) {
                 sum += value;
                 numeric++;
             }

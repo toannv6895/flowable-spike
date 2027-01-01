@@ -18,6 +18,23 @@ export const EMPTY_PAGE_CONTEXT: PageContext = {
   temp: {}, currentUser: { id: '', groups: [] }, route: { appUrl: '', pageUrl: '' },
 };
 
+/** L24: biến lọc mặc định cho definition cũ chưa khai keywordVariable. */
+export const DEFAULT_KEYWORD_VARIABLE = 'keyword';
+
+/** Từ khoá lọc của một component dữ liệu: đọc biến đã khai
+ *  (keywordVariable), không khai thì biến mặc định 'keyword' để
+ *  filterBar legacy vẫn lọc như cũ. Tên biến không hợp lệ -> mặc định. */
+export function keywordForComponent(
+  component: { keywordVariable?: string },
+  scope: Record<string, unknown>,
+): string | undefined {
+  const name = component.keywordVariable?.trim();
+  const variable = name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
+    ? name : DEFAULT_KEYWORD_VARIABLE;
+  const value = scope[variable];
+  return typeof value === 'string' && value ? value : undefined;
+}
+
 const EXPRESSION_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const PATH_RE = /^\$?(?:temp|currentUser|route)?(?:\.[A-Za-z_][A-Za-z0-9_]*)*$|^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
@@ -149,11 +166,57 @@ export function legacyPageToUnified(page: PageSchema): UnifiedPageSchema {
   };
 }
 
+/** L20: field hợp lệ theo từng kind datasource page (khớp union
+ *  PageDatasource trong schema.ts). Đổi kind mà giữ field kind cũ
+ *  (items/query/sourceId/collectionKey...) là definition incoherent:
+ *  panel hiện một đằng, backend đọc một nẻo. */
+const PAGE_DATASOURCE_FIELDS: Record<string, readonly string[]> = {
+  tasks: [], cases: [], processes: [], slaDefinitions: [],
+  masterData: ['collectionKey'],
+  dataObject: ['definitionKey', 'labelField', 'valueField'],
+  serviceRegistry: ['serviceKey', 'operationKey'],
+  query: ['query'],
+  static: ['items', 'options'],
+  queryModel: ['queryKey', 'sourceIndex'],
+  registry: ['sourceId', 'fields'],
+};
+
+/** Chuẩn hoá datasource về đúng field của kind của nó (+ type/url/
+ *  parameters dùng chung). Kind lạ (version mới hơn) giữ nguyên để
+ *  không mất dữ liệu; kind đã biết thì field ngoại lai bị loại. */
+export function canonicalPageDatasource(
+  ds: Record<string, unknown>,
+): Record<string, unknown> {
+  const type = typeof ds.type === 'string' ? ds.type : '';
+  const fields = PAGE_DATASOURCE_FIELDS[type];
+  if (!fields) return ds;
+  const keep = new Set(['type', 'url', 'parameters', ...fields]);
+  return Object.fromEntries(
+    Object.entries(ds).filter(([key]) => keep.has(key)));
+}
+
+/** Datasource khi đổi kind ở panel: field kind cũ bị loại, kind mới
+ *  được gieo mặc định canonical để sửa/deploy ngay được. */
+export function switchPageDatasourceKind(
+  ds: Record<string, unknown>, type: string,
+): Record<string, unknown> {
+  const next = canonicalPageDatasource({ ...ds, type });
+  if (type === 'static' && !Array.isArray(next.items)) next.items = [];
+  if (type === 'query' && !(next.query && typeof next.query === 'object')) {
+    next.query = { source: 'dataObject', filters: [] };
+  }
+  if (type === 'registry' && typeof next.sourceId !== 'string') {
+    next.sourceId = '';
+    if (!Array.isArray(next.fields)) next.fields = [];
+  }
+  return next;
+}
+
 /** Datasource deploy: static frontend giữ `items`, backend contract là
  *  `options`; parameters/field khác giữ nguyên. */
 function deployDatasource(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-  const ds = value as Record<string, unknown>;
+  const ds = canonicalPageDatasource(value as Record<string, unknown>);
   if (ds.type !== 'static' || !Array.isArray(ds.items)) return deployValue(ds);
   const { items, ...rest } = ds;
   return {

@@ -124,7 +124,10 @@ public class ReportDefinitionController {
                 versions.stream().map(v -> Map.<String, Object>of(
                         "reportKey", key,
                         "version", v.version(),
-                        "status", v.status()))
+                        "status", v.status(),
+                        // L59: designer seeds its draft precondition
+                        // from the draft hash at load time.
+                        "contentHash", v.contentHash()))
                         .toList()));
     }
 

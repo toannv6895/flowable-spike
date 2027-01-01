@@ -43,6 +43,35 @@ public interface ReportPolicyStore {
                                  String actorId, Instant now);
 
     /**
+     * L59 atomic compare-and-swap draft save (optimistic offline
+     * lock, If-Match pattern): replaces the draft only while its
+     * stored content hash still equals {@code expectedHash}.
+     * False = another designer saved first; caller must surface a
+     * conflict, never overwrite. {@code expectedHash} null/blank
+     * is the legacy unconditional save. The JDBC store pushes the
+     * hash predicate into the UPDATE so check+write are one atomic
+     * statement; this default keeps in-memory stores honest with a
+     * synchronized check+upsert.
+     */
+    default boolean upsertDraftIfHash(StoredDefinition draft,
+                                      String actorId, Instant now,
+                                      String expectedHash) {
+        if (expectedHash == null || expectedHash.isBlank()) {
+            upsertDraft(draft, actorId, now);
+            return true;
+        }
+        synchronized (this) {
+            var current = findDraft(draft.tenantId(), draft.reportKey());
+            if (current.isEmpty()
+                    || !expectedHash.equals(current.get().contentHash())) {
+                return false;
+            }
+            upsertDraft(draft, actorId, now);
+            return true;
+        }
+    }
+
+    /**
      * Freezes the draft as published and retires the previous
      * published version, atomically. False when the draft changed
      * under the caller (concurrent publish).

@@ -124,11 +124,22 @@ public class ReportDefinitionService implements ReportDefinitionPort {
                 .orElseGet(() -> store.maxVersion(tenant, key) + 1);
         Map<String, Object> stamped = stamp(content, version,
                 "draft");
-        return store.upsertDraft(
-                new ReportPolicyStore.StoredDefinition(
-                        tenant, key, version, "draft", stamped,
-                        ReportContentHash.of(stamped)),
-                user, Instant.now());
+        var stored = new ReportPolicyStore.StoredDefinition(
+                tenant, key, version, "draft", stamped,
+                ReportContentHash.of(stamped));
+        // L59: precondition check above is only the friendly early
+        // error; the CAS in the store is the atomic guard against
+        // two writers racing on the same expected hash.
+        String expected = expectedHash instanceof String hash
+                && !hash.isBlank() ? hash : null;
+        if (!store.upsertDraftIfHash(stored, user, Instant.now(),
+                expected)) {
+            throw new DefinitionRefused(
+                    "Bản nháp đã được người khác lưu trước; "
+                    + "tải lại để xem bản mới nhất rồi lưu lại",
+                    false, true);
+        }
+        return stored;
     }
 
     public ReportPolicyStore.StoredDefinition publish(
@@ -266,7 +277,8 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         return findVersions(tenant, user, groups, reportKey).stream()
                 .map(v -> new Version(v.version(), v.status(),
                         ReportLegacyNormalizer.normalize(
-                                v.definition())))
+                                v.definition()),
+                        v.contentHash()))
                 .toList();
     }
 
