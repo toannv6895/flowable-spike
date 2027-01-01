@@ -20,7 +20,7 @@ trước khi coi L42 đóng. Cập nhật T5 2027-01-01.
 - Place/release đều ghi audit, release là tường minh, không xoá
   dòng hold (lịch sử hold là bằng chứng).
 
-## Erasure (V87 + FIX-QA V88, 2027-01-01)
+## Erasure (V87 + FIX-QA V90 (renumbered from V88 at integrator2 merge; V88=sequence, V89=extractor), 2027-01-01)
 - Bảng `erasure_request`: REQUESTED -> EXECUTED |
   BLOCKED_LEGAL_HOLD (retry cùng request sau khi release hold;
   execute lại khi đã EXECUTED là idempotent).

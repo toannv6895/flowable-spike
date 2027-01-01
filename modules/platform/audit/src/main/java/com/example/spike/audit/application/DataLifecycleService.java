@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
  * the V56 PostgreSQL trigger always denies, so it could never
  * execute on the postgres profile; there was also no HTTP surface,
  * a BLOCKED_LEGAL_HOLD request could not be retried after release,
- * and {@code subject_id} was retained forever. Now (V88): the
+ * and {@code subject_id} was retained forever. Now (V90): the
  * trigger allows UPDATE only inside a transaction that sets
  * {@code spike.audit_erasure='on'} (mirroring the retention-purge
  * gate), execution redacts the subject from actor/detail/

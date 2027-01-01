@@ -124,7 +124,7 @@ public class AuditChainService implements AuditChainAdmin {
         String expectedPrev = checkpoint == null
                 ? AuditChainHash.genesis(tenant)
                 : checkpoint.getAnchorHash();
-        // Rows redacted by an executed erasure (V88 registry):
+        // Rows redacted by an executed erasure (V90 registry):
         // their original content is gone by design, so the
         // entry-hash recompute cannot pass; seq gaplessness,
         // prev-hash linkage and the head check below still bind

@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 
 /**
  * One audit row redacted by an executed erasure (L42 FIX-QA,
- * V88). Written in the same transaction as the redacting UPDATE
+ * V90). Written in the same transaction as the redacting UPDATE
  * so hash-chain verification can distinguish a registered
  * redaction from tampering: for a registered (tenant, seq) the
  * entry-hash recompute is skipped (the original actor/detail are
