@@ -455,6 +455,35 @@ class RbacEnforceInterceptorTest {
     }
 
     @Test
+    void formPageDefinitionWriteNeedsDesignWrite() throws Exception {
+        // R95: access-forms (Work runtime) không sửa/xoá/deploy
+        // được định nghĩa form/page; runtime vẫn qua.
+        for (String[] c : new String[][] {
+                {"PUT", "/api/forms/loanForm"},
+                {"DELETE", "/api/forms/loanForm"},
+                {"POST", "/api/forms"},
+                {"POST", "/api/forms/loanForm/validate"},
+                {"PUT", "/api/pages/loanPage"},
+                {"DELETE", "/api/pages/loanPage"},
+                {"POST", "/api/pages"}}) {
+            assertThat(call(c[0], c[1], "u-req", "access-forms,users")
+                    .passed()).as(c[0] + " " + c[1]).isFalse();
+            assertThat(call(c[0], c[1], "u-des",
+                    "access-design,access-modeling-write,access-forms")
+                    .passed()).as(c[0] + " " + c[1]).isTrue();
+        }
+        // Runtime Work giữ nguyên cho access-forms.
+        assertThat(call("POST", "/api/forms/loanForm/submit", "u-req",
+                "access-forms,users").passed()).isTrue();
+        assertThat(call("POST", "/api/forms/query-table", "u-req",
+                "access-forms,users").passed()).isTrue();
+        assertThat(call("GET", "/api/forms/loanForm", "u-req",
+                "access-forms,users").passed()).isTrue();
+        assertThat(call("GET", "/api/pages/loanPage", "u-req",
+                "access-forms,users").passed()).isTrue();
+    }
+
+    @Test
     void integratorGapsStayClosed() throws Exception {
         // Workspace-apps list lộ appKey: ngoài Work là 403.
         for (String groups : new String[] {"access-design",
