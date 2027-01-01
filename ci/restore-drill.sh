@@ -42,7 +42,7 @@ done
 docker exec "$SRC" psql -q -U postgres -d spike -c \
   "insert into legal_hold(id,tenant_id,reason,placed_by,placed_at)
    values('drill-hold','default','drill','drill',now())" \
-  >/dev/null || fail "seed marker (legal_hold V86)"
+  >/dev/null || fail "seed marker (legal_hold V87)"
 SRC_TABLES=$(docker exec "$SRC" psql -tA -U postgres -d spike -c \
   "select count(*) from pg_tables where schemaname='public'")
 echo "src tables=$SRC_TABLES"

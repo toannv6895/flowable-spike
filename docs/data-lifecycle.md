@@ -12,7 +12,7 @@ trước khi coi L42 đóng. Cập nhật T5 2027-01-01.
   lịch tắt mặc định, bật theo tenant.
 - Quickwit projection: sent 7 ngày, index 365, app-log 90.
 
-## Legal hold (mới, V86)
+## Legal hold (mới, V87)
 - Bảng `legal_hold`; hold đang active cho tenant chặn fail-closed:
   retention purge của tenant đó trả 0 rows + ghi audit
   `audit.retention.purge.blocked`; erasure execute chuyển
@@ -20,7 +20,7 @@ trước khi coi L42 đóng. Cập nhật T5 2027-01-01.
 - Place/release đều ghi audit, release là tường minh, không xoá
   dòng hold (lịch sử hold là bằng chứng).
 
-## Erasure (mới, V86)
+## Erasure (mới, V87)
 - Bảng `erasure_request`: REQUESTED -> EXECUTED |
   BLOCKED_LEGAL_HOLD. Execute ẩn danh actor trong unified_audit
   thành `erased:<requestId>`, đếm rows, ghi audit.
