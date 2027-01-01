@@ -21,7 +21,8 @@ import {
 import {
   allDatasetFields, amountWordsVi, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
-  elementStyle, footerLabelSpan, hasTableFooter, sampleValue,
+  elementStyle, footerLabelSpan, hasTableFooter, mapRegionAlpha,
+  pagelessHyperlinkHref, sampleValue,
   subtotalLabelText,
   validateLocal,
 } from "./designerModel";
@@ -755,11 +756,13 @@ export default function PagelessViewer({ value, parameters = {},
           </div>
         );
       case "HYPERLINK": {
-        const url = element.hyperlink?.url ?? "";
-        const safe = /^https:\/\//.test(url) && !url.includes("@");
-        return safe
-          ? <a className="rd-pl-link" href={url} target="_blank"
-              rel="noreferrer">{element.text ?? url}</a>
+        const href = pagelessHyperlinkHref(
+          element.hyperlink?.url, element.hyperlink?.anchor);
+        return href
+          ? <a className="rd-pl-link" href={href}
+              {...(href.startsWith("#") ? {}
+                : { target: "_blank", rel: "noreferrer" })}>
+              {element.text ?? href}</a>
           : <div className="rd-pl-text">{element.text ?? ""}</div>;
       }
       case "FIELD": {
@@ -1270,8 +1273,9 @@ export default function PagelessViewer({ value, parameters = {},
           const data = categoryTotals(elementRows, m.regionField,
             m.valueField ?? "", m.aggregation === "COUNT"
               ? () => 1 : numericOf, labelOf);
-          const maxRegion = Math.max(1,
-            ...data.map((d) => Math.abs(d.value)));
+          const regionValues = data.map((d) => d.value);
+          const minRegion = Math.min(0, ...regionValues);
+          const maxRegion = Math.max(0, ...regionValues);
           return (<>
             <div className="rd-pl-map-tiles" role="img"
               aria-label={t('reportPanels.pagelessChart')}
@@ -1280,7 +1284,7 @@ export default function PagelessViewer({ value, parameters = {},
                 <span key={d.label} title={d.label + ": " + fmtNum(d.value)}
                   style={{ padding: "10px 12px", borderRadius: 6,
                     color: "#fff", background: "rgba(14,116,144,"
-                      + (0.25 + 0.75 * Math.abs(d.value) / maxRegion)
+                      + mapRegionAlpha(d.value, minRegion, maxRegion)
                       + ")" }}>
                   {d.label}<br /><strong>{fmtNum(d.value)}</strong>
                 </span>
@@ -1499,9 +1503,11 @@ export default function PagelessViewer({ value, parameters = {},
           // field total that may not exist (Pageless "—").
           // Real + partially loaded + no server total falls
           // through to "—" below, never partial words.
+          // T3 L32: null cells excluded, never fabricated 0.
           const values = elementRows.map((r) =>
             numericOf(evalRowValue(
-              spiExpr.args![0] as never, r)) ?? 0);
+              spiExpr.args![0] as never, r)))
+            .filter((v): v is number => v !== null);
           amount = spiExpr.function === "SUM"
             ? values.reduce((a, b) => a + b, 0)
             : spiExpr.function === "COUNT" ? values.length

@@ -359,40 +359,28 @@ function footerSample(def: ReportDefinition, column: {
   if (!sampleRows?.length) return "\u2014";
   const argField = expr.args?.[0]?.kind === "FIELD"
     ? expr.args[0].ref : undefined;
-  const values = argField
-    ? sampleRows.map((row) => Number(row[argField]) || 0)
+  // T3 L32: null/invalid sample cells are excluded, never
+  // fabricated as 0 (COUNT/AVERAGE/MIN included), matching
+  // Pageless dash-on-null and Jasper blank/null-excluded
+  // totals. aggregateDecimal is the one null-safe oracle.
+  const rawValues = argField
+    ? sampleRows.map((row) => row[argField] as
+        string | number | null | undefined)
     : (() => {
         const inner = expr.args?.[0];
         return inner ? sampleRows.map((row) =>
-          Number(evalSampleRow(def, inner, row)) || 0) : [];
+          evalSampleRow(def, inner, row) as
+            string | number | null | undefined) : [];
       })();
-  if (!values.length) return "\u2014";
-  if (expr.function === "SUM") {
-    // Accounting total on canvas too: sum of rounded lines at
-    // the column format scale, HALF_UP, same as Pageless/PDF.
-    const total = aggregateDecimal(
-      values.map((v) => String(v)), "SUM",
-      patternScale(column.format));
-    if (total === null) return "\u2014";
-    return column.format
-      ? formatDecimalPattern(total, column.format) ?? total
-      : new Intl.NumberFormat(def.locale,
-          { maximumFractionDigits: 2 }).format(Number(total));
-  }
-  const mean = values.reduce((a, b) => a + b, 0) / values.length;
-  const variance = values.reduce(
-    (acc, v) => acc + (v - mean) ** 2, 0) / values.length;
-  const total = expr.function === "SUM"
-    ? values.reduce((a, b) => a + b, 0)
-    : expr.function === "COUNT" ? values.length
-    : expr.function === "AVERAGE" ? mean
-    : expr.function === "MIN" ? Math.min(...values)
-    : expr.function === "DISTINCT_COUNT" ? new Set(values).size
-    : expr.function === "VARIANCE" ? variance
-    : expr.function === "STDDEV" ? Math.sqrt(variance)
-    : Math.max(...values);
-  return new Intl.NumberFormat(def.locale,
-    { maximumFractionDigits: 2 }).format(total);
+  if (!rawValues.length) return "\u2014";
+  const total = aggregateDecimal(
+    rawValues, expr.function as never,
+    expr.function === "SUM" ? patternScale(column.format) : null);
+  if (total === null) return "\u2014";
+  return column.format
+    ? formatDecimalPattern(total, column.format) ?? total
+    : new Intl.NumberFormat(def.locale,
+        { maximumFractionDigits: 2 }).format(Number(total));
 }
 
 export default function ReportDesigner({
@@ -6821,6 +6809,26 @@ export default function ReportDesigner({
                 ), undefined, { id: "column.line-spacing",
                   searchText: "giãn dòng khoảng cách dòng line spacing",
                   changed: selected.cell?.lineSpacing != null })}
+                {colorRow(t('reportDesigner.cellBackground'),
+                  selected.cell?.backgroundColor ?? "#ffffff",
+                  (hex) => patchColumn(selectedIndex, {
+                    cell: { ...selected.cell,
+                      backgroundColor: hex } }),
+                  "#ffffff")}
+                {switchRow(t('reportDesigner.headerCellBold'),
+                  selected.headerCell?.bold ?? true,
+                  (bold) => patchTable(withHeaderCellStyle(
+                    primary.table!, { bold })),
+                  { id: "column.header-bold",
+                    searchText: "tiêu đề đậm header bold",
+                    changed: selected.headerCell?.bold === false })}
+                {switchRow(t('reportDesigner.footerCellBold'),
+                  selected.footerCell?.bold ?? false,
+                  (bold) => patchColumn(selectedIndex, {
+                    footerCell: { ...selected.footerCell, bold } }),
+                  { id: "column.footer-bold",
+                    searchText: "chân cột đậm footer bold",
+                    changed: selected.footerCell?.bold === true })}
                 {colorRow(t('reportDesigner.cellTextColor'),
                   selected.cell?.color ?? "#1f2937",
                   (hex) => patchColumn(selectedIndex, {
