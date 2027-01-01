@@ -61,7 +61,7 @@ class LifecycleAutomationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .defaultRequest(org.springframework.test.web.servlet.request
                         .MockMvcRequestBuilders.get("/")
-                        .header("X-Groups", "access-modeling-write,access-design"))
+                        .header("X-Groups", "access-modeling-write,access-design,access-hub,access-forms"))
                 .build();
     }
 

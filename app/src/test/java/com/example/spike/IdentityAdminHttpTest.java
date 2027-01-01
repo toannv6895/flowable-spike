@@ -114,6 +114,7 @@ class IdentityAdminHttpTest {
 
         mockMvc.perform(get("/api/identity/admin/provider/audit")
                         .header("X-Tenant", "idp-admin-test")
+                        .header("X-User", "root")
                         .header("X-Groups", "admin"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.action=='ACTIVATE')]")

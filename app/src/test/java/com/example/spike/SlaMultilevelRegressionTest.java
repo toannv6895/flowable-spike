@@ -426,8 +426,12 @@ class SlaMultilevelRegressionTest {
         String tenant = "mlr-evaluate";
         JsonNode clock = create(tenant, clockBody("case-10", "CASE", "case", 60, MON_08));
         long id = clock.get("id").asLong();
+        // Future evaluate is rejected; compute relative to now so
+        // the case cannot expire as wall-clock passes a fixed date.
+        String future = java.time.Instant.now()
+                .plus(2, java.time.temporal.ChronoUnit.DAYS).toString();
         call(tenant, "alice", "POST", BASE + "/clocks/" + id + "/evaluate",
-                "{\"at\":\"2027-01-01T00:00:00Z\"}", 422);
+                "{\"at\":\"" + future + "\"}", 422);
         call(tenant, "alice", "POST", BASE + "/clocks/" + id + "/evaluate",
                 "{\"at\":\"2026-12-14T02:30:00Z\",\"windowMinutes\":1}", 422);
         call(tenant, "alice", "POST", BASE + "/clocks/" + id + "/evaluate",

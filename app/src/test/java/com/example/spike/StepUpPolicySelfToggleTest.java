@@ -119,7 +119,7 @@ class StepUpPolicySelfToggleTest {
 
     private int auditCount(String tenant, String prefix, String outcome)
             throws Exception {
-        MvcResult r = call(get("/api/audit/search?category=CONFIG"
+        MvcResult r = call(get("/api/audit/search?x=1"
                 + "&limit=100"), tenant, "access-hub,admin", null, null);
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         JsonNode items = mapper.readTree(

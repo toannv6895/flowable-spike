@@ -86,21 +86,24 @@ class DesignShellWave2Round1Test {
     }
 
     @Test
-    void governanceRevisionsForRegistryOnlyFormPageAre404Not500()
+    void governanceRevisionsForRegistryOnlyFormPageAreEmptyNot500()
             throws Exception {
         call(post("/api/design/models"), "alice",
                 model("regForm", "Reg Form", "form", ""), 200);
         call(post("/api/design/models"), "alice",
                 model("regPage", "Reg Page", "page", ""), 200);
         for (String typeKey : new String[] {"form/regForm", "page/regPage"}) {
+            // Registry-only model: empty history/diff, not 404/500.
             mockMvc.perform(as(get("/api/design/governance/apps/appOne"
                             + "/models/" + typeKey + "/revisions"),
                             "alice", READ))
-                    .andExpect(status().isNotFound());
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
             mockMvc.perform(as(get("/api/design/governance/apps/appOne"
                             + "/models/" + typeKey + "/diff"),
                             "alice", READ))
-                    .andExpect(status().isNotFound());
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(0));
         }
     }
 

@@ -1,12 +1,7 @@
-package com.example.spike.form.application;
+package com.example.spike.form.api;
 
 import java.util.Set;
 
-import com.example.spike.form.api.FormDefaults;
-import com.example.spike.form.api.FormException;
-import com.example.spike.form.api.FormFields;
-import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.ValidationActionTypes;
 
 import tools.jackson.databind.JsonNode;
 
@@ -104,7 +99,7 @@ public final class GroupAccess {
                                          Set<String> callerGroups,
                                          boolean system) {
         if (!definitionAllows(definition, callerGroups, system)) {
-            throw new FormException(ErrorCodes.FORBIDDEN, 403,
+            throw new FormException(FormDefaults.FORBIDDEN_CODE, 403,
                     FormDefaults.FORBIDDEN_MESSAGE);
         }
     }
@@ -114,7 +109,7 @@ public final class GroupAccess {
                                       Set<String> callerGroups,
                                       boolean system) {
         if (!outcomeAllows(outcome, callerGroups, system)) {
-            throw new FormException(ErrorCodes.FORBIDDEN, 403,
+            throw new FormException(FormDefaults.FORBIDDEN_CODE, 403,
                     FormDefaults.FORBIDDEN_MESSAGE);
         }
     }
@@ -122,7 +117,7 @@ public final class GroupAccess {
     /**
      * Deploy-time shape rule shared by allowedGroups/permissionGroups
      * validators: absent/null is fine; otherwise an array of at most
-     * {@link ValidationActionTypes#MAX_PERMISSION_GROUPS} non-blank
+     * FormDefaults.MAX_PERMISSION_GROUPS non-blank
      * group-name strings without control characters.
      */
     public static boolean isWellFormedGroups(JsonNode groupsNode) {
@@ -131,7 +126,7 @@ public final class GroupAccess {
         }
         if (!groupsNode.isArray()
                 || groupsNode.size()
-                        > ValidationActionTypes.MAX_PERMISSION_GROUPS) {
+                        > FormDefaults.MAX_PERMISSION_GROUPS) {
             return false;
         }
         for (JsonNode group : groupsNode) {

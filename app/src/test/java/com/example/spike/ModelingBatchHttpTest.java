@@ -658,7 +658,7 @@ class ModelingBatchHttpTest {
         // Create the missing form, change the process, deploy v2.
         mockMvc.perform(post("/api/forms")
                         .header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, "access-forms")
+                        .header(GROUPS, "access-forms,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"key\":\"missingForm" + suffix
                                 + "\",\"name\":\"Missing Form\","

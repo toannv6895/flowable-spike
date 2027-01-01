@@ -669,11 +669,11 @@ class ModelingHttpTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(dmnSaveBody(systemKey, "V1", null)))
                 .andExpect(status().isOk());
-        mockMvc.perform(post(BASE + "/dmn/" + systemKey + "/lock").header(TENANT, "default"))
+        mockMvc.perform(post(BASE + "/dmn/" + systemKey + "/lock").header(USER, "system").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.locked").value(true))
                 .andExpect(jsonPath("$.owner").value("system"));
-        mockMvc.perform(delete(BASE + "/dmn/" + systemKey + "/lock").header(TENANT, "default"))
+        mockMvc.perform(delete(BASE + "/dmn/" + systemKey + "/lock").header(USER, "system").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.locked").value(false));
     }
@@ -1638,12 +1638,9 @@ class ModelingHttpTest {
                         .header(GROUPS, "access-modeling-write,access-design")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
-        // Fail-closed (2026-12-23, QA security fix): the model sits
-        // in the default app, whose owner is the configured
-        // legacy-app-owner (group:admin in every profile) — the
-        // first actor registering a model does NOT become owner,
-        // so olivia (modeling-write only) cannot list it, while a
-        // global admin sees the registry entry.
+        // SEC-3 designer seed: access-modeling-write holds
+        // VIEW+EDIT on the default app, so olivia lists the
+        // registry entry; a caller with no design group cannot.
         String asOlivia = mockMvc.perform(
                         get("/api/design/models?type=cmmn&q=" + key)
                         .header(USER, "olivia").header(TENANT, "default")
@@ -1652,6 +1649,13 @@ class ModelingHttpTest {
                 .andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
         org.assertj.core.api.Assertions.assertThat(asOlivia)
+                .contains(key);
+        String asStranger = mockMvc.perform(
+                        get("/api/design/models?type=cmmn&q=" + key)
+                        .header(USER, "mallory").header(TENANT, "default")
+                        .header(GROUPS, "users"))
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(asStranger)
                 .doesNotContain(key);
         mockMvc.perform(get("/api/design/models?type=cmmn&q=" + key)
                         .header(USER, "root").header(TENANT, "default")

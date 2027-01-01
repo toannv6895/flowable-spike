@@ -858,20 +858,26 @@ class ModelReferenceRootFixIdref51535455565758Test {
 
     private RuntimeService runtimeStart(boolean fail) {
         RuntimeService runtime = mock(RuntimeService.class);
+        var builder = mock(
+                org.flowable.engine.runtime.ProcessInstanceBuilder.class);
+        when(runtime.createProcessInstanceBuilder()).thenReturn(builder);
+        when(builder.processDefinitionKey(anyString()))
+                .thenReturn(builder);
+        when(builder.variables(
+                org.mockito.ArgumentMatchers
+                        .<java.util.Map<String, Object>>any()))
+                .thenReturn(builder);
+        when(builder.businessKey(anyString())).thenReturn(builder);
+        when(builder.tenantId(anyString())).thenReturn(builder);
         if (fail) {
-            when(runtime.startProcessInstanceByKey(anyString(),
-                    org.mockito.ArgumentMatchers
-                            .<java.util.Map<String, Object>>any()))
+            when(builder.start())
                     .thenThrow(new RuntimeException("start boom"));
         } else {
             ProcessInstance instance = mock(ProcessInstance.class);
             when(instance.getId()).thenReturn("inst-1");
             when(instance.getProcessDefinitionKey())
                     .thenReturn("rootFix6Proc");
-            when(runtime.startProcessInstanceByKey(anyString(),
-                    org.mockito.ArgumentMatchers
-                            .<java.util.Map<String, Object>>any()))
-                    .thenReturn(instance);
+            when(builder.start()).thenReturn(instance);
         }
         return runtime;
     }
@@ -984,9 +990,18 @@ class ModelReferenceRootFixIdref51535455565758Test {
         CountDownLatch releaseFirst = new CountDownLatch(1);
         AtomicInteger engineStarts = new AtomicInteger();
         RuntimeService runtime = mock(RuntimeService.class);
-        when(runtime.startProcessInstanceByKey(anyString(),
+        var builder = mock(
+                org.flowable.engine.runtime.ProcessInstanceBuilder.class);
+        when(runtime.createProcessInstanceBuilder()).thenReturn(builder);
+        when(builder.processDefinitionKey(anyString()))
+                .thenReturn(builder);
+        when(builder.variables(
                 org.mockito.ArgumentMatchers
                         .<java.util.Map<String, Object>>any()))
+                .thenReturn(builder);
+        when(builder.businessKey(anyString())).thenReturn(builder);
+        when(builder.tenantId(anyString())).thenReturn(builder);
+        when(builder.start())
                 .thenAnswer(inv -> {
                     if (engineStarts.incrementAndGet() == 1) {
                         firstInEngine.countDown();

@@ -89,8 +89,9 @@ public class RbacSurfaceGate {
                     }
                     yield "marketplace:template:view";
                 }
-                if (p.contains("/deploy") || p.contains("/publish")
-                        || p.contains("/package/")) {
+                if (write && (p.contains("/deploy")
+                        || p.contains("/publish")
+                        || p.contains("/package/"))) {
                     yield "design:model:publish";
                 }
                 if ("DELETE".equals(method)) {
@@ -283,7 +284,8 @@ public class RbacSurfaceGate {
                              boolean legacyAllowed,
                              boolean rbacAllowed, boolean matched,
                              boolean enforceEnabled,
-                             boolean effectiveAllowed) {
+                             boolean effectiveAllowed,
+                             boolean denyGrant) {
     }
 
     private final RbacAccess access;
@@ -381,7 +383,7 @@ public class RbacSurfaceGate {
                 : legacyAllowed;
         return new GateResult(surface, permission, legacyAllowed,
                 rbacAllowed, rbacAllowed == legacyAllowed, enforce,
-                effective);
+                effective, "deny-grant".equals(reason));
     }
 
     /**

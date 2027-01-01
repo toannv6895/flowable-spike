@@ -1,12 +1,10 @@
-package com.example.spike.form.application;
+package com.example.spike.form.api;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.example.spike.form.api.FormFields;
-import com.example.spike.form.api.ValidationProblem;
 
 import tools.jackson.databind.JsonNode;
 

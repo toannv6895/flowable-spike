@@ -11,7 +11,7 @@ import com.example.spike.page.api.ApiPaths;
 import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.page.application.PageDataService;
 import com.example.spike.page.application.PageDefinitionService;
-import com.example.spike.form.application.GroupAccess;
+import com.example.spike.form.api.GroupAccess;
 import com.example.spike.page.domain.ErrorCodes;
 import com.example.spike.page.domain.PageDataQuery;
 import com.example.spike.page.domain.PageDefaults;

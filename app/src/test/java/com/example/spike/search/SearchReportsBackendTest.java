@@ -263,7 +263,7 @@ class SearchReportsBackendTest {
                 "olivia", WORK, tenant);
         assertThat(after.path("total").asInt()).isEqualTo(1);
         JsonNode statusView = ok(get("/api/search/index/status"),
-                "olivia", WORK, tenant);
+                "olivia", "access-hub", tenant);
         assertThat(statusView.path("byType").path("case").asLong())
                 .isEqualTo(1);
         // Rebuild needs the design write gate.

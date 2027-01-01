@@ -161,6 +161,13 @@ class Step7FreezeInventoryTest {
                 rows.add(line);
             }
         }
+        // 156 at the fulltest checkpoint 2027-01-01: 146 + 10
+        // record-action/field core files from merged features
+        // (RecordFieldRuleEngine/Binder/Executor, RecordAction/
+        // RecordField ports + compiler/task). Mappings fixture
+        // re-captured same checkpoint (726 -> 887, additions only,
+        // no route removed); unchanged ${serviceRegistryTask}
+        // count 5 -> 7 from merged callers.
         // 146 at the suite-fix merge checkpoint: 145 at 8c + 1
         // PinnedHttpSender (P0 residual DNS pinning, main). 
         // 145 at the 8c checkpoint (integrator): 138 at 7f, +3 at
@@ -188,7 +195,7 @@ class Step7FreezeInventoryTest {
         // contract, deploy-validation support, DecisionEnsurer,
         // 3 guards). bpmn 17 + cmmn 19 + dmn 12 + engineshared 58 at 7d,
         // engineshared 66 at 7e.
-        assertEquals(146, rows.size(), "file-destination rows");
+        assertEquals(156, rows.size(), "file-destination rows");
         java.util.Set<String> files = new java.util.TreeSet<>();
         for (String module : List.of("bpmn", "cmmn", "dmn",
                 "engineshared")) {
@@ -199,7 +206,7 @@ class Step7FreezeInventoryTest {
                                 + moduleRoot.relativize(p)));
             }
         }
-        assertEquals(146, files.size(),
+        assertEquals(156, files.size(),
                 "core main files; update the freeze table only at a "
                         + "slice checkpoint");
         assertTrue(moduleRootOrNull("modeling") == null,

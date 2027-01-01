@@ -10,12 +10,12 @@ standardLoopCounter	1
 ${auditTask}	3
 ${notificationTask}	3
 ${decisionServiceTask}	3
-${serviceRegistryTask}	5
+${serviceRegistryTask}	7
 spike.modeling.http.allowed-hosts	4
 spike.modeling.http.timeout-seconds	2
 spike.modeling.http.max-response-bytes	2
-access-modeling-write	17
-access-modeling	26
-/api/modeling	3
+access-modeling-write	43
+access-modeling	59
+/api/modeling	5
 modeling_definition	2
 modeling_lock	2

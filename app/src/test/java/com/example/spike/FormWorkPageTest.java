@@ -415,6 +415,13 @@ class FormWorkPageTest {
         mockMvc.perform(as(get("/api/identity/users"), "olivia", "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.id=='olivia')].label").value("Olivia"))
+                // Email is directory-admin data, stripped for pickers.
+                .andExpect(jsonPath("$.items[?(@.id=='olivia')].email")
+                        .doesNotExist());
+        mockMvc.perform(get("/api/identity/users")
+                        .header(USER, "root").header(TENANT, "default")
+                        .header(GROUPS, "admin"))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.id=='olivia')].email")
                         .value("olivia@example.com"));
         mockMvc.perform(as(get("/api/identity/groups"), "olivia", "default"))

@@ -420,13 +420,14 @@ class Wave5ProbeTest {
                 "/api/platform-api/decision-service-models/armySvc"),
                 tenant, null).path("version").asInt();
         assertThat(svcAfterFirst).isEqualTo(svcBefore + 1);
-        // Second deploy (redeploy snapshot again) also succeeds and
-        // bumps the decisionService exactly once (no partial repeats).
+        // GF-6: redeploy identical content is an idempotent replay,
+        // no new package/decisionService version.
         JsonNode again = deploy(tenant);
         assertThat(again.path("status").asText()).isEqualTo("DEPLOYED");
+        assertThat(again.path("idempotent").asBoolean()).isTrue();
         assertThat(ok(get("/api/platform-api/decision-service-models/armySvc"),
                 tenant, null).path("version").asInt())
-                .isEqualTo(svcAfterFirst + 1);
+                .isEqualTo(svcAfterFirst);
         JsonNode status = ok(
                 get("/api/design/apps/appOne/package/status"), tenant, null);
         assertThat(status.path("packageVersion").asInt())
@@ -469,6 +470,9 @@ class Wave5ProbeTest {
     void expPackageDeployRollbackAudited() throws Exception {
         String tenant = fixture("army-exp-audit");
         deploy(tenant);
+        ok(post("/api/pages"), tenant,
+                "{\"key\":\"pageOne\",\"name\":\"pageOneV2\",\"expectedVersion\":2,\"components\":"
+                        + "[{\"id\":\"t\",\"type\":\"datatable\",\"label\":\"T\",\"datasource\":{\"type\":\"static\",\"options\":[{\"name\":\"row-a\"}]},\"columns\":[{\"field\":\"name\",\"label\":\"Name\"}]}]}");
         deploy(tenant);
         JsonNode rolled = ok(post("/api/design/apps/appOne/package/rollback"),
                 tenant, "{\"workspaceKey\":\"ws\"}");
@@ -624,7 +628,13 @@ class Wave5ProbeTest {
             throws Exception {
         String tenant = fixture("army-r2b");
         deploy(tenant);
+        ok(post("/api/pages"), tenant,
+                "{\"key\":\"pageOne\",\"name\":\"pageOneV2\",\"expectedVersion\":2,\"components\":"
+                        + "[{\"id\":\"t\",\"type\":\"datatable\",\"label\":\"T\",\"datasource\":{\"type\":\"static\",\"options\":[{\"name\":\"row-a\"}]},\"columns\":[{\"field\":\"name\",\"label\":\"Name\"}]}]}");
         deploy(tenant);
+        ok(post("/api/pages"), tenant,
+                "{\"key\":\"pageOne\",\"name\":\"pageOneV3\",\"expectedVersion\":4,\"components\":"
+                        + "[{\"id\":\"t\",\"type\":\"datatable\",\"label\":\"T\",\"datasource\":{\"type\":\"static\",\"options\":[{\"name\":\"row-a\"}]},\"columns\":[{\"field\":\"name\",\"label\":\"Name\"}]}]}");
         JsonNode v3 = deploy(tenant);
         assertThat(v3.path("version").asInt()).isEqualTo(3);
         ok(post("/api/design/models"), tenant,

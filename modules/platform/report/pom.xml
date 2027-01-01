@@ -41,6 +41,17 @@
         <dependency>
             <groupId>ar.com.fdvs</groupId>
             <artifactId>DynamicJasper</artifactId>
+            <!-- Optional barcode/SVG stacks unused by the adapter. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>net.sourceforge.barbecue</groupId>
+                    <artifactId>barbecue</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.apache.xmlgraphics</groupId>
+                    <artifactId>batik-bridge</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>com.github.librepdf</groupId>

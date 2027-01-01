@@ -146,7 +146,7 @@ class RbacEnforceDifferentialTest {
     @Test
     void seedSystemRolesIdempotentAndNonDestructive() {
         var first = seeder.ensureSeeded("tenant-a");
-        assertThat(first.rolesCreated()).isEqualTo(25); // + template-admin/designer/viewer
+        assertThat(first.rolesCreated()).isEqualTo(26); // + template-admin/designer/viewer + owning-manager
         assertThat(first.assignmentsCreated())
                 .isEqualTo(RbacSystemRoles.groupMappings().size());
         // Seeder mới (restart/tiến trình khác) seed lại: không
@@ -155,12 +155,12 @@ class RbacEnforceDifferentialTest {
                 .ensureSeeded("tenant-a");
         assertThat(second.rolesCreated()).isZero();
         assertThat(second.assignmentsCreated()).isZero();
-        assertThat(service.listRoles("tenant-a")).hasSize(25)
+        assertThat(service.listRoles("tenant-a")).hasSize(26)
                 .allMatch(r -> "published".equals(r.status())
                         && r.contentHash() != null);
         // Tenant khác seed độc lập.
         assertThat(seeder.ensureSeeded("tenant-b").rolesCreated())
-                .isEqualTo(25);
+                .isEqualTo(26);
         // Admin tuỳ biến reader rồi seed lại: định nghĩa giữ
         // nguyên, mapping thiếu được bổ sung lại.
         service.saveDraft("tenant-a", "admin-1", "reader",

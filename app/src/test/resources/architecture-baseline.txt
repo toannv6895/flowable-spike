@@ -1,3 +1,12 @@
+# Integrator3 merge 2027-01-01 (fg2 0944db98 + fulltest 839511bf):
+# exact re-measure merged tree; fg2 baseline was stale vs its own
+# tree (cross actual 1416 on fg2 HEAD too, kernel 165/10/60),
+# fulltest re-measure was on add9b8fd base. Merged actuals:
+# cross 1396->1416, recordstore members 186->190, audit 7/71->8/73,
+# kernelImports 164->165, edge bpmn->engineshared 100->101,
+# hub->audit 22->23 (both fg2-HEAD actuals too). No new coupling from merge itself
+# (cross/kernel identical to fg2 HEAD actuals). Exact, no buffer;
+# architect review at merge.
 # Variable extractor QA fix 2026-12-27 (D5 credential guard):
 # parser in search reuses security.api.ModelContentGuard over the
 # whole definition content (unknown fields included) instead of
@@ -25,6 +34,19 @@
 # cross 1383->1389, recordstore api members 181->184 (previewToken/
 # rollback/persona/clone summary). Exact do ArchitectureRatchetTest,
 # khong module/canh/cap hai chieu moi, khong buffer; architect review khi merge.
+# Fulltest fix-all 2027-01-01: exact re-measure after fg2 merges since
+# 2026-12-25 baseline (allocation/ledger/datagraph/schedule/rbac/report
+# designer/grid formula growth already merged; mappings 726->887).
+# Boundary violation page->form.application (GroupAccess/
+# ProblemEnrichment) fixed in code by moving both to form.api, not
+# baselined. Remaining growth is merged-feature coupling on existing
+# edges only: form->expression 10->14, page->form 11->16,
+# report->audit 3->5, report->web 2->3, cross 1383->1395,
+# domainFramework 11->12, kernel imports/classes/members
+# 152/7/43->164/10/60 (BoundedExecutors + ApiException family),
+# api surface form 17/310->20/329 framework 15->17, page members
+# 10->14, report members 6->7, recordstore members 181->185.
+# Exact, no buffer; architect review at merge of fixall branch.
 # Merge-all integrator 2026-12-25 20:57: exact re-measure after merging allocation/approval/ledger/graph/schedule/marketplace/templates/report/grid; modules 44->47 (ledger/datagraph/schedule), cross 1383, edges 235, kernel 152. No buffer.
 # Vertical1 2026-12-25: hop nhat main+allocation+approval, module 44,
 # allocation->recordstore 4->6 (RecordStore/MovementApi cho consume
@@ -650,34 +672,34 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=47
-metric.crossModuleImports=1396
+metric.crossModuleImports=1416
 metric.moduleEdges=237
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
 metric.tierViolationPairs=0
 metric.tierViolationEdges=0
-metric.domainFrameworkImports=11
+metric.domainFrameworkImports=12
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=153
-metric.kernelClasses=7
-metric.kernelPublicMembers=43
+metric.kernelImports=165
+metric.kernelClasses=10
+metric.kernelPublicMembers=60
 metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
-metric.apiSurfaceFormClasses=17
+metric.apiSurfaceFormClasses=20
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
 # Toolbar/navigation 2026-12-25: main sach 285 (P1 supplement +4 chua cap baseline), +2 hang commandBar/sidePanel = 287 exact, khong canh/module moi.
-metric.apiSurfaceFormPublicMembers=310
-metric.frameworkApiForm=15
+metric.apiSurfaceFormPublicMembers=329
+metric.frameworkApiForm=17
 metric.apiSurfacePageClasses=7
-metric.apiSurfacePagePublicMembers=10
+metric.apiSurfacePagePublicMembers=14
 metric.frameworkApiPage=3
 metric.apiSurfaceWorkClasses=1
 metric.apiSurfaceWorkPublicMembers=12
 metric.frameworkApiWork=0
-metric.apiSurfaceAuditClasses=7
-metric.apiSurfaceAuditPublicMembers=71
+metric.apiSurfaceAuditClasses=8
+metric.apiSurfaceAuditPublicMembers=73
 metric.frameworkApiAudit=0
 metric.apiSurfaceSecretsClasses=9
 metric.apiSurfaceSecretsPublicMembers=37
@@ -758,7 +780,7 @@ metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
 metric.apiSurfaceRecordstoreClasses=57
-metric.apiSurfaceRecordstorePublicMembers=186
+metric.apiSurfaceRecordstorePublicMembers=190
 metric.frameworkApiRecordstore=10
 metric.apiSurfaceDatasourceClasses=18
 metric.apiSurfaceDatasourcePublicMembers=28
@@ -767,7 +789,7 @@ metric.apiSurfaceDatagraphClasses=2
 metric.apiSurfaceDatagraphPublicMembers=25
 metric.frameworkApiDatagraph=0
 metric.apiSurfaceReportClasses=4
-metric.apiSurfaceReportPublicMembers=6
+metric.apiSurfaceReportPublicMembers=7
 metric.frameworkApiReport=0
 metric.apiSurfaceAllocationClasses=3
 metric.apiSurfaceAllocationPublicMembers=21
@@ -792,7 +814,7 @@ edge.assignment->org=2
 edge.assignment->web=1
 edge.audit->engineshared=3
 edge.bpmn->dmn=1
-edge.bpmn->engineshared=100
+edge.bpmn->engineshared=101
 edge.businessapimodel->action=1
 edge.businessapimodel->bpmn=1
 edge.businessapimodel->cmmn=1
@@ -867,7 +889,7 @@ edge.form->content=10
 edge.form->dataobject=10
 edge.form->datadictionary=2
 edge.form->engineshared=2
-edge.form->expression=10
+edge.form->expression=14
 edge.form->identity=1
 edge.form->masterdata=3
 edge.form->org=1
@@ -887,7 +909,7 @@ edge.history->form=1
 edge.history->identity=1
 edge.history->security=2
 edge.history->web=1
-edge.hub->audit=22
+edge.hub->audit=23
 edge.hub->content=5
 edge.hub->dataobject=1
 edge.hub->eventregistry=1
@@ -923,7 +945,7 @@ edge.notification->web=1
 edge.page->audit=4
 edge.page->engineshared=1
 edge.page->expression=5
-edge.page->form=11
+edge.page->form=16
 edge.page->masterdata=3
 edge.page->query=2
 edge.page->sla=1
@@ -940,12 +962,12 @@ edge.recordstore->org=3
 edge.recordstore->recordmodel=95
 edge.recordstore->engineshared=3
 edge.recordstore->security=5
-edge.report->audit=3
+edge.report->audit=5
 edge.datagraph->audit=2
 edge.datagraph->security=4
 edge.report->recordmodel=4
 edge.report->recordstore=13
-edge.report->web=2
+edge.report->web=3
 edge.schedule->security=4
 edge.search->assignment=1
 edge.search->content=2

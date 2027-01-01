@@ -39,7 +39,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
 
     static final String ERR_FORBIDDEN = "RBAC_FORBIDDEN";
     static final String FORBIDDEN_MESSAGE =
-            "Không có quyền truy cập bề mặt này";
+            "You do not have permission for this action";
 
     private record Route(RbacSurface surface, String permission,
                          boolean legacyAllowed,
@@ -88,7 +88,9 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         // OR-permission (report-templates: report:report:update
         // hoac design:model:update): chi kiem quyen thay the khi
         // quyen chinh bi chan; mot quyen allow la du.
-        if (!result.effectiveAllowed()) {
+        // Deny tuong minh tren quyen chinh khong bi bypass
+        // bang quyen thay the (assurance).
+        if (!result.effectiveAllowed() && !result.denyGrant()) {
             for (String alternative
                     : route.alternativePermissions()) {
                 var alt = gate.check(route.surface(), alternative,
@@ -101,7 +103,10 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             }
         }
         if (result.effectiveAllowed()) {
-            if (route.augmentedGroup() != null
+            boolean fineHub = route.surface() == RbacSurface.HUB
+                    && groups.stream().anyMatch(g -> g != null
+                            && g.startsWith("hub:"));
+            if (route.augmentedGroup() != null && !fineHub
                     && !groups.contains(route.augmentedGroup())) {
                 request.setAttribute(
                         HeaderIdentity.RBAC_AUGMENTED_GROUPS_ATTRIBUTE,
@@ -115,7 +120,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             return true;
         }
         auditDeny(request, route, user, path, method);
-        byte[] body = ("{\"errorCode\":\"" + ERR_FORBIDDEN
+        byte[] body = ("{\"errorCode\":\"" + errorCodeFor(path)
                 + "\",\"message\":\"" + FORBIDDEN_MESSAGE + "\"}")
                 .getBytes(StandardCharsets.UTF_8);
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
@@ -133,6 +138,26 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             return;
         }
         try {
+            // R3: package deploy/rollback bi chan o cong RBAC van
+            // audit dung action/category cua controller gate.
+            java.util.regex.Matcher pkg = java.util.regex.Pattern
+                    .compile("^/api/design/apps/([^/]+)/package/"
+                            + "(deploy|rollback)$")
+                    .matcher(path == null ? "" : path);
+            if (pkg.matches()) {
+                auditTrail.record(AuditTrail.AuditEvent.user(
+                        request.getHeader("X-Tenant"),
+                        AuditDefaults.CONFIG,
+                        "app-package." + pkg.group(2), user,
+                        "appPackage", pkg.group(1),
+                        AuditDefaults.FAILURE,
+                        "rejected: rbac gate permission="
+                                + route.permission())
+                        .withContext(AuditTrail.Context.of(
+                                "security", "design")
+                                .withSensitive(true)));
+                return;
+            }
             auditTrail.record(AuditTrail.AuditEvent.user(
                     request.getHeader("X-Tenant"),
                     AuditDefaults.AUTHORITY, "rbac.deny", user,
@@ -254,6 +279,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             }
             if (path.endsWith("/preview/sample")
                     || path.endsWith("/validate")
+                        || path.contains("/validate/")
                     || path.contains("/jrxml/")
                     || path.contains("/spi/")
                     || path.contains("/shared-styles")
@@ -335,14 +361,18 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             // theo update — reader Design không ghi được nữa dù
             // gate cũ của module cho access-design cả đọc/ghi.
             return new Route(RbacSurface.DESIGN,
-                    write ? "design:model:update"
-                            : "design:model:view",
+                    !write ? "design:owning:view"
+                            : "DELETE".equals(method)
+                                    ? "design:owning:delete"
+                                    : "design:owning:update",
                     write ? RbacSurfaceGate.legacyAllowed(
                             RbacSurface.DESIGN, true, user, groups)
                             : RbacSurfaceGate
                                     .legacyOwningAllowed(groups),
                     write ? "access-modeling-write"
-                            : "access-design");
+                            : "access-design",
+                    List.of(write ? "design:model:update"
+                            : "design:model:view"));
         }
         // Dữ liệu Trang mẫu (GET data/export) là ACL theo đối tượng
         // như comments: cổng module page tự kiểm access-forms HOẶC
@@ -385,6 +415,23 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     "access-slas");
         }
         if (under(path, "/api/inspect")) {
+            // Designer read-only on recordings + test-model export
+            // (parity persona matrix): modeler (design publish)
+            // reads, writes stay Inspect-only.
+            boolean designerRead = "GET".equals(method)
+                    && (path.equals("/api/inspect/recordings")
+                            || path.matches("/api/inspect/recordings/[^/]+")
+                            || path.matches(
+                                    "/api/inspect/test-models/[^/]+/export"));
+            if (designerRead) {
+                return new Route(RbacSurface.INSPECT,
+                        "inspect:instance:view",
+                        RbacSurfaceGate.legacyAllowed(
+                                RbacSurface.INSPECT, false, user,
+                                groups),
+                        "access-inspect",
+                        List.of("design:model:publish"));
+            }
             return surface(RbacSurface.INSPECT, path, method, user,
                     groups, "access-inspect");
         }
@@ -450,8 +497,18 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         // trang vẫn áp sau cổng này (deep-link không thấy = 404).
         // Favorite/homepage là tuỳ chọn cá nhân, cùng quyền xem.
         if (under(path, "/api/workspace-apps")) {
+            // List exposes app keys: Work only. Deep runtime page
+            // path: design reader reaches controller ACL (404
+            // existence-hiding) instead of a surface 403.
+            boolean deepRuntime = path.length()
+                    > "/api/workspace-apps".length()
+                    && path.substring("/api/workspace-apps".length())
+                            .split("/").length > 2;
             return new Route(RbacSurface.WORK, "work:task:view",
-                    workLegacy, null);
+                    workLegacy, null,
+                    deepRuntime
+                            ? List.of("design:model:view")
+                            : List.of());
         }
         // Search + Reports (count/facet/heat-map): đọc Work,
         // POST là truy vấn. Index rebuild/purge + extractor là
@@ -463,7 +520,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 return new Route(RbacSurface.HUB, "hub:index:read",
                         RbacSurfaceGate.legacyAllowed(
                                 RbacSurface.HUB, false, user, groups),
-                        "access-hub");
+                        "access-forms");
             }
             if (path.contains("/index/rebuild")
                     && !"GET".equals(method)
@@ -494,6 +551,35 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         }
         // Model authoring ngoài /api/design (platform-api) và
         // tài liệu (content-api/platform-api content-items).
+        if (under(path, "/api/platform-api")) {
+            // Runtime model actions la Work (access-forms o
+            // controller), authoring PUT/DELETE/GET model la
+            // Design; definitions cho Work xem la Work.
+            if (!write && (path.contains("document-definitions")
+                    || path.contains(
+                            "dashboard-component-definitions"))) {
+                return new Route(RbacSurface.WORK,
+                        "work:task:view", workLegacy,
+                        "access-forms");
+            }
+            if ("POST".equals(method)
+                    && (path.endsWith("/evaluate")
+                            || path.endsWith("/preview")
+                            || path.endsWith("/resolve"))) {
+                return new Route(RbacSurface.WORK,
+                        "work:task:view", workLegacy,
+                        "access-forms");
+            }
+            if ("POST".equals(method)
+                    && (path.endsWith("/execute")
+                            || path.endsWith("/test-send")
+                            || path.endsWith("/next")
+                            || path.contains("/invoke/"))) {
+                return new Route(RbacSurface.WORK,
+                        "work:task:update", workLegacy,
+                        "access-forms");
+            }
+        }
         if (under(path, "/api/platform-api")
                 || under(path, "/api/content-api")) {
             if (path.contains("content-items")
@@ -689,7 +775,13 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 && (path.endsWith("/search")
                         || path.endsWith("/query")
                         || path.endsWith("/aggregate")
-                        || path.endsWith("/contract/validate")
+                        || path.endsWith("/validate")
+                        || path.contains("/validate/")
+                        || path.startsWith(
+                                "/api/service-registry/")
+                                && path.endsWith("/test")
+                        || path.endsWith("/evaluate")
+                        || path.endsWith("/next")
                         || path.endsWith("/audit-trail")));
     }
 
@@ -729,6 +821,44 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
     private static boolean under(String path, String prefix) {
         return path.equals(prefix)
                 || path.startsWith(prefix + "/");
+    }
+
+    /**
+     * Ma loi cua module so huu duong dan: cong RBAC chan truoc
+     * controller nhung khong doi contract errorCode da cong bo
+     * trong docs (SLA_FORBIDDEN, HUB_FORBIDDEN, ...). Duong
+     * khong co ma rieng giu RBAC_FORBIDDEN.
+     */
+    static String errorCodeFor(String path) {
+        if (path == null) {
+            return ERR_FORBIDDEN;
+        }
+        String[][] codes = {
+                {"/api/hub", "HUB_FORBIDDEN"},
+                {"/api/sla", "SLA_FORBIDDEN"},
+                {"/api/forms", "FORM_FORBIDDEN"},
+                {"/api/pages", "PAGE_FORBIDDEN"},
+                {"/api/work", "WORK_FORBIDDEN"},
+                {"/api/modeling", "MODELING_FORBIDDEN"},
+                {"/api/service-registry", "SERVICE_FORBIDDEN"},
+                {"/api/data-objects", "DATA_OBJECT_FORBIDDEN"},
+                {"/api/data-dictionary", "DICTIONARY_FORBIDDEN"},
+                {"/api/master-data", "MASTER_DATA_FORBIDDEN"},
+                {"/api/event-registry", "EVENT_FORBIDDEN"},
+                {"/api/org", "ORG_FORBIDDEN"},
+                {"/api/identity", "IDENTITY_FORBIDDEN"},
+                {"/api/records", "RECORD_FORBIDDEN"},
+                {"/api/notifications", "NOTIFICATION_FORBIDDEN"},
+                {"/api/workspace-apps", "WORKSPACE_APP_FORBIDDEN"},
+                {"/api/data-graphs", "DATAGRAPH_FORBIDDEN"},
+                {"/api/design", "MODEL_FORBIDDEN"},
+        };
+        for (String[] code : codes) {
+            if (under(path, code[0])) {
+                return code[1];
+            }
+        }
+        return ERR_FORBIDDEN;
     }
 
     static Set<String> parseGroups(String header) {

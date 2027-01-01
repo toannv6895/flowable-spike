@@ -27,7 +27,7 @@ class DashboardApiTest {
                "columns":[{"field":"name","label":"Tên"}]}]}
             """;
         String created = mvc.perform(post("/api/dashboards")
-                .header("X-User", "olivia").header("X-Tenant", "default")
+                .header("X-User", "olivia").header("X-Tenant", "default").header("X-Groups", "access-forms")
                 .contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isOk())
             .andReturn().getResponse().getContentAsString();
@@ -36,17 +36,17 @@ class DashboardApiTest {
                 .header("X-Tenant", "default").header("X-Groups", "approvers"))
             .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").exists());
         mvc.perform(get("/api/dashboards/bang-cua-toi/widgets/w1/data")
-                .header("X-User", "stranger").header("X-Tenant", "default"))
+                .header("X-User", "stranger").header("X-Tenant", "default").header("X-Groups", "access-forms"))
             .andExpect(status().isNotFound());
         mvc.perform(get("/api/dashboards/bang-cua-toi/widgets/w1/data")
-                .header("X-User", "olivia").header("X-Tenant", "other"))
+                .header("X-User", "olivia").header("X-Tenant", "other").header("X-Groups", "access-forms"))
             .andExpect(status().isNotFound());
         // Widget data: KPI aggregate + datatable rows.
         mvc.perform(get("/api/dashboards/bang-cua-toi/widgets/w1/data")
-                .header("X-User", "olivia").header("X-Tenant", "default"))
+                .header("X-User", "olivia").header("X-Tenant", "default").header("X-Groups", "access-forms"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.value").exists());
         mvc.perform(get("/api/dashboards/bang-cua-toi/widgets/w3/data")
-                .header("X-User", "olivia").header("X-Tenant", "default"))
+                .header("X-User", "olivia").header("X-Tenant", "default").header("X-Groups", "access-forms"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.total").exists());
         // Non-owner cannot update; duplicate + delete by owner work.
         mvc.perform(put("/api/dashboards/bang-cua-toi").header("X-User", "manager1")
@@ -54,10 +54,10 @@ class DashboardApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"favorite\":true}"))
             .andExpect(status().isForbidden());
         mvc.perform(post("/api/dashboards/bang-cua-toi/duplicate")
-                .header("X-User", "olivia").header("X-Tenant", "default"))
+                .header("X-User", "olivia").header("X-Tenant", "default").header("X-Groups", "access-forms"))
             .andExpect(status().isOk());
         mvc.perform(delete("/api/dashboards/bang-cua-toi")
-                .header("X-User", "olivia").header("X-Tenant", "default"))
+                .header("X-User", "olivia").header("X-Tenant", "default").header("X-Groups", "access-forms"))
             .andExpect(status().isNoContent());
     }
 }

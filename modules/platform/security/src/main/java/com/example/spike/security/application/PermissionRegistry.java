@@ -263,6 +263,13 @@ public class PermissionRegistry {
                 def("design:model:update", "Sửa mô hình"),
                 def("design:model:delete", "Xoá mô hình"),
                 def("design:model:publish", "Phát hành mô hình"),
+                // Owning-module quan tri (service registry, data
+                // object/dictionary, master data): access-design
+                // legacy quan tri duoc cac module nay ma khong co
+                // quyen sua mo hinh modeling.
+                def("design:owning:view", "Xem module quản trị"),
+                def("design:owning:update", "Quản trị module"),
+                def("design:owning:delete", "Xoá trong module quản trị"),
                 def("design:report:view", "Xem trước báo cáo"),
                 def("design:report:export", "Xuất/in báo cáo"),
                 // Report template render (/api/report-templates):

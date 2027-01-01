@@ -64,6 +64,7 @@ public final class RbacSystemRoles {
     public static final String TEMPLATE_DESIGNER =
             "template-designer";
     public static final String TEMPLATE_VIEWER = "template-viewer";
+    public static final String OWNING_MANAGER = "owning-manager";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
     public record SystemRole(String roleKey,
@@ -125,7 +126,7 @@ public final class RbacSystemRoles {
                 new SystemRole(HUB_ADMIN, definition("Quản trị Hub",
                         "Vận hành Hub và xem kiểm toán",
                         "hub:*:*", "hub:*:*:*", "audit:log:view",
-                        "audit:log:export")),
+                        "audit:log:export", "sla:sla:view")),
                 new SystemRole(READER_HUB,
                         definition("Người đọc Hub",
                                 "Chỉ đọc Hub (access-hub-readonly)",
@@ -252,6 +253,13 @@ public final class RbacSystemRoles {
                         definition("Người đọc tổ chức",
                                 "Chỉ xem cơ cấu tổ chức",
                                 "identity:org:view")),
+                new SystemRole(OWNING_MANAGER,
+                        definition("Quản trị module",
+                                "Service/data/dictionary/master-data "
+                                        + "như access-design cũ",
+                                "design:owning:view",
+                                "design:owning:update",
+                                "design:owning:delete")),
                 new SystemRole(VIEWER,
                         definition("Người xem (chỉ đọc)",
                                 "Chỉ xem nghiệp vụ; không tạo/sửa/xoá"
@@ -307,6 +315,8 @@ public final class RbacSystemRoles {
                         Scope.tenant()),
                 mapping(CHANNEL_MANAGER, "access-channels",
                         Scope.tenant()),
+                mapping(DASHBOARD_USER, "approvers",
+                        Scope.tenant()),
                 mapping(DASHBOARD_USER, "access-forms",
                         Scope.tenant()),
                 mapping(DATA_RECORD_USER, "access-forms",
@@ -338,6 +348,8 @@ public final class RbacSystemRoles {
                 mapping(ORG_READER, "access-slas",
                         Scope.tenant()),
                 // Group riêng, không gộp vào access-forms cũ.
+                mapping(OWNING_MANAGER, "access-design",
+                        Scope.tenant()),
                 mapping(VIEWER, "access-viewer", Scope.tenant()),
                 mapping(VIEWER, VIEWER, Scope.tenant()),
                 mapping(TEMPLATE_ADMIN, "admin", Scope.tenant()),

@@ -185,7 +185,7 @@ class SearchRebuildSafetyBackendTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode")
                         .value("SEARCH_REBUILD_IN_PROGRESS"));
-        JsonNode statusView = ok(get("/api/search/index/status"), WORK,
+        JsonNode statusView = ok(get("/api/search/index/status"), "access-hub",
                 null);
         assertThat(statusView.path("activeJob").path("id").asText())
                 .isEqualTo(holderId);

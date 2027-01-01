@@ -361,7 +361,7 @@ class ModelTypesBatch2Test {
                     "users":["olivia"],"title":"T","body":"B"}]}
                 """);
 
-        int before = getJson("/api/notifications/emails", WORK).size();
+        int before = getJson("/api/notifications/emails", "access-forms,access-hub").size();
         JsonNode preview = postJson("/api/platform-api/notification-models"
                         + "/loanNote/preview", "olivia", READER,
                 """
@@ -372,7 +372,7 @@ class ModelTypesBatch2Test {
                 .isEqualTo("Remind An");
         assertThat(preview.path("items").get(0).path("status").asText())
                 .isEqualTo("PREVIEW");
-        assertThat(getJson("/api/notifications/emails", WORK).size())
+        assertThat(getJson("/api/notifications/emails", "access-forms,access-hub").size())
                 .isEqualTo(before);
 
         JsonNode sent = postJson("/api/platform-api/notification-models"
@@ -383,7 +383,7 @@ class ModelTypesBatch2Test {
                 """);
         assertThat(sent.path("items").get(0).path("status").asText())
                 .isEqualTo("QUEUED");
-        JsonNode emails = getJson("/api/notifications/emails", WORK);
+        JsonNode emails = getJson("/api/notifications/emails", "access-forms,access-hub");
         assertThat(emails.size()).isEqualTo(before + 1);
         assertThat(emails.get(0).path("notificationKey").asText())
                 .isEqualTo("loanNote");
@@ -508,7 +508,7 @@ class ModelTypesBatch2Test {
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline) {
             subjects.clear();
-            getJson("/api/notifications/emails", WORK)
+            getJson("/api/notifications/emails", "access-forms,access-hub")
                     .forEach(e -> subjects.add(e.path("subject").asText()));
             if (subjects.contains("Ping Chi")
                     && subjects.contains("Task for Chi")) {
@@ -556,7 +556,7 @@ class ModelTypesBatch2Test {
         long cmmnDeadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < cmmnDeadline) {
             subjectsAfter.clear();
-            getJson("/api/notifications/emails", WORK)
+            getJson("/api/notifications/emails", "access-forms,access-hub")
                     .forEach(e -> subjectsAfter.add(
                             e.path("subject").asText()));
             if (subjectsAfter.contains("Task for Dung")) {

@@ -324,6 +324,7 @@ class CollabCommentsTest {
         // Mention emails land in the shared notification queue.
         MvcResult emails = mockMvc.perform(as(
                         get("/api/notifications/emails"), "olivia", "default")
+                        .header(GROUPS, "access-hub")
                         .param("limit", "50"))
                 .andExpect(status().isOk()).andReturn();
         String queue = emails.getResponse().getContentAsString();

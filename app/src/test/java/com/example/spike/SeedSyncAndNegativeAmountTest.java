@@ -52,6 +52,13 @@ class SeedSyncAndNegativeAmountTest {
                 .filter(e -> e.getTenantId().equals(invocation.getArgument(0))
                         && e.getPageKey().equals(invocation.getArgument(1)))
                 .max(Comparator.comparingInt(PageDefinitionEntity::getVersion)));
+        lenient().when(repository.findByTenantIdAndPageKeyOrderByVersionDesc(
+                anyString(), anyString())).thenAnswer(invocation -> rows.stream()
+                .filter(e -> e.getTenantId().equals(invocation.getArgument(0))
+                        && e.getPageKey().equals(invocation.getArgument(1)))
+                .sorted(Comparator.comparingInt(
+                        PageDefinitionEntity::getVersion).reversed())
+                .toList());
         lenient().when(repository.save(any(PageDefinitionEntity.class)))
                 .thenAnswer(invocation -> {
                     PageDefinitionEntity entity = invocation.getArgument(0);
@@ -69,6 +76,13 @@ class SeedSyncAndNegativeAmountTest {
                 .filter(e -> e.getTenantId().equals(invocation.getArgument(0))
                         && e.getFormKey().equals(invocation.getArgument(1)))
                 .max(Comparator.comparingInt(FormDefinitionEntity::getVersion)));
+        lenient().when(repository.findByTenantIdAndFormKeyOrderByVersionDesc(
+                anyString(), anyString())).thenAnswer(invocation -> rows.stream()
+                .filter(e -> e.getTenantId().equals(invocation.getArgument(0))
+                        && e.getFormKey().equals(invocation.getArgument(1)))
+                .sorted(Comparator.comparingInt(
+                        FormDefinitionEntity::getVersion).reversed())
+                .toList());
         lenient().when(repository.save(any(FormDefinitionEntity.class)))
                 .thenAnswer(invocation -> {
                     FormDefinitionEntity entity = invocation.getArgument(0);

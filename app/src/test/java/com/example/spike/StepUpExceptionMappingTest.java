@@ -234,6 +234,8 @@ class StepUpExceptionMappingTest {
                     .isEqualTo(auditBase + 1);
             assertThat(packageVersionCount(tenant)).isEqualTo(1);
 
+            ok(post("/api/pages"), tenant,
+                    "{\"key\":\"pageOne\",\"name\":\"pageOneV2\",\"expectedVersion\":2,\"components\":[{\"id\":\"t\",\"type\":\"datatable\",\"label\":\"T\",\"datasource\":{\"type\":\"static\",\"options\":[{\"name\":\"row-a\"}]},\"columns\":[{\"field\":\"name\",\"label\":\"Name\"}]}]}");
             MvcResult allowed = mvc.perform(
                     post("/api/design/apps/appOne/package/deploy")
                             .header("X-User", "stepup-admin")
