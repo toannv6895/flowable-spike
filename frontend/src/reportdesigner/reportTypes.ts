@@ -321,6 +321,19 @@ export type ConditionalStyle = {
   style: TableCellProps;
 };
 
+/** R87: DevExpress-style rules; additive list wins over the
+ * legacy single conditionalStyle. Last matching rule wins. */
+export function conditionalStylesOf(holder?: {
+  conditionalStyle?: ConditionalStyle;
+  conditionalStyles?: ConditionalStyle[];
+} | null): ConditionalStyle[] {
+  if (holder?.conditionalStyles?.length) {
+    return holder.conditionalStyles;
+  }
+  return holder?.conditionalStyle
+    ? [holder.conditionalStyle] : [];
+}
+
 /** PARITY28-B: cong chuyen trang (page carry-forward). */
 export type CarryForward = {
   pageTotal?: boolean;
@@ -349,6 +362,7 @@ export type TableColumn = {
   tokenPolicy?: TokenPolicy;
   /** PARITY28-B: style theo dieu kien dong (AST allowlist). */
   conditionalStyle?: ConditionalStyle;
+  conditionalStyles?: ConditionalStyle[];
   /** Detail-cell span (IR->native slice A: lowered natively as
    *  the table cell columnSpan/rowSpan; absent = 1). Header
    *  spans use columnGroups, footer spans use footerLabel. */
@@ -601,6 +615,7 @@ export type ReportElement = {
   printWhen?: Expression;
   /** PARITY28-B: style theo dieu kien (dong dau / tham so). */
   conditionalStyle?: ConditionalStyle;
+  conditionalStyles?: ConditionalStyle[];
   table?: TableProps;
   chart?: ChartProps;
   image?: ImageProps;

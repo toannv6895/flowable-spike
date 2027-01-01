@@ -1532,7 +1532,7 @@ public final class JasperDesignCompiler {
         // PARITY28-B element conditional style: wrap the sink so
         // every text element this element lowers to carries the
         // conditional style reference.
-        if (ReportTableSemantics.conditionalOf(element) != null
+        if (!ReportTableSemantics.conditionalsOf(element).isEmpty()
                 && !"TABLE".equals(str(element.get("type")))) {
             String condStyle = conditionalStyleName(ctx,
                     "el_" + str(element.get("key")), element);
@@ -2949,17 +2949,17 @@ public final class JasperDesignCompiler {
     }
 
     /**
-     * PARITY28-B conditional style: one JR conditional style per
-     * column/element, condition compiled from the allowlist AST
+     * PARITY28-B conditional style: one JR style with every
+     * conditional rule per column/element, condition compiled from the allowlist AST
      * (never raw expression text). Returns the style name to
      * reference, or null when no conditional style is authored.
      * Masked holders never reach here (taint gate prints ***).
      */
     private String conditionalStyleName(Ctx ctx, String ownerKey,
             Map<String, Object> holder) {
-        Map<String, Object> conditional =
-                ReportTableSemantics.conditionalOf(holder);
-        if (conditional == null) {
+        List<Map<String, Object>> conditionals =
+                ReportTableSemantics.conditionalsOf(holder);
+        if (conditionals.isEmpty()) {
             return null;
         }
         String name = "__cond_"
@@ -2968,38 +2968,40 @@ public final class JasperDesignCompiler {
         if (ctx.design().getStylesMap().containsKey(name)) {
             return name;
         }
-        Map<String, Object> styleDef =
-                map(conditional.get("style"));
         try {
             JRDesignStyle jr = new JRDesignStyle();
             jr.setName(name);
             jr.setParentStyleNameReference("base");
-            JRDesignConditionalStyle cond =
-                    new JRDesignConditionalStyle();
-            cond.setConditionExpression(expression(
-                    "java.lang.Boolean.TRUE.equals("
-                            + expressions.compile(
-                                    map(conditional
-                                            .get("expression")))
-                            + ")"));
-            if (styleDef.get("backgroundColor") != null) {
-                cond.setMode(ModeEnum.OPAQUE);
-                cond.setBackcolor(color(
-                        styleDef.get("backgroundColor"),
-                        "#ffffff"));
+            for (Map<String, Object> conditional : conditionals) {
+                Map<String, Object> styleDef =
+                        map(conditional.get("style"));
+                JRDesignConditionalStyle cond =
+                        new JRDesignConditionalStyle();
+                cond.setConditionExpression(expression(
+                        "java.lang.Boolean.TRUE.equals("
+                                + expressions.compile(
+                                        map(conditional
+                                                .get("expression")))
+                                + ")"));
+                if (styleDef.get("backgroundColor") != null) {
+                    cond.setMode(ModeEnum.OPAQUE);
+                    cond.setBackcolor(color(
+                            styleDef.get("backgroundColor"),
+                            "#ffffff"));
+                }
+                if (styleDef.get("color") != null) {
+                    cond.setForecolor(color(styleDef.get("color"),
+                            "#1f2937"));
+                }
+                if (styleDef.get("bold") instanceof Boolean bold) {
+                    cond.setBold(bold);
+                }
+                if (styleDef.get("fontSizePt") instanceof Number size) {
+                    cond.setFontSize((float) Math.max(6,
+                            Math.min(24, size.doubleValue())));
+                }
+                jr.addConditionalStyle(cond);
             }
-            if (styleDef.get("color") != null) {
-                cond.setForecolor(color(styleDef.get("color"),
-                        "#1f2937"));
-            }
-            if (styleDef.get("bold") instanceof Boolean bold) {
-                cond.setBold(bold);
-            }
-            if (styleDef.get("fontSizePt") instanceof Number size) {
-                cond.setFontSize((float) Math.max(6,
-                        Math.min(24, size.doubleValue())));
-            }
-            jr.addConditionalStyle(cond);
             ctx.design().addStyle(jr);
         } catch (JRException e) {
             throw new IllegalStateException(
@@ -6387,44 +6389,65 @@ public final class JasperDesignCompiler {
                     + node.key());
         }
         DesignCell cell = nativeCell(field, height);
-        Map<String, Object> conditional = masked ? null
-                : ReportTableSemantics.conditionalOf(column);
-        if (conditional != null) {
-            String cond = "java.lang.Boolean.TRUE.equals("
-                    + expressions.compile(map(conditional
-                            .get("expression"))) + ")";
+        List<Map<String, Object>> conditionals = masked
+                ? List.of()
+                : ReportTableSemantics.conditionalsOf(column);
+        if (!conditionals.isEmpty()) {
+            // R87 multi-rule: base prints when no rule matches;
+            // each clone prints only when it is the last
+            // matching rule (DevExpress priority order).
+            List<String> conds = conditionals.stream()
+                    .map(rule -> "java.lang.Boolean.TRUE.equals("
+                            + expressions.compile(map(rule
+                                    .get("expression"))) + ")")
+                    .toList();
             String existing = field.getPrintWhenExpression()
                     == null ? null
                     : field.getPrintWhenExpression().getText();
-            JRDesignTextField styled =
-                    (JRDesignTextField) field.clone();
-            Map<String, Object> styleDef =
-                    map(conditional.get("style"));
-            if (styleDef.get("backgroundColor") != null) {
-                styled.setMode(ModeEnum.OPAQUE);
-                styled.setBackcolor(color(
-                        styleDef.get("backgroundColor"),
-                        "#ffffff"));
-            }
-            if (styleDef.get("color") != null) {
-                styled.setForecolor(color(styleDef.get("color"),
-                        "#1f2937"));
-            }
-            if (styleDef.get("bold") instanceof Boolean bold) {
-                styled.setBold(bold);
-            }
-            if (styleDef.get("fontSizePt") instanceof Number size) {
-                styled.setFontSize((float) Math.max(6,
-                        Math.min(24, size.doubleValue())));
-            }
+            String none = conds.stream()
+                    .map(cond -> "!(" + cond + ")")
+                    .collect(java.util.stream.Collectors
+                            .joining(" && "));
             field.setPrintWhenExpression(expression(existing == null
-                    ? "!(" + cond + ")"
-                    : "(" + existing + ") && !(" + cond + ")"));
-            styled.setPrintWhenExpression(expression(
-                    existing == null ? cond
-                            : "(" + existing + ") && (" + cond
-                                    + ")"));
-            cell.addElement(styled);
+                    ? none
+                    : "(" + existing + ") && (" + none + ")"));
+            for (int i = 0; i < conditionals.size(); i++) {
+                JRDesignTextField styled =
+                        (JRDesignTextField) field.clone();
+                Map<String, Object> styleDef = map(
+                        conditionals.get(i).get("style"));
+                if (styleDef.get("backgroundColor") != null) {
+                    styled.setMode(ModeEnum.OPAQUE);
+                    styled.setBackcolor(color(
+                            styleDef.get("backgroundColor"),
+                            "#ffffff"));
+                }
+                if (styleDef.get("color") != null) {
+                    styled.setForecolor(color(
+                            styleDef.get("color"), "#1f2937"));
+                }
+                if (styleDef.get("bold") instanceof Boolean bold) {
+                    styled.setBold(bold);
+                }
+                if (styleDef.get("fontSizePt")
+                        instanceof Number size) {
+                    styled.setFontSize((float) Math.max(6,
+                            Math.min(24, size.doubleValue())));
+                }
+                String laterNone = conds.subList(i + 1,
+                                conds.size()).stream()
+                        .map(cond -> "!(" + cond + ")")
+                        .collect(java.util.stream.Collectors
+                                .joining(" && "));
+                String mine = "(" + conds.get(i) + ")"
+                        + (laterNone.isEmpty() ? ""
+                                : " && (" + laterNone + ")");
+                styled.setPrintWhenExpression(expression(
+                        existing == null ? mine
+                                : "(" + existing + ") && ("
+                                        + mine + ")"));
+                cell.addElement(styled);
+            }
         } else if (style.zebra()) {
             // C7-F2: zebra as printWhen clone like conditional
             // above; a conditional style on a native table cell

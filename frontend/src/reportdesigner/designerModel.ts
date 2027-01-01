@@ -19,6 +19,7 @@ import {
   printableHeightMm,
   printableWidthMm,
   columnWidthMm,
+  conditionalStylesOf,
   ROTATABLE_TYPES,
   ROTATION_DEGREES,
   PAGE_MM,
@@ -3633,7 +3634,8 @@ function elementIsLiteral(element: ReportElement): boolean {
   if (LITERAL_DATA_BOUND.has(element.type)) return false;
   if (expressionUsesField(element.expression)
       || expressionUsesField(element.printWhen)
-      || expressionUsesField(element.conditionalStyle?.expression)) {
+      || conditionalStylesOf(element).some((rule) =>
+        expressionUsesField(rule.expression))) {
     return false;
   }
   if (element.text && placeholderFields(element.text).length > 0) {

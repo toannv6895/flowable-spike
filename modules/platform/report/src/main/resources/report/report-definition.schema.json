@@ -531,6 +531,10 @@
         "conditionalStyle": {
           "$ref": "#/$defs/conditionalStyle"
         },
+        "conditionalStyles": {
+          "type": "array", "minItems": 1, "maxItems": 12,
+          "items": { "$ref": "#/$defs/conditionalStyle" }
+        },
         "checkbox": {
           "$ref": "#/$defs/checkbox"
         },
@@ -1445,6 +1449,10 @@
               },
               "conditionalStyle": {
                 "$ref": "#/$defs/conditionalStyle"
+              },
+              "conditionalStyles": {
+                "type": "array", "minItems": 1, "maxItems": 12,
+                "items": { "$ref": "#/$defs/conditionalStyle" }
               },
               "dynamic": {
                 "default": false,

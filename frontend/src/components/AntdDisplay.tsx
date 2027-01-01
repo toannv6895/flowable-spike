@@ -396,6 +396,7 @@ export function QueryTableView(props: {
   const c = props.component;
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState('');
+  const keywordTimer = useRef<number | undefined>(undefined);
   const perPage = clampMaxRows(c.maxRows, 10);
   // dataObjectTable: query-table cố định source dataObject, definitionKey
   // lấy từ config chính, query hoặc datasource dataObject.
@@ -442,7 +443,12 @@ export function QueryTableView(props: {
               style={{ maxWidth: 280 }}
               onSearch={(value) => { setKeyword(value); setPage(1); }}
               onChange={(event) => {
-                if (!event.target.value) { setKeyword(''); setPage(1); }
+                // R87: gõ là lọc luôn, không bắt Enter.
+                const value = event.target.value;
+                window.clearTimeout(keywordTimer.current);
+                keywordTimer.current = window.setTimeout(() => {
+                  setKeyword(value); setPage(1);
+                }, 300);
               }}
             />
             <ProTable<Row>
@@ -1216,6 +1222,7 @@ export function AntdPageView(props: {
   const actionRef = useRef<ActionType>(null);
   const [keyword, setKeyword] = useState('');
   const keywordRef = useRef('');
+  const keywordTimer = useRef<number | undefined>(undefined);
   const sorts = pageSortsParam(page.sorts);
 
   useEffect(() => {
@@ -1261,10 +1268,21 @@ export function AntdPageView(props: {
           placeholder={tr('form.search')}
           className="datatable-toolbar-search"
           style={{ width: 220 }}
+          allowClear
           onSearch={(value) => {
             keywordRef.current = value;
             setKeyword(value);
             actionRef.current?.reload(true);
+          }}
+          onChange={(event) => {
+            // R87: gõ là lọc luôn (Appsmith/Retool), không
+            // bắt Enter/nút kính lúp mới search.
+            const value = event.target.value;
+            keywordRef.current = value;
+            setKeyword(value);
+            window.clearTimeout(keywordTimer.current);
+            keywordTimer.current = window.setTimeout(
+              () => actionRef.current?.reload(true), 300);
           }}
         />,
         ...(page.exportCsv ? [

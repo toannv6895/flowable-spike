@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import {
   applyTableWizard, createEmptyReport,
 } from "./designerModel";
-import type { ReportDefinition } from "./reportTypes";
+import { conditionalStylesOf,
+  type ConditionalStyle, type ReportDefinition,
+} from "./reportTypes";
 
 /** PARITY28-B: multi-table add mode + semantics panel wiring. */
 function base(): ReportDefinition {
@@ -79,6 +81,28 @@ describe("PARITY28-B multi-table", () => {
       "carryBrought", "tokenPolicy", "conditionalStyle"]) {
       expect(panel).toContain(key);
     }
+  });
+
+  it("R87 conditionalStyles list wins, legacy single kept", () => {
+    const rule = (value: string): ConditionalStyle => ({
+      expression: { kind: "BINARY", operator: "EQ", args: [
+        { kind: "FIELD", ref: "itemName" },
+        { kind: "LITERAL", value }] },
+      style: { bold: true },
+    });
+    expect(conditionalStylesOf({
+      conditionalStyle: rule("APPROVED"),
+      conditionalStyles: [rule("APPROVED"),
+        rule("REJECTED")],
+    })).toHaveLength(2);
+    expect(conditionalStylesOf({
+      conditionalStyle: rule("APPROVED"),
+    })).toHaveLength(1);
+    const panel = readFileSync(
+      new URL("./TableSemanticsPanel.tsx", import.meta.url),
+      "utf8");
+    expect(panel).toContain("conditionalAdd");
+    expect(panel).toContain("data-conditional-rule");
   });
 
   it("pageless reads per-table feed + conditional/token", () => {

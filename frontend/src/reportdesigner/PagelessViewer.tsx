@@ -35,7 +35,7 @@ import {
 import { formatDecimalPattern } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
-  lengthMm, rotationCss,
+  conditionalStylesOf, lengthMm, rotationCss,
   mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
   tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
@@ -1600,6 +1600,10 @@ export default function PagelessViewer({ value, parameters = {},
               && baseText !== t('reportPanels.pagelessGroupEmptyValue')
             ? baseText + t('reportPanels.pagelessGroupContinuation')
             : baseText;
+          const condRule = conditionalStylesOf(leaf.column)
+            .filter((rule) => evalRowValue(rule.expression,
+              tElementRows[rowIndex] ?? {}) === true)
+            .at(-1);
           return (
             <td key={leaf.key} data-col-key={leaf.key}
               rowSpan={cell && cell.span > 1 ? cell.span : undefined}
@@ -1611,11 +1615,7 @@ export default function PagelessViewer({ value, parameters = {},
               className={cellClass(leaf)
                 + (cell && cell.span > 1 ? " rd-pl-merged" : "")}
               title={text}
-              data-conditional={leaf.column.conditionalStyle
-                && evalRowValue(
-                  leaf.column.conditionalStyle.expression,
-                  tElementRows[rowIndex] ?? {}) === true
-                ? "" : undefined}
+              data-conditional={condRule ? "" : undefined}
               data-token-policy={leaf.column.tokenPolicy}
               style={{
                 ...tableCellCss(leaf.column, "cell", style),
@@ -1629,17 +1629,10 @@ export default function PagelessViewer({ value, parameters = {},
                         leaf.widthMm,
                         leaf.column.cell?.fontSizePt ?? 9,
                         false)}pt` } : {}),
-                ...(leaf.column.conditionalStyle
-                  && evalRowValue(
-                    leaf.column.conditionalStyle.expression,
-                    tElementRows[rowIndex] ?? {}) === true
-                  ? { background: leaf.column
-                        .conditionalStyle.style
-                        .backgroundColor,
-                      color: leaf.column.conditionalStyle
-                        .style.color,
-                      fontWeight: leaf.column
-                        .conditionalStyle.style.bold
+                ...(condRule
+                  ? { background: condRule.style.backgroundColor,
+                      color: condRule.style.color,
+                      fontWeight: condRule.style.bold
                         ? 700 : undefined }
                   : {}),
                 verticalAlign: cell && cell.span > 1 ? "top"

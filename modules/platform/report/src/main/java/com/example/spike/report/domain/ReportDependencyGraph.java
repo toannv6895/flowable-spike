@@ -610,13 +610,12 @@ public final class ReportDependencyGraph {
                     path + ".printWhen", new Context(false, bandPhase));
             structuralOwners.add(id);
         }
-        if (element.get("conditionalStyle") instanceof Map) {
-            Map<String, Object> conditional = map(
-                    element.get("conditionalStyle"));
+        for (Map<String, Object> conditional
+                : ReportTableSemantics.conditionalsOf(element)) {
             if (conditional.get("expression") instanceof Map) {
                 analyzeInto(id,
                         map(conditional.get("expression")),
-                        path + ".conditionalStyle",
+                        path + ".conditionalStyles",
                         new Context(false, bandPhase));
                 structuralOwners.add(id);
             }
@@ -834,9 +833,8 @@ public final class ReportDependencyGraph {
                         new Context(true, Phase.REPORT));
                 edge(subtotalId, elementId);
             }
-            if (column.get("conditionalStyle") instanceof Map) {
-                Map<String, Object> conditional = map(
-                        column.get("conditionalStyle"));
+            for (Map<String, Object> conditional
+                    : ReportTableSemantics.conditionalsOf(column)) {
                 if (conditional.get("expression") instanceof Map) {
                     // Style-by-value is a visibility decision:
                     // sensitive input must refuse, not leak.
@@ -844,7 +842,7 @@ public final class ReportDependencyGraph {
                     analyzeInto(columnId,
                             map(conditional.get("expression")),
                             path + ".table.columns." + columnKey
-                                    + ".conditionalStyle",
+                                    + ".conditionalStyles",
                             new Context(false, Phase.NOW));
                 }
             }
