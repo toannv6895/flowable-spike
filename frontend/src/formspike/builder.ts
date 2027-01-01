@@ -1,6 +1,7 @@
 import { t as tr } from '../i18n';
 import {
   ComponentType,
+  CustomExposedProp,
   Condition,
   ConditionNode,
   FormComponent,
@@ -1032,17 +1033,51 @@ export function searchVariantPresets(query: string): DataPreset[] {
  * ra đúng nhóm (panel chứa các element con, id/biến cấp mới).
  * Plugin code React đơn lẻ là ngoại lệ cho UI thật sự thiếu.
  */
+export type CustomBlockCategory = 'mine' | 'workspace' | 'prebuilt';
+export type CustomBlockAccess = 'view' | 'use' | 'edit';
+/**
+ * R50 contract đề xuất cho backend Custom (Olivia khớp phía server):
+ * {id, name, description, category mine|workspace|prebuilt, version,
+ * definition {elements[]}, exposedProps[{key,label,type,default,
+ * target}], thumbnail, updatedAt, owner, permissions{scope,access}}.
+ * Frontend giữ thêm root (panel bọc elements) để render/instantiate;
+ * adapter customBlocks.ts là chỗ duy nhất dịch root <-> definition.
+ */
 export interface CustomBlock {
   id: string;
   name: { vi: string; en: string };
-  /** Element gốc của nhóm (panel/section hoặc element đơn). */
+  description?: { vi: string; en: string };
+  category: CustomBlockCategory;
+  version: number;
+  /** Element gốc của nhóm (panel chứa definition.elements). */
   root: FormComponent;
+  exposedProps: CustomExposedProp[];
+  thumbnail?: string | null;
+  updatedAt: string;
+  owner: string;
+  permissions: { scope: 'private' | 'workspace' | 'prebuilt';
+    access: CustomBlockAccess };
   builtin?: boolean;
 }
+const prebuiltMeta = {
+  category: 'prebuilt' as const, version: 1, builtin: true,
+  updatedAt: '2027-01-01T00:00:00.000Z', owner: 'prebuilt',
+  permissions: { scope: 'prebuilt' as const, access: 'use' as const },
+};
 export const STARTER_BLOCKS: CustomBlock[] = [
   {
-    id: 'borrower-info', builtin: true,
+    ...prebuiltMeta,
+    id: 'borrower-info',
     name: { vi: 'Thông tin người vay', en: 'Borrower information' },
+    description: { vi: 'Họ tên, CCCD, điện thoại, số tiền vay — mẫu Làm sẵn',
+      en: 'Name, national ID, phone, loan amount — prebuilt sample' },
+    exposedProps: [
+      { key: 'amountLabel', label: { vi: 'Nhãn số tiền', en: 'Amount label' },
+        type: 'text', default: 'Số tiền vay', target: 'loanAmount.label' },
+      { key: 'amountRequired',
+        label: { vi: 'Số tiền bắt buộc', en: 'Amount required' },
+        type: 'boolean', default: true, target: 'loanAmount.required' },
+    ],
     root: {
       id: 'block-borrower', type: 'panel',
       label: { vi: 'Thông tin người vay', en: 'Borrower information' },
@@ -1069,16 +1104,186 @@ export const STARTER_BLOCKS: CustomBlock[] = [
       ],
     },
   },
+  {
+    ...prebuiltMeta,
+    id: 'record-summary',
+    name: { vi: 'Hồ sơ tóm tắt', en: 'Record summary' },
+    description: { vi: 'Mã hồ sơ, trạng thái, chi nhánh, số tiền — mẫu Làm sẵn',
+      en: 'Record code, status, branch, amount — prebuilt sample' },
+    exposedProps: [
+      { key: 'statusLabel', label: { vi: 'Nhãn trạng thái', en: 'Status label' },
+        type: 'text', default: 'Trạng thái', target: 'status.label' },
+    ],
+    root: {
+      id: 'block-record', type: 'panel',
+      label: { vi: 'Hồ sơ tóm tắt', en: 'Record summary' },
+      components: [
+        { id: 'br-code', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Mã hồ sơ', en: 'Record code' },
+          variable: 'applicationCode' },
+        { id: 'br-status', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Trạng thái', en: 'Status' }, variable: 'status' },
+        { id: 'br-branch', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Chi nhánh', en: 'Branch' }, variable: 'branch' },
+        { id: 'br-amount', type: 'number', disabled: true, span: 6,
+          label: { vi: 'Số tiền', en: 'Amount' }, variable: 'amount',
+          currency: { code: 'VND', decimals: 0 } },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'task-list-basic',
+    name: { vi: 'Danh sách việc', en: 'Task list' },
+    description: { vi: 'Lọc trạng thái + danh sách việc — mẫu Làm sẵn',
+      en: 'Status filter + task list — prebuilt sample' },
+    exposedProps: [
+      { key: 'filterLabel', label: { vi: 'Nhãn lọc', en: 'Filter label' },
+        type: 'text', default: 'Trạng thái việc', target: 'taskStatus.label' },
+    ],
+    root: {
+      id: 'block-tasks', type: 'panel',
+      label: { vi: 'Danh sách việc', en: 'Task list' },
+      components: [
+        { id: 'bt-filter', type: 'select', span: 6,
+          label: { vi: 'Trạng thái việc', en: 'Task status' },
+          variable: 'taskStatus',
+          datasource: { type: 'static', options: [
+            { label: { vi: 'Tất cả', en: 'All' }, value: 'all' },
+            { label: { vi: 'Đang xử lý', en: 'In progress' },
+              value: 'inProgress' },
+            { label: { vi: 'Hoàn thành', en: 'Done' }, value: 'done' },
+          ] } },
+        { id: 'bt-list', type: 'list', span: 12,
+          label: { vi: 'Việc cần làm', en: 'Tasks' }, variable: 'tasks',
+          items: [
+            { vi: 'Kiểm tra hồ sơ vay', en: 'Review loan record' },
+            { vi: 'Gọi xác minh khách hàng', en: 'Call customer to verify' },
+            { vi: 'Phê duyệt hạn mức', en: 'Approve credit limit' },
+          ] },
+      ],
+    },
+  },
 ];
+/** Chuẩn hoá block cũ (localStorage R45, thiếu field contract). */
+export function normalizeCustomBlock(raw: Partial<CustomBlock>
+  & { root: FormComponent }): CustomBlock {
+  return {
+    id: raw.id ?? `block-${Date.now().toString(36)}`,
+    name: raw.name ?? { vi: 'Block', en: 'Block' },
+    description: raw.description,
+    category: raw.category ?? (raw.builtin ? 'prebuilt' : 'mine'),
+    version: raw.version ?? 1,
+    root: raw.root,
+    exposedProps: raw.exposedProps ?? [],
+    thumbnail: raw.thumbnail ?? null,
+    updatedAt: raw.updatedAt ?? new Date().toISOString(),
+    owner: raw.owner ?? 'me',
+    permissions: raw.permissions ?? { scope: 'private', access: 'edit' },
+    builtin: raw.builtin,
+  };
+}
+export function countBlockElements(block: CustomBlock): number {
+  let count = 0;
+  const walk = (node: FormComponent) => {
+    count += 1;
+    for (const list of childLists(node)) list.forEach(walk);
+  };
+  (block.root.components ?? []).forEach(walk);
+  return count;
+}
+/** Gợi ý exposed props từ element con: nhãn/biến/mặc định/bắt buộc. */
+export function suggestExposedProps(root: FormComponent): Array<{
+  prop: CustomExposedProp; childLabel: string;
+}> {
+  const out: Array<{ prop: CustomExposedProp; childLabel: string }> = [];
+  const walk = (node: FormComponent) => {
+    if (node.variable) {
+      const label = typeof node.label === 'string' ? node.label
+        : node.label?.vi ?? node.variable;
+      out.push({ childLabel: label, prop: {
+        key: `${node.variable}Label`,
+        label: { vi: `Nhãn ${label}`, en: `${label} label` },
+        type: 'text', default: label, target: `${node.variable}.label` } });
+      out.push({ childLabel: label, prop: {
+        key: `${node.variable}Required`,
+        label: { vi: `${label} bắt buộc`, en: `${label} required` },
+        type: 'boolean', default: Boolean(node.required),
+        target: `${node.variable}.required` } });
+      if (node.defaultValue !== undefined) {
+        out.push({ childLabel: label, prop: {
+          key: `${node.variable}Default`,
+          label: { vi: `Mặc định ${label}`, en: `${label} default` },
+          type: typeof node.defaultValue === 'number' ? 'number' : 'text',
+          default: node.defaultValue,
+          target: `${node.variable}.defaultValue` } });
+      }
+    }
+    for (const list of childLists(node)) list.forEach(walk);
+  };
+  (root.components ?? [root]).forEach(walk);
+  return out;
+}
+/** Áp giá trị exposed prop vào element con đích (trả cây mới). */
+export function applyExposedProp(instance: FormComponent,
+  prop: CustomExposedProp, value: unknown): FormComponent {
+  const clone = JSON.parse(JSON.stringify(instance)) as FormComponent;
+  const dot = prop.target.lastIndexOf('.');
+  const variable = prop.target.slice(0, dot);
+  const property = prop.target.slice(dot + 1);
+  const walk = (node: FormComponent) => {
+    // Biến con có thể bị đổi tên khi instantiate (trùng) — khớp cả
+    // dạng variable, variable2... qua values key gốc lưu ở ref.
+    if (node.variable === variable
+      || node.variable?.startsWith(`${variable}`)) {
+      if (property === 'label') {
+        node.label = { vi: String(value ?? ''), en: String(value ?? '') };
+      } else if (property === 'required') {
+        node.required = Boolean(value);
+      } else if (property === 'defaultValue') {
+        node.defaultValue = value as FormComponent['defaultValue'];
+      } else if (property === 'placeholder') {
+        node.placeholder = { vi: String(value ?? ''),
+          en: String(value ?? '') };
+      } else if (property === 'variable') {
+        node.variable = String(value ?? node.variable);
+      }
+    }
+    for (const list of childLists(node)) list.forEach(walk);
+  };
+  walk(clone);
+  clone.customBlockRef = {
+    ...(clone.customBlockRef ?? { blockId: '', version: 1 }),
+    values: { ...(clone.customBlockRef?.values ?? {}),
+      [prop.key]: value },
+  };
+  return clone;
+}
+/** Tách block thành element thường: bỏ pin/boundary, giữ cấu hình. */
+export function detachBlock(instance: FormComponent): FormComponent {
+  const clone = JSON.parse(JSON.stringify(instance)) as FormComponent;
+  delete clone.customBlock;
+  delete clone.customBlockRef;
+  return clone;
+}
 /** Đóng gói component đang chọn thành block tái sử dụng. */
 export function makeCustomBlock(
   component: FormComponent,
   name: string,
+  options: { description?: string; exposedProps?: CustomExposedProp[];
+    owner?: string } = {},
 ): CustomBlock {
   return {
     id: `block-${Date.now().toString(36)}`,
     name: { vi: name, en: name },
+    description: options.description
+      ? { vi: options.description, en: options.description } : undefined,
+    category: 'mine', version: 1,
     root: JSON.parse(JSON.stringify(component)) as FormComponent,
+    exposedProps: options.exposedProps ?? [],
+    thumbnail: null, updatedAt: new Date().toISOString(),
+    owner: options.owner ?? 'me',
+    permissions: { scope: 'private', access: 'edit' },
   };
 }
 /** Nhân bản block vào canvas: id mới, biến không trùng cây hiện có. */
@@ -1115,6 +1320,12 @@ export function instantiateBlock(
   };
   reassign(clone);
   clone.customBlock = true;
+  clone.customBlockRef = {
+    blockId: block.id, version: block.version, category: block.category,
+    exposedProps: JSON.parse(JSON.stringify(block.exposedProps ?? [])),
+    values: Object.fromEntries((block.exposedProps ?? [])
+      .map((prop) => [prop.key, prop.default])),
+  };
   return clone;
 }
 /**

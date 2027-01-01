@@ -1331,6 +1331,15 @@ export interface AllocationPanelConfig {
   matchGroupKey?: string;
 }
 
+export interface CustomExposedProp {
+  key: string;
+  label: LocalizedText;
+  type: 'text' | 'number' | 'boolean';
+  default?: unknown;
+  /** Đích trong block: "<variable>.<property>", property thuộc
+   * label|variable|defaultValue|required|placeholder. */
+  target: string;
+}
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -1369,6 +1378,17 @@ export interface FormComponent {
    *  duy nhất được giữ ranh giới nhóm nhẹ trên canvas; element
    *  thường không panel bao như runtime phẳng. */
   customBlock?: boolean;
+  /** R50 Custom declarative: pin block + version đã chèn; exposedProps
+   * là props lộ ra ngoài (SurveyJS ComponentCollection), values là
+   * giá trị user đặt ở inspector block. Page/form cũ giữ version pin,
+   * nâng version là thao tác tường minh. */
+  customBlockRef?: {
+    blockId: string;
+    version: number;
+    category?: 'mine' | 'workspace' | 'prebuilt';
+    exposedProps?: CustomExposedProp[];
+    values?: Record<string, unknown>;
+  };
   /** text: che ký tự như mật khẩu (preset password cũ). */
   secret?: boolean;
   /** number: hiển thị hậu tố % (preset phần trăm). */

@@ -99,7 +99,13 @@ import {
   STARTER_BLOCKS,
   makeCustomBlock,
   instantiateBlock,
+  normalizeCustomBlock,
+  countBlockElements,
+  suggestExposedProps,
+  applyExposedProp,
+  detachBlock,
   CustomBlock,
+  CustomBlockAccess,
   shortPaletteLabel,
   SIMPLE_CONDITION_OPS,
   SimpleConditionOp,
@@ -108,6 +114,9 @@ import {
   withLocalizedValue,
 } from '../formspike/builder';
 import { nearestInsertionIndex } from '../formspike/dndGeometry';
+import {
+  customBlockAdapter, CustomBlockSource,
+} from '../formspike/customBlocks';
 import { resolveTemplateValue } from '../formspike/expression';
 import { FormHandlers } from '../formspike/env';
 import {
@@ -334,12 +343,34 @@ export function FormBuilder({
   // từ nhóm đang chọn (localStorage, prototype declarative).
   const [customBlocks, setCustomBlocks] = useState<CustomBlock[]>(() => {
     try {
-      const raw = window.localStorage.getItem('builder-custom-blocks');
-      const saved = raw ? JSON.parse(raw) as CustomBlock[] : [];
-      return [...STARTER_BLOCKS, ...saved];
+      const raw = window.localStorage.getItem('builder-custom-blocks-v2')
+        ?? window.localStorage.getItem('builder-custom-blocks');
+      const saved = raw ? JSON.parse(raw) as Array<Partial<CustomBlock>
+        & { root: FormComponent }> : [];
+      return [...saved.filter((entry) => entry.root)
+        .map((entry) => normalizeCustomBlock(entry)), ...STARTER_BLOCKS];
     } catch { return STARTER_BLOCKS; }
   });
+  // R50: nguồn Custom thật hay mock/local — ghi rõ, không giả vờ server.
+  const [customSource, setCustomSource] =
+    useState<CustomBlockSource>('mock');
+  const [customQuery, setCustomQuery] = useState('');
   const [blockName, setBlockName] = useState('');
+  const [blockDescription, setBlockDescription] = useState('');
+  const [exposedChecked, setExposedChecked] = useState<Set<string>>(
+    () => new Set());
+  const [shareAccess, setShareAccess] = useState<
+    Record<string, CustomBlockAccess>>({});
+  const [blockError, setBlockError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    customBlockAdapter.list().then((result) => {
+      if (!alive) return;
+      setCustomBlocks(result.blocks);
+      setCustomSource(result.source);
+    }).catch(() => { /* giữ local, banner mock đã ghi rõ */ });
+    return () => { alive = false; };
+  }, []);
   // UI9B palette desktop: chỉ mở sẵn 2 nhóm dùng nhiều nhất để mọi
   // tiêu đề nhóm vừa một màn hình (không pill cuộn che tile cuối);
   // tìm kiếm vẫn mở mọi nhóm có kết quả.
@@ -637,23 +668,91 @@ export function FormBuilder({
       addComponentAt(instantiateBlock(block, schema.components), target);
     }
   };
-  const saveSelectedAsBlock = () => {
+  const saveSelectedAsBlock = async () => {
     if (!selected) return;
     const name = blockName.trim()
       || resolveLabel(selected.label, locale) || selected.type;
-    const block = makeCustomBlock(selected, name);
-    setCustomBlocks((prev) => {
-      const next = [...prev, block];
-      try {
-        window.localStorage.setItem('builder-custom-blocks',
-          JSON.stringify(next.filter((entry) => !entry.builtin)));
-      } catch { /* localStorage đầy/khoá: block vẫn dùng trong phiên */ }
-      return next;
+    const exposedProps = suggestExposedProps(selected)
+      .filter((entry) => exposedChecked.has(entry.prop.key))
+      .map((entry) => entry.prop);
+    const block = makeCustomBlock(detachBlock(selected), name, {
+      description: blockDescription.trim() || undefined,
+      exposedProps, owner: identity.user,
     });
-    setBlockName('');
-    setMessage(tr('formBuilder.blockSaved', [name]));
+    try {
+      const result = await customBlockAdapter.create(block);
+      setCustomBlocks(result.blocks);
+      setCustomSource(result.source);
+      setBlockError('');
+      setBlockName('');
+      setBlockDescription('');
+      setMessage(tr('formBuilder.blockSaved', [name]));
+    } catch (error) {
+      setBlockError(describeError(error));
+    }
   };
-
+  const shareBlock = async (block: CustomBlock) => {
+    const access = shareAccess[block.id] ?? 'use';
+    try {
+      const result = await customBlockAdapter.share(block.id, access);
+      setCustomBlocks(result.blocks);
+      setCustomSource(result.source);
+      setBlockError('');
+      setMessage(tr('formBuilder.blockShared', [access]));
+    } catch (error) {
+      setBlockError(describeError(error));
+    }
+  };
+  const deleteBlock = async (block: CustomBlock) => {
+    try {
+      const result = await customBlockAdapter.remove(block.id);
+      setCustomBlocks(result.blocks);
+      setCustomSource(result.source);
+      setBlockError('');
+    } catch (error) {
+      setBlockError(describeError(error));
+    }
+  };
+  // R50 inspector block: detach giữ cấu hình, nâng version tường minh,
+  // sửa block lưu thành version mới (instance pin cũ không đổi).
+  const detachSelectedBlock = () => {
+    if (selected) patchSelected({ ...detachBlock(selected),
+      customBlock: undefined, customBlockRef: undefined });
+  };
+  const upgradeSelectedBlock = () => {
+    if (!selected?.customBlockRef) return;
+    const latest = customBlocks.find(
+      (block) => block.id === selected.customBlockRef?.blockId);
+    if (!latest) return;
+    const others = schema.components.filter(
+      (entry) => entry.id !== selected.id);
+    let upgraded = instantiateBlock(latest, others);
+    for (const prop of latest.exposedProps) {
+      const value = selected.customBlockRef.values?.[prop.key];
+      if (value !== undefined) {
+        upgraded = applyExposedProp(upgraded, prop, value);
+      }
+    }
+    patchSelected({ ...upgraded, id: selected.id });
+  };
+  const saveSelectedBlockVersion = async () => {
+    if (!selected?.customBlockRef) return;
+    const block = customBlocks.find(
+      (entry) => entry.id === selected.customBlockRef?.blockId);
+    if (!block) return;
+    try {
+      const result = await customBlockAdapter.update({
+        ...block, root: detachBlock(selected),
+      });
+      setCustomBlocks(result.blocks);
+      setCustomSource(result.source);
+      setBlockError('');
+      setMessage(tr('formBuilder.blockSaved',
+        [resolveLabel(block.name, locale)]));
+    } catch (error) {
+      setBlockError(describeError(error));
+    }
+  };
   // Quick search Ctrl+K (Design shell): thêm component / mở settings /
   // lọc property panel theo tên.
   useEffect(() => {
@@ -1271,29 +1370,77 @@ export function FormBuilder({
     );
   };
   const renderBlockTile = (block: CustomBlock) => {
-    const childCount = block.root.components?.length ?? 0;
-    const childLabels = (block.root.components ?? [])
-      .map((child) => resolveLabel(child.label, locale)).join(' · ');
+    const childCount = countBlockElements(block);
+    const categoryLabel = block.category === 'mine'
+      ? tr('formBuilder.customMine')
+      : block.category === 'workspace'
+        ? tr('formBuilder.customWorkspace')
+        : tr('formBuilder.customPrebuilt');
     return (
-      <Btn key={block.id} variant="ghost"
-        className="builder-block-tile" data-block-id={block.id}
-        aria-label={resolveLabel(block.name, locale)}
-        title={childLabels}
-        onPointerDown={(event) => startPointerDrag(event,
-          { kind: 'block', type: block.root.type, blockId: block.id },
-          resolveLabel(block.name, locale))}
-        onClick={() => {
-          if (Date.now() < suppressClickUntil.current) return;
-          addBlock(block.id);
-        }}>
-        <span className="builder-block-tile-name">
-          {resolveLabel(block.name, locale)}
-        </span>
-        <span className="builder-block-tile-meta">
-          {tr('formBuilder.blockElements', [childCount])}
-          {childLabels ? ` — ${childLabels}` : ''}
-        </span>
-      </Btn>
+      <div key={block.id} className="builder-block-card">
+        <Btn variant="ghost"
+          className="builder-block-tile" data-block-id={block.id}
+          data-block-category={block.category}
+          aria-label={resolveLabel(block.name, locale)}
+          onPointerDown={(event) => startPointerDrag(event,
+            { kind: 'block', type: block.root.type, blockId: block.id },
+            resolveLabel(block.name, locale))}
+          onClick={() => {
+            if (Date.now() < suppressClickUntil.current) return;
+            addBlock(block.id);
+          }}>
+          {/* Thumbnail render thật từ definition (mini render),
+              không phải icon/ảnh giả. */}
+          <span className="builder-block-thumb" aria-hidden>
+            <span className="builder-block-thumb-inner">
+              {(block.root.components ?? [block.root]).slice(0, 4)
+                .map((child) => (
+                  <span key={child.id} className="builder-block-thumb-row">
+                    <span>{resolveLabel(child.label, locale)}</span>
+                    <CanvasMock component={child} locale={locale}
+                      currentUser={identity.user} />
+                  </span>
+                ))}
+            </span>
+          </span>
+          <span className="builder-block-tile-name">
+            {resolveLabel(block.name, locale)}
+          </span>
+          <span className="builder-block-tile-meta">
+            {tr('formBuilder.blockElements', [childCount])}
+            {' · '}{tr('formBuilder.blockVersion', [block.version])}
+            {' · '}{categoryLabel}
+          </span>
+          {block.description && (
+            <span className="builder-block-tile-meta">
+              {resolveLabel(block.description, locale)}
+            </span>
+          )}
+        </Btn>
+        {block.category === 'mine' && (
+          <div className="builder-block-share">
+            <SelectField aria-label={tr('formBuilder.blockShare')}
+              value={shareAccess[block.id] ?? 'use'}
+              onChange={(event) => setShareAccess((prev) => ({
+                ...prev,
+                [block.id]: event.target.value as CustomBlockAccess,
+              }))}>
+              <option value="view">{tr('formBuilder.blockAccessView')}</option>
+              <option value="use">{tr('formBuilder.blockAccessUse')}</option>
+              <option value="edit">{tr('formBuilder.blockAccessEdit')}</option>
+            </SelectField>
+            <Btn variant="secondary" size="sm"
+              onClick={() => void shareBlock(block)}>
+              {tr('formBuilder.blockShare')}
+            </Btn>
+            <Btn variant="ghost" size="sm"
+              aria-label={tr('formBuilder.blockDelete')}
+              onClick={() => void deleteBlock(block)}>
+              {tr('formBuilder.blockDelete')}
+            </Btn>
+          </div>
+        )}
+      </div>
     );
   };
   const popularItems = popularPaletteItems(modelType);
@@ -1498,14 +1645,85 @@ export function FormBuilder({
                 <p className="muted builder-custom-hint">
                   {tr('formBuilder.paletteCustomHint2')}
                 </p>
-                {customBlocks.map(renderBlockTile)}
+                <p className="builder-custom-source"
+                  data-custom-source={customSource}>
+                  {customSource === 'server'
+                    ? tr('formBuilder.customServerSource')
+                    : tr('formBuilder.customMockSource')}
+                </p>
+                <TextField type="search"
+                  aria-label={tr('formBuilder.customSearch')}
+                  placeholder={tr('formBuilder.customSearch')}
+                  value={customQuery}
+                  onChange={(event) => setCustomQuery(event.target.value)} />
+                {(['mine', 'workspace', 'prebuilt'] as const).map(
+                  (category) => {
+                    const query = customQuery.trim().toLowerCase();
+                    const blocks = customBlocks.filter((block) =>
+                      block.category === category
+                      && (!query
+                        || resolveLabel(block.name, locale)
+                          .toLowerCase().includes(query)
+                        || (block.description
+                          && resolveLabel(block.description, locale)
+                            .toLowerCase().includes(query))));
+                    return (
+                      <div key={category}
+                        className="builder-custom-section"
+                        data-custom-category={category}>
+                        <div className="builder-palette-group-title builder-palette-section-title">
+                          <span>{category === 'mine'
+                            ? tr('formBuilder.customMine')
+                            : category === 'workspace'
+                              ? tr('formBuilder.customWorkspace')
+                              : tr('formBuilder.customPrebuilt')}</span>
+                          <span className="muted">({blocks.length})</span>
+                        </div>
+                        {blocks.length === 0
+                          ? <p className="muted">
+                              {tr('formBuilder.customEmpty')}</p>
+                          : blocks.map(renderBlockTile)}
+                      </div>
+                    );
+                  })}
+                {blockError && (
+                  <p className="builder-block-error" role="alert">
+                    {blockError}</p>
+                )}
                 <div className="builder-save-block">
                   <TextField aria-label={tr('formBuilder.blockName')}
                     placeholder={tr('formBuilder.blockNamePlaceholder')}
                     value={blockName}
                     onChange={(event) => setBlockName(event.target.value)} />
+                  <TextField aria-label={tr('formBuilder.blockDescription')}
+                    placeholder={tr('formBuilder.blockDescription')}
+                    value={blockDescription}
+                    onChange={(event) =>
+                      setBlockDescription(event.target.value)} />
+                  {selected && suggestExposedProps(selected).length > 0 && (
+                    <fieldset className="builder-exposed-picker">
+                      <legend>{tr('formBuilder.blockExposedProps')}</legend>
+                      {suggestExposedProps(selected).map((entry) => (
+                        <label key={entry.prop.key}
+                          className="builder-exposed-option">
+                          <input type="checkbox"
+                            checked={exposedChecked.has(entry.prop.key)}
+                            onChange={(event) =>
+                              setExposedChecked((prev) => {
+                                const next = new Set(prev);
+                                if (event.target.checked) {
+                                  next.add(entry.prop.key);
+                                } else next.delete(entry.prop.key);
+                                return next;
+                              })} />
+                          {resolveLabel(entry.prop.label, locale)}
+                          <code className="muted">{entry.prop.target}</code>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
                   <Btn variant="secondary" size="sm" disabled={!selected}
-                    onClick={saveSelectedAsBlock}>
+                    onClick={() => void saveSelectedAsBlock()}>
                     {tr('formBuilder.saveAsBlock')}
                   </Btn>
                   {!selected && (
@@ -1734,6 +1952,83 @@ export function FormBuilder({
                   }
                 }}
                 onChange={(event) => setPropQuery(event.target.value)}  />
+              {selected.customBlockRef ? (
+                <div className="builder-block-inspector">
+                  <p className="muted">
+                    {tr('formBuilder.blockInspectorHint')}
+                  </p>
+                  <p data-block-pin={selected.customBlockRef.version}>
+                    {tr('formBuilder.blockPinned',
+                      [selected.customBlockRef.version])}
+                    {(() => {
+                      const latest = customBlocks.find((block) =>
+                        block.id === selected.customBlockRef?.blockId);
+                      return latest
+                        ? ` · ${tr('formBuilder.blockLatest',
+                            [latest.version])}` : '';
+                    })()}
+                  </p>
+                  {(selected.customBlockRef.exposedProps ?? [])
+                    .map((prop) => {
+                      const value = selected.customBlockRef
+                        ?.values?.[prop.key] ?? prop.default;
+                      const apply = (next: unknown) =>
+                        patchSelected(applyExposedProp(
+                          selected, prop, next));
+                      return (
+                        <div key={prop.key} className="field"
+                          data-exposed-prop={prop.key}>
+                          <label>{resolveLabel(prop.label, locale)}</label>
+                          {prop.type === 'boolean' ? (
+                            <input type="checkbox"
+                              aria-label={resolveLabel(prop.label, locale)}
+                              checked={Boolean(value)}
+                              onChange={(event) =>
+                                apply(event.target.checked)} />
+                          ) : (
+                            <TextField
+                              type={prop.type === 'number'
+                                ? 'number' : 'text'}
+                              aria-label={resolveLabel(prop.label, locale)}
+                              value={String(value ?? '')}
+                              onChange={(event) => apply(
+                                prop.type === 'number'
+                                  ? Number(event.target.value)
+                                  : event.target.value)} />
+                          )}
+                        </div>
+                      );
+                    })}
+                  {(() => {
+                    const latest = customBlocks.find((block) =>
+                      block.id === selected.customBlockRef?.blockId);
+                    return (<>
+                      {latest && latest.version
+                        > (selected.customBlockRef?.version ?? 0) && (
+                        <Btn variant="secondary" size="sm"
+                          onClick={upgradeSelectedBlock}>
+                          {tr('formBuilder.blockUpgrade',
+                            [latest.version])}
+                        </Btn>
+                      )}
+                      {latest && latest.category !== 'prebuilt' && (
+                        <Btn variant="secondary" size="sm"
+                          onClick={() => void saveSelectedBlockVersion()}>
+                          {tr('formBuilder.blockSaveVersion')}
+                        </Btn>
+                      )}
+                    </>);
+                  })()}
+                  <Btn variant="ghost" size="sm"
+                    onClick={detachSelectedBlock}>
+                    {tr('formBuilder.blockDetach')}
+                  </Btn>
+                  {blockError && (
+                    <p className="builder-block-error" role="alert">
+                      {blockError}</p>
+                  )}
+                </div>
+              ) : (
               <PropertyPanel
                 propQuery={propQuery}
                 paletteMode={paletteMode}
@@ -1744,6 +2039,7 @@ export function FormBuilder({
                 variables={variables.filter((v) => v !== selected.variable)}
                 onPatch={patchSelected}
               />
+              )}
             </>) : (
               <FormOverviewPanel
                 schema={schema}
