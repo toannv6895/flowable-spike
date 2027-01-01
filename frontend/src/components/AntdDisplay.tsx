@@ -61,7 +61,7 @@ import { cachedBlobUrl } from './documents/blob';
 import {
   normalizeDefinitions, previewSource, thumbnailSource,
 } from './documents/logic';
-import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
+import { chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
 import {
   headingLevelOf, resolveFieldWrapper, statusToneOf,
 } from '../formspike/fieldWrapper';
@@ -1773,8 +1773,53 @@ function useBlockRows(
   return { rows, error, loading };
 }
 
-function BlockChart(props: { block: PageBlock; rows: Row[] }) {
-  const points = chartPoints(props.rows, props.block.labelField, props.block.valueField);
+/** L21: KPI/chart block legacy lấy aggregate từ server
+ *  (aggregate=true, tính trên toàn bộ hàng đã lọc) thay vì cộng
+ *  client trên perPage=200 hàng đầu — quá 200 hàng là lệch số. */
+function useBlockAggregate(
+  identity: Identity, pageKey: string, block: PageBlock, keyword: string,
+  enabled = true,
+) {
+  const [value, setValue] = useState<number | undefined>(undefined);
+  const [points, setPoints] = useState<
+    { label: string; value: number }[] | undefined>(undefined);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(enabled);
+  const load = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({
+        componentId: block.id, aggregate: 'true',
+        ...(keyword ? { keyword } : {}),
+      });
+      const payload = await requestJson<Record<string, unknown>>(
+        identity, `${pageDataUrl(pageKey)}?${query.toString()}`);
+      setValue(typeof payload.value === 'number' ? payload.value : 0);
+      setPoints(Array.isArray(payload.points)
+        ? payload.points as { label: string; value: number }[]
+        : []);
+      setError('');
+    } catch (e) {
+      setError(displayError(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [identity, pageKey, block.id, keyword]);
+  useEffect(() => { if (enabled) void load(); }, [load, enabled]);
+  useEffect(() => {
+    const polling = clampPollingSeconds(block.pollingSeconds);
+    if (!enabled || !polling) return undefined;
+    const timer = window.setInterval(() => void load(), polling * 1000);
+    return () => window.clearInterval(timer);
+  }, [block.pollingSeconds, load, enabled]);
+  return { value, points, error, loading };
+}
+
+function BlockChart(props: {
+  block: PageBlock; rows: Row[];
+  points?: { label: string; value: number }[];
+}) {
+  const points = props.points
+    ?? chartPoints(props.rows, props.block.labelField, props.block.valueField);
   const max = Math.max(0, ...points.map((point) => point.value));
   const min = Math.min(0, ...points.map((point) => point.value));
   const range = max - min || 1;
@@ -1852,9 +1897,15 @@ function PageBlockView(props: {
   scopeId?: string;
 }) {
   const { block, locale } = props;
-  const needsRows = ['chart', 'kpi', 'list'].includes(block.type);
-  const { rows, error, loading: blockLoading } = useBlockRows(
+  const needsAggregate = ['chart', 'kpi'].includes(block.type);
+  const needsRows = block.type === 'list';
+  const { rows, error: rowsError, loading: rowsLoading } = useBlockRows(
     props.identity, props.page.key, block, needsRows ? props.keyword : '', needsRows);
+  const aggregate = useBlockAggregate(
+    props.identity, props.page.key, block,
+    needsAggregate ? props.keyword : '', needsAggregate);
+  const error = needsAggregate ? aggregate.error : rowsError;
+  const blockLoading = needsAggregate ? aggregate.loading : rowsLoading;
   const title = resolveLabel(block.label, locale);
   let body: React.ReactNode;
   switch (block.type) {
@@ -1883,13 +1934,17 @@ function PageBlockView(props: {
       ) : (
         <Statistic
           title={title}
-          value={aggregateRows(rows, block.aggregate, block.valueField)}
+          value={aggregate.value ?? 0}
           precision={block.aggregate === 'avg' ? 2 : 0}
         />
       );
       break;
     case 'chart':
-      body = <BlockChart block={block} rows={rows} />;
+      body = blockLoading ? (
+        <Skeleton active paragraph={{ rows: 1 }} title={false} />
+      ) : (
+        <BlockChart block={block} rows={[]} points={aggregate.points ?? []} />
+      );
       break;
     case 'list':
       body = (

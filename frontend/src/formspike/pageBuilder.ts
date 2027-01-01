@@ -420,15 +420,32 @@ export function duplicateBlock(
   return { blocks: insertBlock(blocks, clone, index + 1), index: index + 1 };
 }
 
-/** KPI aggregate trên rows: count / sum / avg của valueField (dotted path). */
+/** L21 oracle số dùng chung client/server: số thật hoặc chuỗi số
+ *  (trim, không rỗng, hữu hạn) mới tính; null/boolean/chuỗi chữ
+ *  không tính vào sum/avg (trước đây client Number(null)=0,
+ *  Number(true)=1 còn server chỉ nhận isNumber -> lệch số). */
+export function numericValue(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/** KPI aggregate trên rows: count / sum / avg của valueField (dotted path).
+ *  Chỉ dùng cho preview/sample cục bộ; runtime lấy aggregate server
+ *  (không bị trần perPage) — xem AntdDisplay useBlockAggregate. */
 export function aggregateRows(
   rows: Record<string, unknown>[], aggregate: string | undefined,
   valueField: string | undefined,
 ): number {
   if (!aggregate || aggregate === 'count') return rows.length;
   const values = rows
-    .map((row) => Number(pathValue(row, valueField ?? '')))
-    .filter((value) => Number.isFinite(value));
+    .map((row) => numericValue(pathValue(row, valueField ?? '')))
+    .filter((value): value is number => value !== undefined);
   if (values.length === 0) return 0;
   const sum = values.reduce((a, b) => a + b, 0);
   return aggregate === 'avg' ? sum / values.length : sum;
@@ -451,8 +468,8 @@ export function chartPoints(
   const totals = new Map<string, number>();
   for (const row of rows) {
     const label = String(pathValue(row, labelField ?? 'name') ?? tr('common.empty'));
-    const raw = valueField ? Number(pathValue(row, valueField)) : 1;
-    totals.set(label, (totals.get(label) ?? 0) + (Number.isFinite(raw) ? raw : 0));
+    const raw = valueField ? numericValue(pathValue(row, valueField)) ?? 0 : 1;
+    totals.set(label, (totals.get(label) ?? 0) + raw);
   }
   return [...totals.entries()].map(([label, value]) => ({ label, value }));
 }

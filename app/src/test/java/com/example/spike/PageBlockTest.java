@@ -124,6 +124,55 @@ class PageBlockTest {
                 .andExpect(jsonPath("$.scopeType").value("case"));
     }
 
+    @Test
+    void aggregateServerCountsAllRowsAndNumericStrings() throws Exception {
+        // L21 seeded: 250 hàng (> trần client perPage=200 cũ), amount
+        // chuỗi số "2" + hàng không số; sum server phải 500, avg 2,
+        // count 252 — khớp oracle client numericValue.
+        StringBuilder options = new StringBuilder();
+        for (int i = 0; i < 250; i++) {
+            if (i > 0) {
+                options.append(',');
+            }
+            options.append("{\"name\":\"A\",\"amount\":\"2\"}");
+        }
+        options.append(",{\"name\":\"B\",\"amount\":null}");
+        options.append(",{\"name\":\"B\",\"amount\":\"abc\"}");
+        String page = "{\"key\":\"aggL21\",\"name\":\"Agg\",\"components\":["
+                + "{\"id\":\"kpiSum\",\"type\":\"kpi\",\"label\":\"Sum\","
+                + "\"aggregate\":\"sum\",\"valueField\":\"amount\","
+                + "\"datasource\":{\"type\":\"static\",\"options\":["
+                + options + "]}},"
+                + "{\"id\":\"kpiAvg\",\"type\":\"kpi\",\"label\":\"Avg\","
+                + "\"aggregate\":\"avg\",\"valueField\":\"amount\","
+                + "\"datasource\":{\"type\":\"static\",\"options\":["
+                + options + "]}}]}";
+        mockMvc.perform(as(post("/api/pages"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(page))
+                .andExpect(status().isOk());
+        try {
+            String sum = mockMvc.perform(as(get("/api/pages/aggL21/data"))
+                            .param("componentId", "kpiSum")
+                            .param("aggregate", "true"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            JsonNode sumData = objectMapper.readTree(sum);
+            assertThat(sumData.get("value").asLong()).isEqualTo(500L);
+            assertThat(sumData.get("total").asInt()).isEqualTo(252);
+            String avg = mockMvc.perform(as(get("/api/pages/aggL21/data"))
+                            .param("componentId", "kpiAvg")
+                            .param("aggregate", "true"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(objectMapper.readTree(avg).get("value").asLong())
+                    .isEqualTo(2L);
+        } finally {
+            mockMvc.perform(as(delete("/api/pages/aggL21")))
+                    .andExpect(status().isNoContent());
+        }
+    }
+
     private <B extends AbstractMockHttpServletRequestBuilder<B>> B as(B builder) {
         return builder.header("X-User", "olivia")
                 .header("X-Tenant", TENANT)

@@ -343,9 +343,9 @@ public class PageDefinitionValidator {
                                       List<ValidationProblem> problems) {
         if (PageComponentTypes.CHART.equals(type)) {
             String chartType = text(component, PageFields.CHART_TYPE);
-            if (chartType != null && !Set.of("bar", "line").contains(chartType)) {
+            if (chartType != null && !Set.of("bar", "line", "pie").contains(chartType)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_BLOCK_OPTION,
-                        "chartType must be one of bar, line"));
+                        "chartType must be one of bar, line, pie"));
             }
         }
         if (PageComponentTypes.KPI.equals(type)) {

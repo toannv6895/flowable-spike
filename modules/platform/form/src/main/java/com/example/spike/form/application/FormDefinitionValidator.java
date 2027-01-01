@@ -1210,13 +1210,17 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                     type + " definitionKey must be a non-blank string"));
         }
-        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        JsonNode datasource = ComponentTypes.LIST.equals(type)
+                ? pageDatasourceOf(component)
+                : component.get(FormFields.DATASOURCE);
         boolean typedTable = ComponentTypes.DATA_OBJECT_TABLE.equals(type)
                 || ComponentTypes.SERVICE_MODEL_TABLE.equals(type);
         if (!typedTable && datasource != null && !datasource.isNull()) {
             // Typed tables validate their datasource against their own
             // contract below (bare definitionKey / service keys also count).
-            validateDatasource(datasource, problems);
+            // List là component dữ liệu page: kind page + static rows.
+            validateDatasource(datasource, problems,
+                    ComponentTypes.LIST.equals(type));
         }
         JsonNode query = component.get(FormFields.QUERY);
         if (query != null && !query.isNull()) {
@@ -1983,7 +1987,7 @@ public class FormDefinitionValidator {
         validateTextItems(component, problems);
         validateVariableReference(component, ComponentTypes.LIST, problems);
         JsonNode items = component.get(FormFields.ITEMS);
-        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        JsonNode datasource = pageDatasourceOf(component);
         boolean hasItems = items != null && items.isArray() && !items.isEmpty();
         boolean hasDatasource = datasource != null && !datasource.isNull();
         boolean hasVariable = !isBlank(text(component, FormFields.VARIABLE));
@@ -2163,7 +2167,7 @@ public class FormDefinitionValidator {
     }
 
     /**
-     * Chart: {@code chartType} bar|line (default bar) with static
+     * Chart: {@code chartType} bar|line|pie (default bar) with static
      * {@code data:[{label, value}]} and/or a datasource; at least one of
      * data/datasource is required.
      */
@@ -2173,10 +2177,12 @@ public class FormDefinitionValidator {
                 && (!chartType.isString()
                         || !ComponentTypes.CHART_TYPES.contains(chartType.asString()))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_CHART,
-                    "Chart chartType must be one of bar, line"));
+                    "Chart chartType must be one of bar, line, pie"));
         }
         JsonNode data = component.get(FormFields.DATA);
-        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        // L20: component dữ liệu hợp nhất mang pageDatasource; đọc
+        // cả hai nhà, không thì chart/list page bị báo thiếu nguồn.
+        JsonNode datasource = pageDatasourceOf(component);
         boolean hasData = data != null && !data.isNull();
         boolean hasDatasource = datasource != null && !datasource.isNull();
         if (!hasData && !hasDatasource) {
@@ -2205,8 +2211,20 @@ public class FormDefinitionValidator {
             }
         }
         if (hasDatasource) {
-            validateDatasource(datasource, problems);
+            // Chart datasource là nguồn hàng page (static rows/query/
+            // registry/tasks...), không phải choice options của form.
+            validateDatasource(datasource, problems, true);
         }
+    }
+
+    /** Datasource của component dữ liệu: pageDatasource hợp nhất
+     *  thắng, datasource legacy là fallback. */
+    private JsonNode pageDatasourceOf(JsonNode component) {
+        JsonNode datasource = component.get("pageDatasource");
+        if (datasource == null || datasource.isNull()) {
+            datasource = component.get(FormFields.DATASOURCE);
+        }
+        return datasource;
     }
 
     /**
@@ -2433,7 +2451,21 @@ public class FormDefinitionValidator {
      * {type:"static", options:[{label,value}]}. Legacy "kind" accepted as type.
      * Optional labelField/valueField must be non-blank strings.
      */
-    private void validateDatasource(JsonNode datasource, List<ValidationProblem> problems) {
+    private void validateDatasource(JsonNode datasource,
+                                    List<ValidationProblem> problems) {
+        validateDatasource(datasource, problems, false);
+    }
+
+    /**
+     * @param pageData component dữ liệu page (datatable/kpi/chart/list):
+     *        kind theo PAGE_VALUES (thêm tasks/cases/processes/
+     *        slaDefinitions/query/queryModel) và static options là
+     *        hàng dữ liệu (object tuỳ field), không phải choice
+     *        options {label, value} của form. L20 coherent hai bề mặt.
+     */
+    private void validateDatasource(JsonNode datasource,
+                                    List<ValidationProblem> problems,
+                                    boolean pageData) {
         if (!datasource.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                     "Component datasource must be an object"));
@@ -2443,9 +2475,13 @@ public class FormDefinitionValidator {
         if (isBlank(type)) {
             type = text(datasource, FormFields.KIND);
         }
-        if (isBlank(type) || !DatasourceTypes.VALUES.contains(type)) {
+        java.util.Set<String> allowed = pageData
+                ? DatasourceTypes.PAGE_VALUES : DatasourceTypes.VALUES;
+        if (isBlank(type) || !allowed.contains(type)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                    "Datasource type must be one of static, masterData, serviceRegistry, dataObject, dictionary, record, registry"));
+                    pageData
+                            ? "Datasource type must be one of static, masterData, serviceRegistry, dataObject, dictionary, record, registry, slaDefinitions, query, tasks, cases, processes, queryModel"
+                            : "Datasource type must be one of static, masterData, serviceRegistry, dataObject, dictionary, record, registry"));
             return;
         }
         switch (type) {
@@ -2491,8 +2527,41 @@ public class FormDefinitionValidator {
                 if (options == null || !options.isArray() || options.isEmpty()) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                             "static datasource requires a non-empty options array"));
+                } else if (pageData) {
+                    // Hàng tĩnh: object tuỳ field (name/amount...) hoặc
+                    // scalar (backend bọc thành {value}); trần như form.
+                    if (options.size() > MAX_CONFIG_ITEMS) {
+                        problems.add(ValidationProblem.of(
+                                ProblemIds.INVALID_DATASOURCE,
+                                "static datasource options must contain at most "
+                                        + MAX_CONFIG_ITEMS + " entries"));
+                    }
+                    for (JsonNode row : options) {
+                        if (row == null || row.isNull()
+                                || !(row.isObject() || row.isString()
+                                        || row.isNumber() || row.isBoolean())) {
+                            problems.add(ValidationProblem.of(
+                                    ProblemIds.INVALID_DATASOURCE,
+                                    "static datasource options must be row objects or scalars"));
+                            break;
+                        }
+                    }
                 } else {
                     validateStaticOptionValues("static datasource", options, problems, true);
+                }
+            }
+            case DatasourceTypes.QUERY -> {
+                JsonNode query = datasource.get(FormFields.QUERY);
+                if (query == null || !query.isObject()
+                        || isBlank(text(query, "source"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "query datasource requires query.source"));
+                }
+            }
+            case DatasourceTypes.QUERY_MODEL -> {
+                if (isBlank(text(datasource, "queryKey"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "queryModel datasource requires queryKey"));
                 }
             }
             case DatasourceTypes.REGISTRY -> {
