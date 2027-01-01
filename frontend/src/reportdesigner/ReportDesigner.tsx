@@ -138,6 +138,9 @@ import {
   type TableOpResult,
 } from "./tableOps";
 import { parseRichText } from "./elementRender";
+import {
+  DONG_SIGN, DONG_SUFFIX, SEARCH_KEYWORDS,
+} from "./messages/searchKeywords";
 import type { PagelessFeedFn } from "./pagelessWindow";
 import {
   ELEMENT_GROUPS, filterCatalog,
@@ -2335,8 +2338,8 @@ export default function ReportDesigner({
     return false;
   });
   const formatPreview = !boundField ? "—"
-    : primary?.format?.includes("₫") ? `${sampleValue(boundField, 0, value.locale)} ₫`
-    : primary?.format?.includes("đ") ? `${sampleValue(boundField, 0, value.locale)} đ`
+    : primary?.format?.includes(DONG_SIGN) ? `${sampleValue(boundField, 0, value.locale)} ${DONG_SIGN}`
+    : primary?.format?.includes(DONG_SUFFIX) ? `${sampleValue(boundField, 0, value.locale)} ${DONG_SUFFIX}`
     : primary?.format === "#,##0.00" ? `${sampleValue(boundField, 0, value.locale)},00`
     : primary?.format === "0.0%" ? "12,5%"
     : sampleValue(boundField, 0, value.locale);
@@ -6074,7 +6077,7 @@ export default function ReportDesigner({
                     freezeHeader } }),
                   { id: "table.interactive-freeze-header",
                     searchText:
-                      "đóng băng freeze frozen sticky",
+                      SEARCH_KEYWORDS.freeze,
                     changed: switchChanged(
                       primary.table.interactive?.freezeHeader
                         !== false, true) })}
@@ -6302,7 +6305,7 @@ export default function ReportDesigner({
                         "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY",
                     })} />
                 ), undefined, { id: "column.align",
-                  searchText: "căn cột căn lề column align" })}
+                  searchText: SEARCH_KEYWORDS.columnAlign })}
                 {propRow(t("reportTable.format"), (
                   <AutoComplete size="small" className="rd-grow"
                     disabled={locked}
@@ -6786,7 +6789,7 @@ export default function ReportDesigner({
                   (bold) => patchColumn(selectedIndex, {
                     cell: { ...selected.cell, bold } }),
                   { id: "column.cell-bold",
-                    searchText: "chữ đậm cột bold column",
+                    searchText: SEARCH_KEYWORDS.headerBold,
                     changed: switchChanged(
                       selected.cell?.bold ?? false, false) })}
                 {switchRow(t("reportTable.cellItalic"),
@@ -6794,7 +6797,7 @@ export default function ReportDesigner({
                   (italic) => patchColumn(selectedIndex, {
                     cell: { ...selected.cell, italic } }),
                   { id: "column.cell-italic",
-                    searchText: "chữ nghiêng cột italic column",
+                    searchText: SEARCH_KEYWORDS.headerItalic,
                     changed: switchChanged(
                       selected.cell?.italic ?? false, false) })}
                 {propRow(t("reportTable.cellLineSpacing"), (
@@ -6807,7 +6810,7 @@ export default function ReportDesigner({
                       cell: { ...selected.cell,
                         lineSpacing: v ?? undefined } })} />
                 ), undefined, { id: "column.line-spacing",
-                  searchText: "giãn dòng khoảng cách dòng line spacing",
+                  searchText: SEARCH_KEYWORDS.lineSpacing,
                   changed: selected.cell?.lineSpacing != null })}
                 {colorRow(t('reportDesigner.cellBackground'),
                   selected.cell?.backgroundColor ?? "#ffffff",
@@ -6820,14 +6823,14 @@ export default function ReportDesigner({
                   (bold) => patchTable(withHeaderCellStyle(
                     primary.table!, { bold })),
                   { id: "column.header-bold",
-                    searchText: "tiêu đề đậm header bold",
+                    searchText: SEARCH_KEYWORDS.headerTitleBold,
                     changed: selected.headerCell?.bold === false })}
                 {switchRow(t('reportDesigner.footerCellBold'),
                   selected.footerCell?.bold ?? false,
                   (bold) => patchColumn(selectedIndex, {
                     footerCell: { ...selected.footerCell, bold } }),
                   { id: "column.footer-bold",
-                    searchText: "chân cột đậm footer bold",
+                    searchText: SEARCH_KEYWORDS.footerBold,
                     changed: selected.footerCell?.bold === true })}
                 {colorRow(t('reportDesigner.cellTextColor'),
                   selected.cell?.color ?? "#1f2937",
@@ -7124,7 +7127,7 @@ export default function ReportDesigner({
                   tStyle.headerItalic,
                   (headerItalic) => patchTableStyle({ headerItalic }),
                   { id: "table.header-italic",
-                    searchText: "tiêu đề nghiêng header italic",
+                    searchText: SEARCH_KEYWORDS.headerTitleItalic,
                     changed: switchChanged(
                       tStyle.headerItalic, false) })}
                 {switchRow(t("reportTable.headerBorder"),
@@ -7133,7 +7136,7 @@ export default function ReportDesigner({
                   (on) => patchTableStyle({ borderSides: {
                     ...tStyle.borderSides, top: on } }),
                   { id: "table.header-border",
-                    searchText: "viền tiêu đề header border",
+                    searchText: SEARCH_KEYWORDS.headerBorder,
                     changed: switchChanged(
                       tStyle.borderSides?.top
                         ?? tStyle.borderPreset !== "NONE",
@@ -7150,7 +7153,7 @@ export default function ReportDesigner({
                     ?? tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle(
                     { groupBackgroundColor: hex }), "#ffffff",
-                  "màu nhóm group color")}
+                  SEARCH_KEYWORDS.groupColor)}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
                   (footerBold) => patchTableStyle({ footerBold }),
@@ -7162,7 +7165,7 @@ export default function ReportDesigner({
                   (on) => patchTableStyle({ borderSides: {
                     ...tStyle.borderSides, bottom: on } }),
                   { id: "table.footer-border",
-                    searchText: "viền chân bảng footer border",
+                    searchText: SEARCH_KEYWORDS.footerBorder,
                     changed: switchChanged(
                       tStyle.borderSides?.bottom
                         ?? tStyle.borderPreset !== "NONE",
@@ -8838,11 +8841,11 @@ export default function ReportDesigner({
                   | "CATEGORY_PERCENT" },
             })}
             options={[
-              { value: "CATEGORY_VALUE", label: "Nhóm: giá trị" },
-              { value: "VALUE", label: "Giá trị" },
-              { value: "PERCENT", label: "Phần trăm" },
+              { value: "CATEGORY_VALUE", label: t('reportDesigner.chartDataLabelCategoryValue') },
+              { value: "VALUE", label: t('reportDesigner.chartDataLabelValue') },
+              { value: "PERCENT", label: t('reportDesigner.chartDataLabelPercent') },
               { value: "CATEGORY_PERCENT",
-                label: "Nhóm: phần trăm" },
+                label: t('reportDesigner.chartDataLabelCategoryPercent') },
             ]} />
         ), undefined,
         { id: "chart.dataLabelFormat",

@@ -45,12 +45,30 @@ describe("report designer i18n", () => {
         used.add(key);
       }
     }
+    // Dynamic template keys: `reportDesigner.borderEdge_${edge}`
+    // and suffix tables ("borderSideTop" -> reportDesigner.*).
+    const prefixes = [...all.matchAll(
+      /`(reportDesigner\.[A-Za-z0-9_.]*?)\$\{/g)].map((m) => m[1]);
+    for (const key of Object.keys(designerMessages.vi)) {
+      if (prefixes.some((prefix) => key.startsWith(prefix))) {
+        used.add(key);
+      }
+      const suffix = key.slice("reportDesigner.".length);
+      if (all.includes(`"${suffix}"`)
+          || all.includes(`'${suffix}'`)) {
+        used.add(key);
+      }
+    }
     expect([...used].sort())
       .toEqual(Object.keys(designerMessages.vi).sort());
   });
 
   it("không còn dấu tiếng Việt ngoài comment trong ReportDesigner.tsx", () => {
-    const withoutBlockComments = tsx.replace(/\/\*[\s\S]*?\*\//g, "");
+    const withoutBlockComments = tsx
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n");
     expect(withoutBlockComments).not.toMatch(/[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i);
   });
 });

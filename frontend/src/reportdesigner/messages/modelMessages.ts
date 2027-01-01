@@ -91,6 +91,7 @@ export const modelMessages = {
     "reportDesigner.formatExampleInteger": "1.234.567",
     "reportDesigner.formatExampleDecimal": "1.234.567,00",
     "reportDesigner.formatExampleMoney": "1.234.567 ₫",
+    "reportDesigner.formatExampleDong": "12.345.678 đ",
     "reportDesigner.formatExamplePercent": "12,5%",
     "reportDesigner.formatExampleNegativeParen": "(1.234.567)",
     "reportDesigner.formatExampleNegativeRedParen": "(1.234.567) đỏ",
@@ -451,6 +452,7 @@ export const modelMessages = {
     "reportDesigner.formatExampleInteger": "1,234,567",
     "reportDesigner.formatExampleDecimal": "1,234,567.00",
     "reportDesigner.formatExampleMoney": "1,234,567 ₫",
+    "reportDesigner.formatExampleDong": "12,345,678 đ",
     "reportDesigner.formatExamplePercent": "12.5%",
 
     "reportDesigner.formatExampleNegativeParen": "(1,234,567)",

@@ -1,4 +1,5 @@
 import { modelT } from "./messages/modelT";
+import { DONG_SIGN, DONG_SUFFIX } from "./messages/searchKeywords";
 import { formatDecimalPattern } from "./decimal";
 import type {
   ColumnGroup, DatasetField, Expression, OverflowPolicy, ReportElement,
@@ -73,7 +74,7 @@ export type ColumnLayout = {
 
 const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00",
   "#,##0;(#,##0)", "#,##0;[Red](#,##0)", "0.00%",
-  "0.0%", "#,##0 ₫", '#,##0" đ"']);
+  "0.0%", `#,##0 ${DONG_SIGN}`, `#,##0"${DONG_SUFFIX}"`]);
 export const REPORT_DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
   "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm", "HH:mm:ss",
   "dd-MM-yyyy", "dd-MM-yyyy HH:mm", "yyyy/MM/dd", "MM/dd/yyyy",
@@ -234,8 +235,8 @@ const FORMAT_SAMPLE: Record<string, string> = {
 export function formatSample(format?: string): string | undefined {
   if (!format) return undefined;
   if (FORMAT_SAMPLE[format]) return FORMAT_SAMPLE[format];
-  if (format.includes("₫")) return "12.345.678 ₫";
-  if (format.includes("đ")) return "12.345.678 đ";
+  if (format.includes(DONG_SIGN)) return `12.345.678 ${DONG_SIGN}`;
+  if (format.includes(DONG_SUFFIX)) return `12.345.678 ${DONG_SUFFIX}`;
   if (format.includes("%")) return "100,00%";
   if (format.includes("#")) return "12.345.678";
   return undefined;
