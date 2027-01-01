@@ -74,7 +74,7 @@ export type ColumnLayout = {
 
 const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00",
   "#,##0;(#,##0)", "#,##0;[Red](#,##0)", "0.00%",
-  "0.0%", `#,##0 ${DONG_SIGN}`, `#,##0"${DONG_SUFFIX}"`]);
+  "0.0%", `#,##0 ${DONG_SIGN}`, `#,##0" ${DONG_SUFFIX}"`]);
 export const REPORT_DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
   "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm", "HH:mm:ss",
   "dd-MM-yyyy", "dd-MM-yyyy HH:mm", "yyyy/MM/dd", "MM/dd/yyyy",

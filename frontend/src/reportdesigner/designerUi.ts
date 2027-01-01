@@ -146,7 +146,7 @@ export function formatPresets(): { value: string; label: string }[] {
     { value: "#,##0", label: modelT("reportDesigner.formatExampleInteger") },
     { value: "#,##0.00", label: modelT("reportDesigner.formatExampleDecimal") },
     { value: "#,##0 ₫", label: modelT("reportDesigner.formatExampleMoney") },
-    { value: `#,##0"${DONG_SUFFIX}"`,
+    { value: `#,##0" ${DONG_SUFFIX}"`,
       label: modelT("reportDesigner.formatExampleDong") },
     { value: "#,##0;(#,##0)",
       label: modelT("reportDesigner.formatExampleNegativeParen") },

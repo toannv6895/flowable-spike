@@ -102,8 +102,8 @@ describe("ux28 round11", () => {
   });
 
   it("mock chart bars match sample labels/legend, hatched placeholder", () => {
-    expect(designer).toContain("[42, 68, 54].map");
-    expect(designer).not.toContain("[42, 68, 54, 86, 62]");
+    expect(designer).toContain("[55, 55, 55].map");
+    expect(designer).not.toContain("[42, 68, 54]");
     expect(designer).toContain("rd-chart-sample");
     expect(css).toContain(".rd-chart-sample span");
     expect(css).toContain("repeating-linear-gradient");
