@@ -7217,3 +7217,15 @@ body.builder-dragging{cursor:grabbing;user-select:none}
 .builder-item-label{touch-action:none;cursor:grab}
 .builder-canvas-footer{line-height:1.7;overflow:hidden}
 .builder-canvas-shortcuts{margin-left:auto;padding-right:2px}
+
+/* UI loop R38 audit panel bao: wrapper moi loai element da trong
+   suot (do computed gallery); divider ro net toan chieu rong,
+   container section chi mot hairline duoi tieu de nhu runtime,
+   khong khung bao. */
+.builder-item .mock-divider{display:block;width:100%;flex:none;
+  border-top:1px solid var(--ds-border-mid)}
+.builder-item[data-component-type="panel"]>.builder-item-label,
+.builder-item[data-component-type="subform"]>.builder-item-label{
+  display:block;padding-bottom:6px;margin-bottom:8px;
+  border-bottom:1px solid var(--ds-frame);font-weight:650}
+.builder-item{padding:6px 8px}

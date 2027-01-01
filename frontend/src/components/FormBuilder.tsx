@@ -6920,7 +6920,9 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'badge':
       return (
         <span data-mock className="builder-mock mock-badge-row">
-          {label && <span className="mock-badge-label">{label}</span>}
+          {label && component.text
+            && resolveLabel(component.text, locale) !== label
+            && <span className="mock-badge-label">{label}</span>}
           <span className={componentClassName(
             component, `badge ${component.level ?? 'info'}`)}
             style={componentCssStyle(component.style)}>
