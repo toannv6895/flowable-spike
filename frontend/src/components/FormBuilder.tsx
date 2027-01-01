@@ -21,7 +21,8 @@ import {
   MailOutlined,
   QrcodeOutlined,
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
-  SwapOutlined, BorderOutlined, HolderOutlined, AppstoreAddOutlined,
+  SwapOutlined, BorderOutlined, HolderOutlined,
+  EllipsisOutlined,
 } from '@ant-design/icons';
 import { Drawer, Modal, Tag, Tooltip } from 'antd';
 import { DataSourcePicker } from './datasource/DataSourcePicker';
@@ -4699,25 +4700,26 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
         <span>{section.label}</span>
         {configured && (
           <span className="builder-prop-tab-dot" aria-hidden="true" />)}
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span className="builder-prop-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
       </Btn>
     );
   };
   return (
     <div className="builder-prop-panel">
       <div className="builder-prop-head">
-        <span className="badge">
+        <span className="builder-prop-head-name">
           {canvasDisplayText(resolveLabel(component.label, locale), identity.user)
             || shortPaletteLabel(
               PALETTE.find((item) => item.type === component.type)
                 ?? { type: component.type, label: { vi: component.type, en: component.type } },
               locale)}
         </span>
-        <span className="builder-overview-item-type">
+        <span className="builder-prop-head-meta">
           {shortPaletteLabel(
             PALETTE.find((item) => item.type === component.type)
               ?? { type: component.type, label: { vi: component.type, en: component.type } },
             locale)} · {component.type}
+          {component.variable ? ` · ${component.variable}` : ''}
         </span>
         {display && <Hint text={tr('formBuilder.displayDoesNotBindAVariableInto')} />}
       </div>
@@ -8841,6 +8843,23 @@ function BuilderItem(props: BuilderListProps & {
   const offset = layoutOffset(component);
   const [resizingSpan, setResizingSpan] = useState<number | null>(null);
   const [editingLabel, setEditingLabel] = useState<string | null>(null);
+  const [toolbarMenuOpen, setToolbarMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!toolbarMenuOpen) return undefined;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event.type === 'pointerdown'
+        && (event.target as HTMLElement)
+          .closest('.builder-toolbar-menu-wrap')) return;
+      setToolbarMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [toolbarMenuOpen]);
   const isSelected = component.id === selectedId
     || (props.selectedIds?.includes(component.id) ?? false);
   const commitLabel = () => {
@@ -9053,20 +9072,34 @@ function BuilderItem(props: BuilderListProps & {
             {resolveLabel(component.label, locale) || component.type}
             <small>{component.type}</small>
           </span>
-          <DsIconBtn label="Chuyển lên (Alt+↑)" icon={<ArrowUpOutlined />} dataIcon="chevronUp" size="sm" onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }} />
-          <DsIconBtn label="Chuyển xuống (Alt+↓)" icon={<ArrowDownOutlined />} dataIcon="chevronDown" size="sm" onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }} />
-          <DsIconBtn label="Thu hẹp cột" icon={<MinusOutlined />} dataIcon="domain:minus" size="sm" disabled={span <= 1} onClick={(event) => { event.stopPropagation(); props.onResize(component.id, Math.max(1, span - 1)); }} />
-          <span className="builder-toolbar-span" aria-label={`Rộng ${span} trên 12 cột`}>{span}/12</span>
-          <DsIconBtn label="Mở rộng cột" icon={<PlusOutlined />} dataIcon="plus" size="sm" disabled={span >= 12} onClick={(event) => { event.stopPropagation(); props.onResize(component.id, Math.min(12, span + 1)); }} />
-          {props.onAddAfter && (
-            <DsIconBtn label="Thêm ô nhập bên dưới" icon={<FileAddOutlined />} dataIcon="plus" size="sm" onClick={(event) => { event.stopPropagation(); props.onAddAfter?.(component.id); }} />
-          )}
-          {props.onSaveCustom && (
-            <DsIconBtn label="Lưu thành Custom" icon={<AppstoreAddOutlined />} dataIcon="save" size="sm" onClick={(event) => { event.stopPropagation(); props.onSaveCustom?.(); }} />
-          )}
-          {props.onOpenProperties && (
-            <DsIconBtn label="Mở thuộc tính (Alt+I)" icon={<SettingOutlined />} dataIcon="gear" size="sm" onClick={(event) => { event.stopPropagation(); props.onOpenProperties?.(); }} />
-          )}
+          <span className="builder-toolbar-menu-wrap">
+            <DsIconBtn label="Thêm thao tác" icon={<EllipsisOutlined />} dataIcon="more" size="sm"
+              aria-haspopup="menu" aria-expanded={toolbarMenuOpen}
+              onClick={(event) => { event.stopPropagation(); setToolbarMenuOpen((v) => !v); }} />
+            {toolbarMenuOpen && (
+              <span className="builder-toolbar-menu" role="menu"
+                onClick={(event) => event.stopPropagation()}>
+                <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onMoveSibling(component.id, -1); }}>Chuyển lên <kbd>Alt+↑</kbd></button>
+                <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onMoveSibling(component.id, 1); }}>Chuyển xuống <kbd>Alt+↓</kbd></button>
+                <span className="builder-toolbar-menu-span">
+                  <button type="button" aria-label="Thu hẹp cột" disabled={span <= 1}
+                    onClick={() => props.onResize(component.id, Math.max(1, span - 1))}>−</button>
+                  <span aria-label={`Rộng ${span} trên 12 cột`}>{span}/12 cột</span>
+                  <button type="button" aria-label="Mở rộng cột" disabled={span >= 12}
+                    onClick={() => props.onResize(component.id, Math.min(12, span + 1))}>+</button>
+                </span>
+                {props.onAddAfter && (
+                  <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onAddAfter?.(component.id); }}>Thêm ô nhập bên dưới</button>
+                )}
+                {props.onSaveCustom && (
+                  <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onSaveCustom?.(); }}>Lưu thành Custom</button>
+                )}
+                {props.onOpenProperties && (
+                  <button type="button" role="menuitem" onClick={() => { setToolbarMenuOpen(false); props.onOpenProperties?.(); }}>Mở thuộc tính <kbd>Alt+I</kbd></button>
+                )}
+              </span>
+            )}
+          </span>
           <DsIconBtn label={`${tr('common.duplicate')} (Ctrl+D)`} icon={<CopyOutlined />} dataIcon="copy" size="sm" onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }} />
           <DsIconBtn label={`${tr('form.clear')} (Delete)`} icon={<DeleteIcon />} dataIcon="trash" size="sm" danger onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }} />
         </span>
