@@ -121,16 +121,36 @@ export interface ActionChainResult {
   results: unknown[];
 }
 
-/** Chạy actions tuần tự; lỗi ở đâu dừng ở đó. */
+/**
+ * Chạy actions tuần tự; lỗi ở đâu dừng ở đó. R54 chaining kiểu
+ * Appsmith: action có onSuccess chạy chuỗi con sau khi thành công;
+ * có onFailure thì chạy chuỗi con khi lỗi và lỗi coi như đã xử lý
+ * (chuỗi chính chạy tiếp), trừ khi chính onFailure cũng lỗi.
+ */
 export async function runActionChain(
   actions: FormAction[],
   execute: (action: FormAction, index: number) => Promise<unknown>,
+  depth = 0,
 ): Promise<ActionChainResult> {
   const results: unknown[] = [];
   for (let index = 0; index < actions.length; index += 1) {
+    const action = actions[index];
     try {
-      results.push(await execute(actions[index], index));
+      results.push(await execute(action, index));
+      if (action.onSuccess?.length && depth < 3) {
+        const sub = await runActionChain(action.onSuccess, execute, depth + 1);
+        results.push(...sub.results);
+        if (sub.error) {
+          return { completed: index, error: sub.error, results };
+        }
+      }
     } catch (error) {
+      if (action.onFailure?.length && depth < 3) {
+        const sub = await runActionChain(action.onFailure, execute, depth + 1);
+        results.push(...sub.results);
+        if (!sub.error) continue;
+        return { completed: index, error: sub.error, results };
+      }
       return {
         completed: index,
         error: error instanceof Error ? error.message : String(error),

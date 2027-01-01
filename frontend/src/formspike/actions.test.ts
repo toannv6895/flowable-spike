@@ -179,3 +179,31 @@ describe('wave2 form-page adv-4: masterDetail detail action', () => {
     expect(detailActionScope(form, undefined)).toEqual(form);
   });
 });
+
+describe('R54 action chaining onSuccess/onFailure', () => {
+  it('onSuccess chạy sau, onFailure xử lý lỗi rồi chuỗi tiếp tục', async () => {
+    const ran: string[] = [];
+    const result = await runActionChain([
+      { kind: 'assign', targetVariable: 'a', expression: '1',
+        onSuccess: [{ kind: 'assign', targetVariable: 'b', expression: '2' }] },
+      { kind: 'service', serviceKey: 's', operationKey: 'op',
+        onFailure: [{ kind: 'assign', targetVariable: 'c', expression: '3' }] },
+      { kind: 'assign', targetVariable: 'd', expression: '4' },
+    ], async (action) => {
+      ran.push(action.targetVariable ?? action.kind);
+      if (action.kind === 'service') throw new Error('service down');
+      return action.targetVariable;
+    });
+    expect(ran).toEqual(['a', 'b', 'service', 'c', 'd']);
+    expect(result.error).toBeUndefined();
+    expect(result.completed).toBe(3);
+  });
+  it('không onFailure thì lỗi dừng chuỗi như cũ', async () => {
+    const result = await runActionChain([
+      { kind: 'service', serviceKey: 's', operationKey: 'op' },
+      { kind: 'assign', targetVariable: 'd', expression: '4' },
+    ], async () => { throw new Error('down'); });
+    expect(result.error).toBe('down');
+    expect(result.completed).toBe(0);
+  });
+});

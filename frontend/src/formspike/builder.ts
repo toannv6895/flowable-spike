@@ -4,6 +4,7 @@ import {
   CustomExposedProp,
   Condition,
   ConditionNode,
+  FormAction,
   FormComponent,
   FormOutcome,
   FormTab,
@@ -12,6 +13,7 @@ import {
   isDisplayComponent, isPageOnlyComponent,
   Locale,
   LocalizedText,
+  resolveLabel,
 } from './schema';
 
 // Logic cây component thuần cho builder kéo-thả: không React, không fetch,
@@ -2698,6 +2700,76 @@ export function moveComponent(
   const [moved] = next.splice(from, 1);
   next.splice(target, 0, moved);
   return next;
+}
+
+export interface DeployConfigIssue {
+  componentId: string;
+  label: string;
+  message: string;
+}
+
+/**
+ * R54: chặn deploy khi nguồn dữ liệu/hành động thiếu cấu hình bắt
+ * buộc, lỗi tiếng Việt nêu đúng trường + chỗ sửa (trước đây deploy
+ * vẫn qua hoặc backend trả 400 tiếng Anh thô). Quét đệ quy mọi cấp.
+ */
+export function deployConfigIssues(
+  components: FormComponent[],
+): DeployConfigIssue[] {
+  const issues: DeployConfigIssue[] = [];
+  const blank = (v: unknown) => typeof v !== 'string' || v.trim() === '';
+  const walk = (list: FormComponent[]) => {
+    for (const c of list) {
+      const label = resolveLabel(c.label, 'vi') || c.variable || c.type;
+      const ds = c.datasource as Record<string, unknown> | undefined;
+      if (ds && typeof ds.type === 'string') {
+        if (ds.type === 'dataObject' && blank(ds.definitionKey)
+          && blank(c.definitionKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn đối tượng dữ liệu `
+              + '(Nguồn dữ liệu → Đối tượng dữ liệu).' });
+        }
+        if (ds.type === 'serviceRegistry'
+          && (blank(ds.serviceKey) || blank(ds.operationKey))) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn dịch vụ/thao tác `
+              + '(Nguồn dữ liệu → Service).' });
+        }
+        if (ds.type === 'masterData' && blank(ds.collectionKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn bộ dữ liệu gốc `
+              + '(Nguồn dữ liệu → Dữ liệu gốc).' });
+        }
+        if (ds.type === 'record' && blank(ds.typeKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn loại bản ghi `
+              + '(Nguồn dữ liệu → Bản ghi).' });
+        }
+      }
+      const checkAction = (a: FormAction | undefined) => {
+        if (!a) return;
+        if (a.kind === 'service'
+          && (blank(a.serviceKey) || blank(a.operationKey))) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: hành động gọi service chưa chọn `
+              + 'dịch vụ/thao tác (Sự kiện).' });
+        }
+        if (a.kind === 'createInstance' && blank(a.definitionKey)
+          && blank(c.definitionKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn định nghĩa tạo hồ sơ `
+              + '(Sự kiện).' });
+        }
+        a.onSuccess?.forEach(checkAction);
+        a.onFailure?.forEach(checkAction);
+      };
+      checkAction(c.action);
+      c.onChange?.forEach(checkAction);
+      for (const list2 of childLists(c)) walk(list2);
+    }
+  };
+  walk(components);
+  return issues;
 }
 
 /** Tìm component theo id ở mọi cấp (subform/panel/tabs). */

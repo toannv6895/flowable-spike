@@ -108,6 +108,7 @@ import {
   CustomBlock,
   CustomBlockAccess,
   shortPaletteLabel,
+  deployConfigIssues,
   SIMPLE_CONDITION_OPS,
   SimpleConditionOp,
   updateComponent,
@@ -328,6 +329,21 @@ export function FormBuilder({
 }: FormBuilderProps) {
   const isPage = modelType === 'page';
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // R54 multi-select: Shift/Ctrl-click chọn nhiều, thanh công cụ nhóm.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectComponent = (id: string, additive?: boolean) => {
+    if (additive) {
+      setSelectedIds((prev) => {
+        const base = prev.length ? prev : (selectedId ? [selectedId] : []);
+        return base.includes(id)
+          ? base.filter((x) => x !== id) : [...base, id];
+      });
+      setSelectedId(id);
+    } else {
+      setSelectedIds([id]);
+      setSelectedId(id);
+    }
+  };
   const [mode, setMode] = useState<'drag' | 'json'>('drag');
   const [editorText, setEditorText] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
@@ -1192,6 +1208,15 @@ export function FormBuilder({
   };
 
   const deploy = async () => {
+    // R54: chặn deploy thiếu cấu hình nguồn/hành động, lỗi tiếng
+    // Việt đúng trường, chọn ngay element lỗi đầu tiên.
+    const configIssues = deployConfigIssues(schema.components);
+    if (configIssues.length > 0) {
+      setProblems(configIssues.map((issue) => ({ description: issue.message })));
+      setSelectedId(configIssues[0].componentId);
+      setMessage(`Chưa triển khai được: ${configIssues[0].message}`);
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -1964,6 +1989,50 @@ export function FormBuilder({
                 })}
               </nav>
             )}
+            {selectedIds.length > 1 && (
+              <div className="builder-multi-toolbar" role="toolbar"
+                aria-label="Chọn nhiều thành phần"
+                style={{ display: 'flex', gap: 6, alignItems: 'center',
+                  padding: '4px 8px' }}>
+                <span>{selectedIds.length} thành phần đã chọn</span>
+                <Btn variant="ghost" onClick={() => {
+                  let next = schema.components;
+                  for (const id of selectedIds) {
+                    next = moveSibling(next, id, -1);
+                  }
+                  applyComponents(next);
+                }}>Lên</Btn>
+                <Btn variant="ghost" onClick={() => {
+                  let next = schema.components;
+                  for (const id of [...selectedIds].reverse()) {
+                    next = moveSibling(next, id, 1);
+                  }
+                  applyComponents(next);
+                }}>Xuống</Btn>
+                <Btn variant="ghost" onClick={() => {
+                  let next = schema.components;
+                  const dupIds: string[] = [];
+                  for (const id of selectedIds) {
+                    const result = duplicateComponent(next, id);
+                    next = result.components;
+                    if (result.duplicateId) dupIds.push(result.duplicateId);
+                  }
+                  applyComponents(next);
+                  setSelectedIds(dupIds);
+                }}>Nhân bản</Btn>
+                <Btn variant="ghost" onClick={() => {
+                  let next = schema.components;
+                  for (const id of selectedIds) {
+                    next = removeComponent(next, id);
+                  }
+                  applyComponents(next);
+                  setSelectedIds([]);
+                  setSelectedId(null);
+                }}>Xoá</Btn>
+                <Btn variant="ghost" onClick={() => setSelectedIds(
+                  selectedId ? [selectedId] : [])}>Bỏ chọn nhiều</Btn>
+              </div>
+            )}
             <div className="builder-canvas-stage">
             <div className={`builder-paper device-${previewDevice}`}
               style={{ zoom: canvasZoom === 'fit' ? 1 : canvasZoom } as React.CSSProperties}>
@@ -1976,7 +2045,8 @@ export function FormBuilder({
               selectedId={selectedId}
               dropTarget={dropTarget}
               dragType={dragPayload?.type ?? null}
-              onSelect={setSelectedId}
+              onSelect={selectComponent}
+              selectedIds={selectedIds}
               onDuplicate={(id) => {
                 const result = duplicateComponent(schema.components, id);
                 applyComponents(result.components);
@@ -2599,13 +2669,21 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
           {tr('formBuilder.allowedGroups')}
           <Hint text={tr('formBuilder.allowedGroupsHint')} />
         </label>
-        <TextField id="overview-groups"
-          value={(schema.allowedGroups ?? []).join(', ')}
-          placeholder="mua-hang, ke-toan"
+        {/* R54: chọn nhóm từ danh sách thay text thô, nhóm lạ đã
+            lưu vẫn hiện để không mất cấu hình cũ. */}
+        <select id="overview-groups" multiple size={4}
+          aria-label={tr('formBuilder.allowedGroups')}
+          value={schema.allowedGroups ?? []}
           onChange={(event) => onPatch({
-            allowedGroups: event.target.value.split(',')
-              .map((group) => group.trim()).filter(Boolean),
-          })} />
+            allowedGroups: [...event.target.selectedOptions]
+              .map((option) => option.value),
+          })}>
+          {[...new Set(['mua-hang', 'ke-toan', 'phe-duyet',
+            'van-hanh', 'quan-tri', ...(schema.allowedGroups ?? [])])]
+            .map((group) => (
+              <option key={group} value={group}>{group}</option>
+            ))}
+        </select>
       </div>
       {/* R53: panel phải chỉ property đối tượng đang chọn như
           Appsmith/SurveyJS — bỏ yêu thích, thẻ thống kê và danh
@@ -5440,9 +5518,15 @@ function ColumnsEditor({ component, onPatch }: {
   return (
     <div className="field">
       <label>{tr('form.columns')} <Hint text={tr('formBuilder.nameFieldInTheDataRow')} /></label>
+      <datalist id="builder-column-fields">
+        {['id', 'code', 'name', 'status', 'amount', 'branch',
+          'createdAt', 'assignee', 'dueDate'].map((field) => (
+          <option key={field} value={field} />))}
+      </datalist>
       {columns.map((column, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
           <TextField aria-label={tr('formBuilder.columnNameField')} placeholder="field"
+            list="builder-column-fields"
             value={column.name}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, name: event.target.value } : c))}  />
@@ -5533,6 +5617,24 @@ function ColumnsEditor({ component, onPatch }: {
                 ? { ...c, filterable: event.target.checked || undefined } : c))} />
           <CheckboxField className="builder-check" label={tr('common.sort')} checked={Boolean(column.sortable)} onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, sortable: event.target.checked || undefined } : c))} />
+          <DsIconBtn label={tr('common.up')} onClick={() => {
+            if (index === 0) return;
+            const next = [...columns];
+            [next[index - 1], next[index]] = [next[index], next[index - 1]];
+            setColumns(next);
+          }} icon={<ArrowUpOutlined />} dataIcon="chevronUp" />
+          <DsIconBtn label={tr('common.down')} onClick={() => {
+            if (index >= columns.length - 1) return;
+            const next = [...columns];
+            [next[index + 1], next[index]] = [next[index], next[index + 1]];
+            setColumns(next);
+          }} icon={<ArrowDownOutlined />} dataIcon="chevronDown" />
+          {(column.computed || column.format || column.width) && (
+            <Btn variant="ghost" onClick={() => setColumns(columns.map(
+              (c, i) => i === index
+                ? { ...c, computed: undefined, format: undefined,
+                    width: undefined } : c))}>Reset</Btn>
+          )}
           <DsIconBtn label={tr('formBuilder.deleteColumn')} danger
             onClick={() => setColumns(columns.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
         </div>
@@ -7438,11 +7540,13 @@ const ACTION_KIND_LABELS: Record<FormAction['kind'], string> = {
 };
 
 /** Danh sách action dùng chung cho actions[] (nút) và onChange (input). */
-function ActionListEditor({ label, actions, componentIds, onChange }: {
+function ActionListEditor({ label, actions, componentIds, onChange,
+  depth = 0 }: {
   label: string;
   actions: FormAction[];
   componentIds: string[];
   onChange: (next: FormAction[]) => void;
+  depth?: number;
 }) {
   const patchAction = (index: number, patch: Partial<FormAction>) =>
     onChange(actions.map((action, i) => (i === index
@@ -7520,6 +7624,25 @@ function ActionListEditor({ label, actions, componentIds, onChange }: {
             </>)}
             {action.kind === 'navigation'
               && textField(index, 'navigationUrl', '#/work/...')}
+          </div>
+          {depth < 2 && (
+            <div style={{ marginLeft: 12, borderLeft: '2px solid var(--ds-border, #ddd)',
+              paddingLeft: 8 }}>
+              <ActionListEditor depth={depth + 1}
+                label={tr('formBuilder.onSuccess')}
+                actions={action.onSuccess ?? []}
+                componentIds={componentIds}
+                onChange={(next) => patchAction(index, {
+                  onSuccess: next.length ? next : undefined })} />
+              <ActionListEditor depth={depth + 1}
+                label={tr('formBuilder.onFailure')}
+                actions={action.onFailure ?? []}
+                componentIds={componentIds}
+                onChange={(next) => patchAction(index, {
+                  onFailure: next.length ? next : undefined })} />
+            </div>
+          )}
+          <div className="grid-2" style={{ marginTop: 4 }}>
             {action.kind === 'reload' && (
               <>
                 <TextField aria-label={`${label} targetComponentId`}
@@ -7826,9 +7949,10 @@ interface BuilderListProps {
   locale: Locale;
   currentUser?: string;
   selectedId: string | null;
+  selectedIds?: string[];
   dropTarget: DropTarget | null;
   dragType: ComponentType | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, additive?: boolean) => void;
   onDuplicate: (id: string) => void;
   onRemove: (id: string) => void;
   onDragStartItem: (event: DragEvent, component: FormComponent) => void;
@@ -7959,7 +8083,8 @@ function BuilderItem(props: BuilderListProps & {
   const offset = layoutOffset(component);
   const [resizingSpan, setResizingSpan] = useState<number | null>(null);
   const [editingLabel, setEditingLabel] = useState<string | null>(null);
-  const isSelected = component.id === selectedId;
+  const isSelected = component.id === selectedId
+    || (props.selectedIds?.includes(component.id) ?? false);
   const commitLabel = () => {
     if (editingLabel !== null) props.onRename(component.id, editingLabel);
     setEditingLabel(null);
@@ -8041,7 +8166,7 @@ function BuilderItem(props: BuilderListProps & {
     <div data-align-item data-component-type={component.type}
       data-component-id={component.id}
       data-custom-block={component.customBlock ? 'true' : undefined}
-      className={`builder-item${component.id === selectedId ? ' selected' : ''}`
+      className={`builder-item${isSelected ? ' selected' : ''}`
         + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
         + `${resizingSpan !== null ? ' resizing' : ''}`
         + `${['panel', 'tabs', 'accordion', 'wizard', 'subform', 'datatable',
@@ -8116,7 +8241,8 @@ function BuilderItem(props: BuilderListProps & {
       }}
       onClick={(event) => {
         event.stopPropagation();
-        props.onSelect(component.id);
+        props.onSelect(component.id,
+          event.shiftKey || event.metaKey || event.ctrlKey);
       }}
     >
       {resizingSpan !== null ? (

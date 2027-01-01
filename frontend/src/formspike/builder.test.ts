@@ -46,6 +46,7 @@ import {
   searchVariantPresets,
   instantiateBlock,
   makeCustomBlock,
+  deployConfigIssues,
 } from './builder';
 import {
   effectiveComponentType, FormComponent, FormSchema,
@@ -1133,5 +1134,27 @@ describe('R53 serializeComponentsForBackend', () => {
     expect(out[1].components?.[0].type).toBe('textDisplay');
     expect(out[2].displayKind).toBe('calculated');
     expect(out[2].computed).toBe('amount * qty');
+  });
+});
+
+describe('R54 deployConfigIssues chặn thiếu cấu hình', () => {
+  it('select Data Object/Service trống bị chặn tiếng Việt, đủ thì qua', () => {
+    const bad = deployConfigIssues([
+      { id: 'b1', type: 'select', variable: 'a',
+        label: { vi: 'Chọn đối tượng', en: 'DO' },
+        datasource: { type: 'dataObject', definitionKey: '' } },
+      { id: 'b2', type: 'select', variable: 'b',
+        label: { vi: 'Chọn dịch vụ', en: 'Svc' },
+        datasource: { type: 'serviceRegistry', serviceKey: '',
+          operationKey: '' } },
+    ] as never);
+    expect(bad).toHaveLength(2);
+    expect(bad[0].message).toContain('chưa chọn đối tượng dữ liệu');
+    expect(bad[1].message).toContain('chưa chọn dịch vụ');
+    expect(deployConfigIssues([
+      { id: 'g1', type: 'select', variable: 'a',
+        label: { vi: 'OK', en: 'OK' },
+        datasource: { type: 'dataObject', definitionKey: 'loan' } },
+    ] as never)).toEqual([]);
   });
 });

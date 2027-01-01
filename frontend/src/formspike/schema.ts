@@ -337,6 +337,11 @@ export interface FormAction {
   /** service/event/createInstance: biến -> đường dẫn response
    *  (vd "id", "data.items[0].name"). */
   responseMapping?: Record<string, string>;
+  /** R54 chaining kiểu Appsmith onSuccess/onFailure: chạy sau khi
+   *  action này thành công/thất bại. Có onFailure thì lỗi được coi
+   *  đã xử lý, chuỗi chính chạy tiếp. */
+  onSuccess?: FormAction[];
+  onFailure?: FormAction[];
 }
 
 export type FormActionKind = FormAction['kind'];

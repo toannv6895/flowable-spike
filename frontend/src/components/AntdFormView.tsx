@@ -1,4 +1,6 @@
 import { t as tr } from '../i18n';
+import { PluginFrame } from './PluginFrame';
+import { findPlugin } from '../formspike/plugins';
 import {
   lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
@@ -1474,6 +1476,32 @@ function renderComponent(
   inheritedDisabled = false,
 ): React.ReactNode {
   if (!isVisible(c, scope, ctx.identity.user, ctx.exprOptions)) return null;
+  // R54: plugin render ở runtime/preview như canvas designer —
+  // model = props + dữ liệu scope lọc theo dataPermissions,
+  // event plugin gán payload vào biến host qua setValues.
+  if (c.pluginRef) {
+    const plugin = findPlugin(c.pluginRef.pluginId);
+    if (!plugin) {
+      return (
+        <div role="alert" data-plugin-error={c.pluginRef.pluginId}>
+          Plugin không tồn tại: {c.pluginRef.pluginId}
+        </div>
+      );
+    }
+    return (
+      <PluginFrame plugin={plugin} props={c.pluginRef.props ?? {}}
+        data={scope}
+        onEvent={(detail) => {
+          const patch = Object.fromEntries(
+            Object.entries(detail.payload ?? {})
+              .filter(([key]) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)));
+          if (Object.keys(patch).length) {
+            ctx.form.setFieldsValue(patch);
+            ctx.setValues((prev) => ({ ...prev, ...patch }));
+          }
+        }} />
+    );
+  }
   // R47: control gốc + cấu hình variant render như variant cũ
   // (datatable truy vấn/máy chủ/Data Object/service, chart gọn,
   // panel bên). Select variant xử lý ở FieldControl.

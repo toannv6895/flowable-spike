@@ -326,6 +326,7 @@ export function validateComponents(
   const errors: FieldValidationError[] = [];
   const walk = (
     list: FormComponent[], scope: Record<string, unknown>, prefix: string,
+    path = '',
   ): void => {
     for (const component of list) {
       if (component.ignored) continue;
@@ -344,7 +345,7 @@ export function validateComponents(
           if (!evaluateCondition(section.visibleWhen, scope, true, options)) continue;
           if (section.disabled
             || !evaluateCondition(section.enabledWhen, scope, true, options)) continue;
-          walk(section.components, scope, prefix);
+          walk(section.components, scope, prefix, path);
         }
         continue;
       }
@@ -354,7 +355,7 @@ export function validateComponents(
         // R53: panel+repeat là dynamicPanel đã serialize, validate
         // theo dòng ở nhánh subform bên dưới, không đi phẳng.
         && !(component.repeat && component.repeatConfig)) {
-        walk(component.components, scope, prefix);
+        walk(component.components, scope, prefix, path);
         continue;
       }
       if (isDisplayComponent(component.type) || !component.variable
@@ -379,7 +380,7 @@ export function validateComponents(
         if (component.repeat && component.grid?.minRows !== undefined
           && rows.length < component.grid.minRows) {
           errors.push({
-            variable: component.variable,
+            variable: path + component.variable,
             componentId: component.id,
             label,
             message: tr('form.gridMinRows',
@@ -389,7 +390,7 @@ export function validateComponents(
         if (component.repeat && component.grid?.maxRows !== undefined
           && rows.length > component.grid.maxRows) {
           errors.push({
-            variable: component.variable,
+            variable: path + component.variable,
             componentId: component.id,
             label,
             message: tr('form.gridMaxRows',
@@ -399,18 +400,18 @@ export function validateComponents(
         const minRows = component.repeatConfig?.minRows;
         const maxRows = component.repeatConfig?.maxRows;
         if (minRows !== undefined && rows.length < minRows) {
-          errors.push({ variable: component.variable,
+          errors.push({ variable: path + component.variable,
             componentId: component.id, label,
             message: tr('form.gridMinRows', [String(minRows)]) });
         }
         if (maxRows !== undefined && rows.length > maxRows) {
-          errors.push({ variable: component.variable,
+          errors.push({ variable: path + component.variable,
             componentId: component.id, label,
             message: tr('form.gridMaxRows', [String(maxRows)]) });
         }
         if (subRequired && subEmpty) {
           errors.push({
-            variable: component.variable,
+            variable: path + component.variable,
             componentId: component.id,
             label,
             message: MESSAGES[locale].required(label),
@@ -421,7 +422,10 @@ export function validateComponents(
           if (row && typeof row === 'object' && !Array.isArray(row)) {
             walk(component.components ?? [],
               { ...scope, ...(row as Record<string, unknown>) },
-              `${label} · ${tr('common.row')} ${index + 1}: `);
+              `${label} · ${tr('common.row')} ${index + 1}: `,
+              component.repeat || component.type === 'dynamicPanel'
+                ? `${path}${component.variable}[${index}].`
+                : `${path}${component.variable}.`);
           }
         });
         continue;
@@ -437,7 +441,7 @@ export function validateComponents(
         component, value, scope, locale,
         { required, expressionOptions: options })) {
         errors.push({
-          variable: component.variable,
+          variable: path + component.variable,
           componentId: component.id,
           label,
           message,

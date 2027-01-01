@@ -245,4 +245,15 @@ describe('R49 rating/dynamicPanel validation', () => {
       { items: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] }, 'vi')
       .length).toBeGreaterThan(0);
   });
+  it('R54 lỗi dòng lồng mang đường dẫn items[1].name', () => {
+    const dynamic: FormComponent = { id: 'd1', type: 'dynamicPanel',
+      label: { vi: 'Nhóm lặp', en: 'Dynamic' }, variable: 'items',
+      repeat: true, repeatConfig: { minRows: 1, maxRows: 5 },
+      components: [{ id: 'n1', type: 'text',
+        label: { vi: 'Tên', en: 'Name' }, variable: 'name',
+        required: true }] };
+    const errors = validateComponents([dynamic],
+      { items: [{ name: 'A' }, { name: '' }] }, 'vi');
+    expect(errors.map((e) => e.variable)).toContain('items[1].name');
+  });
 });
