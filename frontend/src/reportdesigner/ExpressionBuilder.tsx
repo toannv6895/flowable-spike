@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Modal, Segmented, Select, Tooltip } from "antd";
+import { Button, Input, Modal, Segmented, Select, Switch, Tooltip } from "antd";
 import {
   CalculatorOutlined, DatabaseOutlined, DeleteOutlined,
   FunctionOutlined, SearchOutlined, SlidersOutlined,
@@ -379,7 +379,15 @@ function OperandPicker({ def, value, onChange, label,
       <Segmented size="small" value={kind} aria-label={t('reportPanels.valueKind')}
         onChange={(next) => switchKind(next as OperandKind)}
         options={kindOptions} />
-      {kind === "LITERAL" ? (
+      {kind === "LITERAL" && typeof value?.value === "boolean" ? (
+        <span className="rd-expr-bool">
+          <Switch size="small" aria-label={label} checked={value.value}
+            onChange={(checked) => onChange(
+              { kind: "LITERAL", value: checked })} />
+          <span>{t(value.value
+            ? 'reportDesigner.yes' : 'reportDesigner.no')}</span>
+        </span>
+      ) : kind === "LITERAL" ? (
         <Input size="small" aria-label={label} placeholder={t('reportPanels.exprEnterValue')}
           value={value?.value == null ? "" : String(value.value)}
           onChange={(e) => {

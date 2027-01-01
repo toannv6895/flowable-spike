@@ -237,7 +237,13 @@ export function propSearchMatches(
   label: string, query: string,
 ): boolean {
   const q = normalizePropSearch(query);
-  return !q || normalizePropSearch(label).includes(q);
+  if (!q) return true;
+  // Khớp đầu từ từng token: "lề" (le) không còn khớp mọi nhãn
+  // chứa "le" giữa từ; "kho giay" vẫn khớp "Khổ giấy".
+  const words = normalizePropSearch(label).split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return q.split(/\s+/).every((token) =>
+    words.some((word) => word.startsWith(token)));
 }
 
 /** S1: a row matches search by its own label, by any merged

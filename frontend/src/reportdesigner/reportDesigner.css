@@ -2570,3 +2570,5 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
    trong cột flex cuộn không được co dưới nội dung, nếu không
    ghi chú hệ quả bị footer Phím tắt sticky che mất dòng cuối. */
 .rd-prop-body > .rd-prop-section { flex: none; }
+
+.rd-expr-bool{display:inline-flex;align-items:center;gap:8px}

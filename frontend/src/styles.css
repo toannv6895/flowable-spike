@@ -6120,6 +6120,14 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
   gap:4px;flex:1;font-size:11px;color:var(--muted)}
 .mock-chart-col i{display:block;width:26px;border-radius:4px 4px 0 0;
   background:var(--accent)}
+.mock-chart-pie-wrap{display:flex;align-items:center;gap:16px;width:100%;
+  min-height:84px;padding:8px 6px}
+.mock-chart-pie{flex:0 0 auto;width:76px;height:76px;border-radius:50%}
+.mock-chart-line-wrap{display:flex;flex-direction:column;gap:4px;width:100%;
+  min-height:84px;padding:8px 6px 0}
+.mock-chart-line{width:100%;height:64px}
+.mock-chart-legend{display:flex;flex-wrap:wrap;gap:4px 14px;
+  font-size:11px;color:var(--muted)}
 /* P0 workflow: mock kanban/calendar tren canvas + theme lich
    theo token dung chung (adapter FullCalendar doc bien --fc-*). */
 .mock-kanban{display:flex;gap:8px;width:100%;align-items:flex-start}
@@ -7130,3 +7138,9 @@ html[data-a11y-focus="strong"] :focus-visible {
   .form-builder-root .builder-palette{max-height:40dvh}
   .form-builder-root .builder-properties{max-height:70dvh}
 }
+
+/* Menu ứng dụng: nhãn dài xuống dòng, không cắt mất chữ. */
+.workspace-app-item > .workspace-app-item-label{white-space:normal;overflow:visible;
+  text-overflow:clip;overflow-wrap:anywhere;line-height:1.35;
+  text-align:left}
+.workspace-app-item{align-items:flex-start}

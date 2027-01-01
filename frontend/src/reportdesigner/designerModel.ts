@@ -624,8 +624,9 @@ export function defaultElement(
         ?? pickField(def, ["STRING"], firstFieldKey);
       return {
         ...base, width: w(32), height: mm(32),
-        expression: qrField ? fieldExpr(qrField)
-          : { kind: "LITERAL", value: "https://example.com" },
+        // Không bịa URL mẫu: chưa có trường thì để trống,
+        // validation nhắc chọn trường dữ liệu.
+        expression: qrField ? fieldExpr(qrField) : undefined,
         barcode: { symbology: "QR", showText: false },
       };
     }
