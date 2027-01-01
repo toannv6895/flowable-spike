@@ -699,28 +699,26 @@ export default function ReportDesigner({
     });
   };
 
-  // R44: giá trị mẫu hiển thị cạnh nhãn Việt của trường trên
-  // canvas/ghost/outline. Chỉ là hiển thị thiết kế; định nghĩa
-  // vẫn lưu expression FIELD/ref để Jasper biên dịch $F{ref}.
+  // (see scoreboard R44/R37 notes)
   const sampleFieldValue = (ref: string, row = 0): string => {
     const field = value.dataset.fields.find((f) => f.key === ref);
     const key = `${ref} ${field?.label ?? ""}`.toLowerCase();
     if (field?.sensitive) return "•••";
-    if (/status|trạng thái/.test(key)) {
-      return ["Đang xử lý", "Chờ bổ sung", "Hoàn thành"][row % 3];
+    if (/status|tr\u1ea1ng th\u00e1i/.test(key)) {
+      return [t('reportDesigner.sampleStatus1'), t('reportDesigner.sampleStatus2'), t('reportDesigner.sampleStatus3')][row % 3];
     }
-    if (/code|mã/.test(key)) return `HS-00${row + 1}`;
-    if (/branch|chi nhánh/.test(key)) {
-      return row === 0 ? "Hà Nội (mẫu)" : `Chi nhánh mẫu ${row + 1}`;
+    if (/code|m\u00e3/.test(key)) return `HS-00${row + 1}`;
+    if (/branch|chi nh\u00e1nh/.test(key)) {
+      return row === 0 ? t('reportDesigner.sampleBranch') : t('reportDesigner.sampleBranchN', [row + 1]);
     }
-    if (field?.type === "MONEY" || /amount|tiền/.test(key)) {
+    if (field?.type === "MONEY" || /amount|ti\u1ec1n/.test(key)) {
       return `${(row + 2) * 125}.000.000`;
     }
     if (field?.type === "DATE" || field?.type === "DATETIME"
-      || /date|ngày/.test(key)) return `0${row + 2}/01/2027`;
+      || /date|ng\u00e0y/.test(key)) return `0${row + 2}/01/2027`;
     if (field?.type === "NUMBER") return String((row + 1) * 12);
-    if (field?.type === "BOOLEAN") return row % 2 ? "Không" : "Có";
-    return `${fieldLabel(value, ref)} mẫu ${row + 1}`;
+    if (field?.type === "BOOLEAN") return row % 2 ? t('reportDesigner.sampleNo') : t('reportDesigner.yes');
+    return t('reportDesigner.sampleGeneric', [fieldLabel(value, ref), row + 1]);
   };
   // R70: used-field tick (BoldReports/ActiveReportsJS data pane).
   const usedFieldKeys = new Set<string>();
@@ -780,9 +778,7 @@ export default function ReportDesigner({
     // Title/Summary; addElement redirects, selection follows.
     // S11: the redirect and an unbound default binding are
     // announced, never silent (QA1 P0-1/P0-2).
-    // R44 thả đúng vị trí con trỏ: snap lưới 5mm khi Bắt điểm,
-    // kẹp trong vùng in; band tự nới chiều cao chứa element
-    // (addElement) nên thả thấp trong band Chi tiết vẫn đúng chỗ.
+    // (see scoreboard R44/R37 notes)
     if (opts?.position) {
       const snapMm = (n: number) => snap
         ? Math.round(n / 5) * 5 : Math.round(n * 10) / 10;
@@ -790,9 +786,7 @@ export default function ReportDesigner({
         x: mm(Math.max(0, Math.min(
           printable - element.width.value,
           snapMm(opts.position.xMm)))),
-        // Kẹp y trong chiều cao band đã soạn: vùng trống visual
-        // của band Chi tiết là hàng mẫu xem trước, thả thấp
-        // xuống đó mà giữ y thô sẽ nới band lặp lên cả trang.
+        // (see scoreboard R44/R37 notes)
         y: mm(Math.max(0, Math.min(
           (value.bands.find((b) => b.key === targetBand)
             ?.height.value ?? 12) - element.height.value,
@@ -803,7 +797,7 @@ export default function ReportDesigner({
     const placedBand = notice.toBandKey;
     let nextDef = addPaletteElement(value, targetBand, element,
       { ...opts, exact: Boolean(opts?.position) });
-    // Alt+thả field: chèn cặp Nhãn tiếng Việt + Field một thao tác.
+    // (see scoreboard R44/R37 notes)
     if (opts?.withLabel && fieldKey && opts.position) {
       const labelEl = { ...defaultElement("TEXT", value),
         text: `${fieldLabel(value, fieldKey)}:`,
@@ -1115,8 +1109,7 @@ export default function ReportDesigner({
           + " [role='spinbutton'], [role='combobox']");
       const onCanvasElement = !!target.closest?.(".rd-element");
       const mod = e.ctrlKey || e.metaKey;
-      // Ctrl+S/Ctrl+P quảng cáo trong bảng phím tắt phải chạy cả
-      // khi đang gõ ở ô thuộc tính, không mở hộp thoại trình duyệt.
+      // (see scoreboard R44/R37 notes)
       if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
         if (dirty && !saving && !locked && !blockedByErrors()) {
@@ -1187,7 +1180,7 @@ export default function ReportDesigner({
       } else if (e.key.startsWith("Arrow") && selection.length > 0
         && !locked && (!interactive || onCanvasElement)) {
         e.preventDefault();
-        // R44: mũi tên nudge 1mm, Shift 5mm, Alt 0,1mm.
+        // (see scoreboard R44/R37 notes)
         const step = e.altKey ? 0.1 : e.shiftKey ? 5 : 1;
         const dx = e.key === "ArrowLeft" ? -step
           : e.key === "ArrowRight" ? step : 0;
@@ -2137,8 +2130,7 @@ export default function ReportDesigner({
         );
       }
       default: {
-        // R37: placeholder {{field}} hiện dạng chip trường dữ liệu
-        // thay vì cú pháp thô trên tờ thiết kế.
+        // (see scoreboard R44/R37 notes)
         const text = element.text ?? ELEMENT_LABEL[element.type];
         const parts = text.split(/(\{\{[^}]+\}\})/g);
         return (
@@ -3900,8 +3892,7 @@ export default function ReportDesigner({
                           "text/report-field");
                         const type = e.dataTransfer.getData(
                           "text/report-element") as ElementType;
-                        // R44: rơi đúng toạ độ con trỏ trong band
-                        // (px→mm theo zoom); Alt kèm nhãn Việt.
+                        // (see scoreboard R44/R37 notes)
                         const rect = e.currentTarget
                           .getBoundingClientRect();
                         const position = {
@@ -3957,7 +3948,7 @@ export default function ReportDesigner({
                             : ""}
                           {band.height.value} mm
                           {band.type === "DETAIL"
-                            ? " · lặp theo dòng" : " · không lặp"}
+                            ? ` · ${t('reportDesigner.repeatPerRow')}` : ` · ${t('reportDesigner.repeatNone')}`}
                         </small>
                       </button>
                       {!isCollapsed && band.elements.length === 0
@@ -4385,11 +4376,7 @@ export default function ReportDesigner({
                         );
                       })()}
                       {!isCollapsed && band.type === "DETAIL" && (() => {
-                        // R44: band chi tiết chưa có bảng vẫn lặp
-                        // hàng mẫu dưới các trường {{field}} như bản
-                        // in thật, thay khoảng A4 trống lớn. Giá trị
-                        // suy từ loại/khoá trường, nhãn mẫu rõ ràng,
-                        // trang trí thuần (pointer-events none).
+                        // (see scoreboard R44/R37 notes)
                         if (band.elements.some(
                           (e) => e.type === "TABLE")) return null;
                         const seen = new Set<string>();
@@ -4403,8 +4390,7 @@ export default function ReportDesigner({
                             width: e.width.value }];
                         }).sort((a, b) => a.x - b.x);
                         if (!cols.length) return null;
-                        // Trường xếp 2×2 trên giấy vẫn đọc thành
-                        // bảng cột nối tiếp, co vừa vùng in.
+                        // (see scoreboard R44/R37 notes)
                         const totalW = cols.reduce(
                           (sum, c) => sum + c.width, 0);
                         const scale = Math.min(1, printable / totalW);
@@ -4423,28 +4409,30 @@ export default function ReportDesigner({
                           const key = `${ref} ${field?.label ?? ""}`
                             .toLowerCase();
                           if (field?.sensitive) return "•••";
-                          if (/status|trạng thái/.test(key)) {
-                            return ["Đang xử lý", "Chờ bổ sung",
-                              "Hoàn thành"][row % 3];
+                          if (/status|tr\u1ea1ng th\u00e1i/.test(key)) {
+                            return [t('reportDesigner.sampleStatus1'),
+                              t('reportDesigner.sampleStatus2'),
+                              t('reportDesigner.sampleStatus3')][row % 3];
                           }
-                          if (/code|mã/.test(key)) {
+                          if (/code|m\u00e3/.test(key)) {
                             return `HS-00${row + 1}`;
                           }
-                          if (/branch|chi nhánh/.test(key)) {
-                            return `Chi nhánh mẫu ${row + 1}`;
+                          if (/branch|chi nh\u00e1nh/.test(key)) {
+                            return t('reportDesigner.sampleBranchN', [row + 1]);
                           }
                           if (field?.type === "MONEY"
-                            || /amount|tiền/.test(key)) {
+                            || /amount|ti\u1ec1n/.test(key)) {
                             return `${(row + 2) * 125}.000.000`;
                           }
                           if (field?.type === "DATE"
-                            || /date|ngày/.test(key)) {
+                            || /date|ng\u00e0y/.test(key)) {
                             return `0${row + 2}/01/2027`;
                           }
                           if (field?.type === "NUMBER") {
                             return String((row + 1) * 12);
                           }
-                          return `${field?.label ?? ref} mẫu ${row + 1}`;
+                          return t('reportDesigner.sampleGeneric',
+                            [field?.label ?? ref, row + 1]);
                         };
                         return (
                           <span className="rd-detail-field-ghost"
@@ -6560,6 +6548,20 @@ export default function ReportDesigner({
                 ))}
               </>
             )}
+            {(primary.type === "BARCODE" || primary.type === "QR_CODE")
+              && propRow(t('reportDesigner.codeKind'), (
+              <Segmented size="small" block disabled={locked}
+                aria-label={t('reportDesigner.codeKind')}
+                value={primary.type}
+                onChange={(kind) => patchPrimary({
+                  type: kind as "BARCODE" | "QR_CODE" })}
+                options={[
+                  { value: "BARCODE",
+                    label: t('reportDesigner.codeBarcode') },
+                  { value: "QR_CODE",
+                    label: t('reportDesigner.codeQr') },
+                ]} />
+            ))}
             {primary.type === "QR_CODE" && propRow(
               t('reportDesigner.qrFreeValue'), (
               <Input size="small" className="rd-grow" disabled={locked}

@@ -1821,13 +1821,13 @@ export function FormBuilder({
                             else next.add(category);
                             return next;
                           })}>
-                          {collapsed ? <RightOutlined /> : <DownOutlined />}
                           <span>{category === 'mine'
                             ? tr('formBuilder.customMine')
                             : category === 'workspace'
                               ? tr('formBuilder.customWorkspace')
                               : tr('formBuilder.customPrebuilt')}</span>
                           <span className="muted">{total}</span>
+                          {collapsed ? <RightOutlined /> : <DownOutlined />}
                         </Btn>
                         {!collapsed && (blocks.length === 0
                           && category !== 'prebuilt'
@@ -1917,9 +1917,9 @@ export function FormBuilder({
                       else next.add(group.id);
                       return next;
                     })}>
-                    {collapsed ? <RightOutlined /> : <DownOutlined />}
                     <span>{resolveLabel(group.label, locale)}</span>
                     <span className="muted">{items.length}</span>
+                    {collapsed ? <RightOutlined /> : <DownOutlined />}
                   </Btn>
                   {!collapsed && (
                     <div className="builder-palette-grid">
@@ -2042,7 +2042,7 @@ export function FormBuilder({
             )}
             {selectedIds.length > 1 && (
               <div className="builder-multi-toolbar" role="toolbar"
-                aria-label="Chọn nhiều thành phần"
+                aria-label={tr('formBuilder.multiSelect')}
                 style={{ display: 'flex', gap: 6, alignItems: 'center',
                   padding: '4px 8px' }}>
                 <span>{selectedIds.length} thành phần đã chọn</span>
@@ -2779,7 +2779,7 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
           <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
             Không chọn nhóm nào nghĩa là mọi nhóm đều xem được.
           </p>
-          <TextField aria-label="Tìm nhóm" placeholder="Tìm nhóm…"
+          <TextField aria-label={tr('formBuilder.searchGroups')} placeholder={tr('formBuilder.searchGroups')}
             value={groupQuery}
             onChange={(e) => setGroupQuery(e.target.value)} />
           <div className="builder-group-list">
@@ -2794,7 +2794,7 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
               && <p className="muted">Không có nhóm khớp tìm kiếm.</p>}
           </div>
           <div className="row" style={{ gap: 6 }}>
-            <TextField aria-label="Mã nhóm khác" placeholder="Mã nhóm khác, vd: kinh-doanh"
+            <TextField aria-label={tr('formBuilder.otherGroupCode')} placeholder={tr('formBuilder.otherGroupCode')}
               value={customGroup}
               onChange={(e) => setCustomGroup(e.target.value)} />
             <Btn variant="secondary" size="sm" className="builder-mini"
@@ -3153,7 +3153,7 @@ function StyleEditor({ component, onPatch }: {
           </SelectField>
         </div>
       </div>
-      <div className="builder-box-model" aria-label="Mô hình hộp lề và đệm">
+      <div className="builder-box-model" aria-label={tr('formBuilder.boxModel')}>
         <span className="bm-margin">Lề {style.marginTop ?? 0} · {style.marginBottom ?? 0}</span>
         <span className="bm-padding">Đệm {style.paddingTop ?? 0} {style.paddingRight ?? 0} {style.paddingBottom ?? 0} {style.paddingLeft ?? 0}</span>
         <span className="bm-content">Nội dung</span>
@@ -4838,10 +4838,10 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       )}
       {baseType === 'text' && component.textConfig?.multiline && (
         <div className="field" data-text-multiline-config>
-          <label>Hiển thị nhiều dòng</label>
+          <label>{tr('formBuilder.multilineDisplay')}</label>
           <div className="grid-2">
             <div className="field">
-              <label htmlFor="prop-text-rows">Số dòng</label>
+              <label htmlFor="prop-text-rows">{tr('formBuilder.textRows')}</label>
               <TextField id="prop-text-rows" type="number" min={1} max={20}
                 value={component.textConfig.rows ?? 4}
                 onChange={(event) => onPatch({ textConfig: {
@@ -4849,7 +4849,7 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
                   rows: Number(event.target.value) || 4 } })} />
             </div>
             <div className="field">
-              <label htmlFor="prop-text-max">Giới hạn ký tự</label>
+              <label htmlFor="prop-text-max">{tr('formBuilder.charLimit')}</label>
               <TextField id="prop-text-max" type="number" min={0}
                 value={component.textConfig.maxLength ?? ''}
                 onChange={(event) => onPatch({ textConfig: {
@@ -5565,13 +5565,13 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           <div className="layout-sliders">
             <label>Độ rộng
               <input type="range" min={1} max={12} step={1}
-                aria-label="Độ rộng theo cột"
+                aria-label={tr('formBuilder.widthColumns')}
                 value={layoutSpan(component)}
                 onChange={(event) => onPatch({
                   span: Number(event.target.value) >= 12
                     ? undefined : Number(event.target.value) })} />
               <input type="number" min={1} max={12}
-                aria-label="Độ rộng số cột"
+                aria-label={tr('formBuilder.widthColumnCount')}
                 value={layoutSpan(component)}
                 onChange={(event) => onPatch({
                   span: Math.min(12, Math.max(1,
@@ -5582,13 +5582,13 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
             </label>
             <label>Lệch trái
               <input type="range" min={0} max={11} step={1}
-                aria-label="Lệch trái theo cột"
+                aria-label={tr('formBuilder.offsetColumns')}
                 value={layoutOffset(component)}
                 onChange={(event) => onPatch({
                   offset: Number(event.target.value) === 0
                     ? undefined : Number(event.target.value) })} />
               <input type="number" min={0} max={11}
-                aria-label="Lệch trái số cột"
+                aria-label={tr('formBuilder.offsetColumnCount')}
                 value={layoutOffset(component)}
                 onChange={(event) => onPatch({
                   offset: Math.min(11, Math.max(0,
@@ -5794,7 +5794,7 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
       <div data-table-config="true">
       <div className="grid-2">
         <div className="field">
-          <label htmlFor="prop-table-sort">Sắp xếp mặc định</label>
+          <label htmlFor="prop-table-sort">{tr('formBuilder.tableSort')}</label>
           <SelectField id="prop-table-sort"
             value={component.tableConfig?.defaultSortField ?? ''}
             onChange={(e) => onPatch({ tableConfig: {
@@ -5807,31 +5807,31 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
           </SelectField>
         </div>
         <div className="field">
-          <label htmlFor="prop-table-sort-dir">Chiều sắp xếp</label>
+          <label htmlFor="prop-table-sort-dir">{tr('formBuilder.tableSortDir')}</label>
           <SelectField id="prop-table-sort-dir"
             value={component.tableConfig?.defaultSortDir ?? 'asc'}
             onChange={(e) => onPatch({ tableConfig: {
               ...component.tableConfig,
               defaultSortDir: e.target.value as 'asc' | 'desc' } })}>
-            <option value="asc">Tăng dần</option>
-            <option value="desc">Giảm dần</option>
+            <option value="asc">{tr('formBuilder.tableAsc')}</option>
+            <option value="desc">{tr('formBuilder.tableDesc')}</option>
           </SelectField>
         </div>
         <div className="field">
-          <label htmlFor="prop-table-filter">Lọc dữ liệu</label>
+          <label htmlFor="prop-table-filter">{tr('formBuilder.tableFilter')}</label>
           <SelectField id="prop-table-filter"
             value={component.tableConfig?.filterMode ?? 'column'}
             onChange={(e) => onPatch({ tableConfig: {
               ...component.tableConfig,
               filterMode: e.target.value as
                 NonNullable<FormComponent['tableConfig']>['filterMode'] } })}>
-            <option value="column">Theo cột</option>
-            <option value="toolbar">Thanh công cụ</option>
-            <option value="none">Tắt</option>
+            <option value="column">{tr('formBuilder.tableFilterColumn')}</option>
+            <option value="toolbar">{tr('formBuilder.tableFilterToolbar')}</option>
+            <option value="none">{tr('formBuilder.tableOff')}</option>
           </SelectField>
         </div>
         <div className="field">
-          <label htmlFor="prop-table-pagination">Phân trang</label>
+          <label htmlFor="prop-table-pagination">{tr('formBuilder.tablePagination')}</label>
           <SelectField id="prop-table-pagination"
             value={component.tableConfig?.paginationMode ?? 'pager'}
             onChange={(e) => onPatch({ tableConfig: {
@@ -5840,9 +5840,29 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
                 NonNullable<FormComponent['tableConfig']>['paginationMode'] },
               infiniteScroll: e.target.value === 'infinite'
                 ? true : undefined })}>
-            <option value="pager">Trang</option>
-            <option value="infinite">Cuộn vô hạn</option>
-            <option value="none">Tất cả</option>
+            <option value="pager">{tr('formBuilder.tablePage')}</option>
+            <option value="infinite">{tr('formBuilder.tableInfinite')}</option>
+            <option value="none">{tr('formBuilder.tableAll')}</option>
+          </SelectField>
+        </div>
+      </div>
+      <div className="grid-2">
+        <CheckboxField className="builder-check"
+          label={tr('formBuilder.tableSearch')}
+          checked={component.tableConfig?.searchEnabled !== false}
+          onChange={(e) => onPatch({ tableConfig: {
+            ...component.tableConfig,
+            searchEnabled: e.target.checked ? undefined : false } })} />
+        <div className="field">
+          <label htmlFor="prop-table-density">
+            {tr('formBuilder.tableDensity')}</label>
+          <SelectField id="prop-table-density"
+            value={component.tableConfig?.density ?? 'default'}
+            onChange={(e) => onPatch({ tableConfig: {
+              ...component.tableConfig,
+              density: e.target.value as 'compact' | 'default' } })}>
+            <option value="default">{tr('formBuilder.tableDefault')}</option>
+            <option value="compact">{tr('formBuilder.tableCompact')}</option>
           </SelectField>
         </div>
       </div>
@@ -5853,34 +5873,34 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
         onChange={(value) => onPatch({ propertyExpressions: {
           ...component.propertyExpressions, pageSize: value } })} />
       <div className="field">
-        <label>Hành động trên dòng</label>
+        <label>{tr('formBuilder.tableRowActions')}</label>
         {(component.tableConfig?.rowActions ?? []).map((action, index) => (
           <div key={index} className="builder-option" style={{ marginTop: 6 }}
             data-row-action={index}>
-            <TextField aria-label="Nhãn hành động dòng" value={action.label}
+            <TextField aria-label={tr('formBuilder.tableRowActionLabel')} value={action.label}
               onChange={(e) => onPatch({ tableConfig: {
                 ...component.tableConfig,
                 rowActions: (component.tableConfig?.rowActions ?? [])
                   .map((a, i) => i === index
                     ? { ...a, label: e.target.value } : a) } })} />
-            <SelectField aria-label="Loại hành động dòng" value={action.kind}
+            <SelectField aria-label={tr('formBuilder.tableRowActionKind')} value={action.kind}
               onChange={(e) => onPatch({ tableConfig: {
                 ...component.tableConfig,
                 rowActions: (component.tableConfig?.rowActions ?? [])
                   .map((a, i) => i === index
                     ? { ...a, kind: e.target.value as typeof a.kind } : a) } })}>
-              <option value="navigation">Mở liên kết</option>
-              <option value="event">Phát sự kiện</option>
-              <option value="assign">Gán biến</option>
+              <option value="navigation">{tr('formBuilder.tableOpenLink')}</option>
+              <option value="event">{tr('formBuilder.tableEmitEvent')}</option>
+              <option value="assign">{tr('formBuilder.tableAssign')}</option>
             </SelectField>
-            <TextField aria-label="Đích hành động dòng"
+            <TextField aria-label={tr('formBuilder.tableRowActionTarget')}
               placeholder="/ho-so/{id}" value={action.target ?? ''}
               onChange={(e) => onPatch({ tableConfig: {
                 ...component.tableConfig,
                 rowActions: (component.tableConfig?.rowActions ?? [])
                   .map((a, i) => i === index
                     ? { ...a, target: e.target.value || undefined } : a) } })} />
-            <DsIconBtn label="Xoá hành động dòng" danger
+            <DsIconBtn label={tr('formBuilder.tableDeleteAction')} danger
               onClick={() => onPatch({ tableConfig: {
                 ...component.tableConfig,
                 rowActions: (component.tableConfig?.rowActions ?? [])
@@ -5888,11 +5908,11 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
               icon={<DeleteOutlined />} dataIcon="trash" />
           </div>
         ))}
-        <DsIconBtn label="Thêm hành động dòng"
+        <DsIconBtn label={tr('formBuilder.tableAddAction')}
           onClick={() => onPatch({ tableConfig: {
             ...component.tableConfig,
             rowActions: [...(component.tableConfig?.rowActions ?? []),
-              { label: 'Mở', kind: 'navigation' as const,
+              { label: tr('formBuilder.tableOpen'), kind: 'navigation' as const,
                 target: '/ho-so/{id}' }] } })}
           icon={<PlusOutlined />} dataIcon="plus" />
       </div>
@@ -5961,7 +5981,7 @@ function ColumnsEditor({ component, onPatch }: {
       {columns.map((column, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}
           data-column-row={index}>
-          <SelectField aria-label="Định dạng cột"
+          <SelectField aria-label={tr('formBuilder.columnFormatPreset')}
             value={columnFormatPreset(column)}
             onChange={(event) => setColumns(columns.map((c, i) =>
               i === index ? applyColumnFormatPreset(c,
@@ -6074,7 +6094,7 @@ function ColumnsEditor({ component, onPatch }: {
             [next[index + 1], next[index]] = [next[index], next[index + 1]];
             setColumns(next);
           }} icon={<ArrowDownOutlined />} dataIcon="chevronDown" />
-          <Btn variant="ghost" aria-label="Đặt lại cột"
+          <Btn variant="ghost" aria-label={tr('formBuilder.columnReset')}
             onClick={() => setColumns(columns.map(
               (c, i) => i === index ? resetColumn(c) : c))}>Reset</Btn>
           <DsIconBtn label={tr('formBuilder.deleteColumn')} danger
@@ -7536,7 +7556,7 @@ function DatasourceFieldMapping({ datasource, variables, setDatasource }: {
       </div>
       <div className="field">
         <label>{tr('formBuilder.searchFields')}</label>
-        <div className="row" role="group" aria-label="Trường tìm kiếm">
+        <div className="row" role="group" aria-label={tr('formBuilder.searchFields')}>
           {['code', 'name', 'label', 'title'].map((field) => (
             <Chip key={field} active={searchFields.includes(field)}
               onClick={() => setDatasource({ ...datasource,
@@ -7563,12 +7583,12 @@ function DatasourceFieldMapping({ datasource, variables, setDatasource }: {
         </label>
         {fillEntries.map(([target, source], index) => (
           <div key={index} className="builder-option">
-            <TextField aria-label="Biến đích" list={fieldListId}
+            <TextField aria-label={tr('formBuilder.targetVariable')} list={fieldListId}
               value={target} placeholder="biến đích"
               onChange={(event) => setFill(fillEntries.map((entry, i) =>
                 i === index ? [event.target.value, entry[1]] : entry))} />
             <span aria-hidden>←</span>
-            <TextField aria-label="Trường nguồn" list={fieldListId}
+            <TextField aria-label={tr('formBuilder.sourceField')} list={fieldListId}
               value={source} placeholder="trường nguồn"
               onChange={(event) => setFill(fillEntries.map((entry, i) =>
                 i === index ? [entry[0], event.target.value] : entry))} />
@@ -7922,7 +7942,7 @@ function ValidationEditor({ component, variables, onPatch }: {
           }}>
           <div className="builder-option">
             <span className="builder-choice-drag" draggable
-              role="button" tabIndex={0} aria-label="Kéo sắp xếp rule"
+              role="button" tabIndex={0} aria-label={tr('formBuilder.dragRule')}
               title="Kéo sắp xếp rule" data-rule-drag={index}
               onDragStart={(event) => {
                 setDragRule(index);
@@ -7960,7 +7980,7 @@ function ValidationEditor({ component, variables, onPatch }: {
                 })}  />
             )}
             {rule.type === 'custom' && (
-              <SelectField aria-label="Mẫu validator tuỳ biến" value=""
+              <SelectField aria-label={tr('formBuilder.validatorPreset')} value=""
                 onChange={(event) => {
                   const preset = VALIDATOR_PRESETS.find(
                     (entry) => entry.id === event.target.value);
@@ -8036,7 +8056,7 @@ function ValidationEditor({ component, variables, onPatch }: {
           </div>
           <div className="row" style={{ marginTop: 2 }}>
             <button type="button" className="builder-link-btn"
-              aria-label="Đặt lại rule"
+              aria-label={tr('formBuilder.resetRule')}
               onClick={() => patchRule(index, {
                 pattern: undefined, value: undefined,
                 condition: undefined, message: undefined })}>
@@ -8584,7 +8604,7 @@ function ConditionEditor({ title, hint, condition, variables, onChange }: {
             : undefined)} /> {hint && <Hint text={hint} />}</span>
       {group && (<>
         {group.rows.length > 1 && (
-          <div className="row" role="group" aria-label="Nối điều kiện"
+          <div className="row" role="group" aria-label={tr('formBuilder.joinConditions')}
             style={{ margin: '6px 0' }}>
             {(['and', 'or'] as const).map((joiner) => (
               <Chip key={joiner} active={group.joiner === joiner}
@@ -8613,7 +8633,7 @@ function ConditionEditor({ title, hint, condition, variables, onChange }: {
             }}>
             <span className="builder-choice-drag" draggable
               role="button" tabIndex={0}
-              aria-label="Kéo sắp xếp điều kiện"
+              aria-label={tr('formBuilder.dragCondition')}
               title="Kéo sắp xếp · ↑↓ đổi thứ tự"
               data-logic-drag={index}
               onDragStart={(event) => {

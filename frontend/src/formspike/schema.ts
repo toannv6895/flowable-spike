@@ -209,6 +209,10 @@ export interface TableConfig {
   filterMode?: 'toolbar' | 'column' | 'none';
   paginationMode?: 'pager' | 'infinite' | 'none';
   rowActions?: TableRowAction[];
+  /** R71 Appsmith/Retool: ô tìm kiếm toolbar (mặc định bật). */
+  searchEnabled?: boolean;
+  /** R71 mật độ dòng. */
+  density?: 'compact' | 'default';
 }
 
 export interface FormTab {

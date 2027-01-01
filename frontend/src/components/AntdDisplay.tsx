@@ -2417,7 +2417,9 @@ function RichDataTable(props: {
             } : undefined,
           };
         }}
+        size={c.tableConfig?.density === 'compact' ? 'small' : 'middle'}
         toolBarRender={() => [
+          ...(c.tableConfig?.searchEnabled === false ? [] : [
           <Input.Search
             key="keyword" aria-label={tr('form.searchInTable')}
             placeholder={tr('form.search')}
@@ -2426,7 +2428,7 @@ function RichDataTable(props: {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             onSearch={() => setPage(1)}
-          />,
+          />]),
           ...(c.showTotal ? [
             <Typography.Text key="total" type="secondary">
               {tr('form.total', [total])}

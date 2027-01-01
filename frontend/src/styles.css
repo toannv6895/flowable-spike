@@ -8179,3 +8179,36 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 /* R69d tablet breakpoint thấy rõ trong canvas hẹp */
 .builder-paper.device-tablet{width:min(640px,100%)!important;max-width:640px!important;margin-inline:auto}
 .builder-preview-frame.device-tablet{max-width:640px;margin-inline:auto}
+
+/* R71 panel trái: nhóm thu gọn có chevron trước nhãn làm nhãn
+   Nhập liệu/Lựa chọn bị đẩy phải so Phổ biến (không chevron).
+   Học Webflow/Appsmith: nhãn nhóm căn trái thẳng mép search/tab/
+   tile, chevron + đếm ở phải. */
+.builder-palette .ds-btn.builder-palette-group-title,
+.builder-palette .builder-palette-section-title{
+  justify-content:flex-start;text-align:left;padding-left:0}
+.builder-palette .builder-palette-group-title>span:not(.muted){
+  order:1}
+.builder-palette .builder-palette-group-title>.anticon{
+  order:3;margin-left:4px}
+.builder-palette .builder-palette-group-title>.muted{
+  order:2;margin-left:auto}
+
+/* R71 properties mọi control cùng hệ (Appsmith/Retool/SurveyJS/
+   Webflow): nhãn nhỏ trên, control toàn ngang cùng mép phải,
+   editor cột/option/logic grid gọn thay flex cũ chật, switch
+   thẳng cột, section thu gọn. */
+.builder-properties .builder-option{
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;
+  align-items:center;padding:8px;margin-top:6px;
+  border:1px solid var(--ds-frame);border-radius:10px;
+  background:var(--ds-surface)}
+.builder-properties .builder-option>.ds-field{width:100%;min-width:0}
+.builder-properties .builder-option .ds-text-field,
+.builder-properties .builder-option select{width:100%;min-width:0}
+.builder-properties .builder-option .builder-check{
+  display:flex;align-items:center;gap:6px;min-height:28px}
+.builder-properties .field>label{font-size:12.5px;font-weight:500;
+  line-height:1.45;color:var(--ds-text-muted)}
+.builder-properties input,.builder-properties select,
+.builder-properties textarea{box-sizing:border-box}
