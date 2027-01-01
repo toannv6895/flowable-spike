@@ -7699,7 +7699,7 @@ export default function ReportDesigner({
                     onChange={(symbology) => patchPrimary({
                       barcode: mergeBag(primary.barcode, {
                         symbology,
-                        showText: primary.barcode?.showText ?? primary.type !== "QR_CODE",
+                        showText: primary.barcode?.showText ?? true,
                       }),
                       ...(primary.expression?.kind === "LITERAL"
                         ? { expression: { kind: "LITERAL" as const,
@@ -7712,7 +7712,7 @@ export default function ReportDesigner({
                 <label className="rd-switch-row">
                   <span>{t('reportDesigner.showTextUnderBarcode')}</span>
                   <Switch size="small" disabled={locked} aria-label={t('reportDesigner.showTextUnderBarcode')} title={t('reportDesigner.showTextUnderBarcode')}
-                    checked={primary.barcode?.showText ?? primary.type !== "QR_CODE"}
+                    checked={primary.barcode?.showText ?? true}
                     onChange={(showText) => patchPrimary({
                       barcode: mergeBag(primary.barcode, {
                         symbology: primary.barcode?.symbology ?? "CODE128",
