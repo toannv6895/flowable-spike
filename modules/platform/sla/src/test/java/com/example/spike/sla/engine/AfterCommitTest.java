@@ -84,8 +84,13 @@ class AfterCommitTest {
         field.setAccessible(true);
         var executor = (java.util.concurrent.ThreadPoolExecutor)
                 field.get(null);
+        // L74 superseded the unbounded queue with a large bounded
+        // one (drop+metric on overflow, sweeper recovers); the
+        // invariant that matters is never-inline, asserted below.
         assertThat(executor.getQueue().remainingCapacity())
-                .isEqualTo(Integer.MAX_VALUE);
+                .isLessThanOrEqualTo(
+                        com.example.spike.kernel.concurrent
+                                .BoundedExecutors.AFTER_COMMIT_CAPACITY);
         assertThat(executor.getRejectedExecutionHandler())
                 .isNotInstanceOf(java.util.concurrent
                         .ThreadPoolExecutor.CallerRunsPolicy.class);
