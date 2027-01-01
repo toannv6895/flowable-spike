@@ -7140,7 +7140,7 @@ html[data-a11y-focus="strong"] :focus-visible {
 }
 
 /* Menu ứng dụng: nhãn dài xuống dòng, không cắt mất chữ. */
-.workspace-app-item-label{white-space:normal;overflow:visible;
+.workspace-app-item > .workspace-app-item-label{white-space:normal;overflow:visible;
   text-overflow:clip;overflow-wrap:anywhere;line-height:1.35;
   text-align:left}
 .workspace-app-item{align-items:flex-start}

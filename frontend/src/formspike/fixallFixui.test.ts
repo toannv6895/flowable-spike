@@ -45,7 +45,7 @@ describe("L25 pie/scopeDetail/menu", () => {
   });
   it("nhãn menu xuống dòng thay vì cắt", () => {
     const css = read("src/styles.css");
-    expect(css).toContain(".workspace-app-item-label{white-space:normal");
+    expect(css).toContain(".workspace-app-item > .workspace-app-item-label{white-space:normal");
   });
 });
 
