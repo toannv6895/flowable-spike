@@ -27,7 +27,8 @@ class ReportRenderHardeningTest {
                 ReportTestSupport.audit(events),
                 ReportTestSupport.gate(
                         Set.of("customer", "amount", "salary"),
-                        Set.of(), null));
+                        Set.of(), null),
+                ReportTestSupport.policyStore());
     }
 
     private RecordPage oneRow() {

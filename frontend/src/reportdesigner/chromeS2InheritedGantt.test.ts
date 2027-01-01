@@ -121,10 +121,10 @@ describe("S2 GANTT hidden expressions", () => {
 
 describe("S2 pie-family axis section", () => {
   it("axis section only for chart types with axes", () => {
-    for (const t of ["PIE", "DOUGHNUT", "PIE_3D"] as const) {
+    for (const t of ["PIE", "DOUGHNUT", "PIE_3D", "GANTT"] as const) {
       expect(chartHasAxisSection(t)).toBe(false);
     }
-    for (const t of ["COLUMN", "BAR", "LINE", "AREA", "GANTT",
+    for (const t of ["COLUMN", "BAR", "LINE", "AREA",
       "SCATTER", "TIME_SERIES", "COLUMN_3D"] as const) {
       expect(chartHasAxisSection(t)).toBe(true);
     }

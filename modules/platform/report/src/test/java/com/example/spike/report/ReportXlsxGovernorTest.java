@@ -316,6 +316,7 @@ class ReportXlsxGovernorTest {
                 ReportTestSupport.gate(
                         Set.of("customer", "amount", "salary"),
                         Set.of(), null),
+                ReportTestSupport.policyStore(),
                 new JasperReportRenderer(
                         new JasperReportRenderer.Limits(10, 30_000L,
                                 20 * 1024 * 1024, 1_000)),

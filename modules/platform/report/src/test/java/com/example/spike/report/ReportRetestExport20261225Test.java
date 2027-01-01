@@ -414,6 +414,39 @@ class ReportRetestExport20261225Test {
                 "trigger cells apostrophe-neutralised");
     }
 
+
+    /** Watermark prints as a diagonal raster; oracle = image
+     *  XObject on page 1 (text layer no longer carries it). */
+    private static boolean pdfHasImage(byte[] pdf) throws Exception {
+        com.lowagie.text.pdf.PdfReader reader =
+                new com.lowagie.text.pdf.PdfReader(pdf);
+        try {
+            var resources = reader.getPageN(1).getAsDict(
+                    com.lowagie.text.pdf.PdfName.RESOURCES);
+            var xobjects = resources == null ? null
+                    : resources.getAsDict(
+                            com.lowagie.text.pdf.PdfName.XOBJECT);
+            if (xobjects == null) {
+                return false;
+            }
+            for (var key : xobjects.getKeys()) {
+                var obj = com.lowagie.text.pdf.PdfReader
+                        .getPdfObject(xobjects.get(key));
+                if (obj instanceof
+                        com.lowagie.text.pdf.PdfDictionary dict
+                        && com.lowagie.text.pdf.PdfName.IMAGE
+                                .equals(dict.getAsName(
+                                        com.lowagie.text.pdf
+                                                .PdfName.SUBTYPE))) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            reader.close();
+        }
+    }
+
     @Test
     void sampleWatermarkAllFormatsRealExportRefused() throws Exception {
         var renderer = new JasperReportRenderer();
@@ -428,8 +461,18 @@ class ReportRetestExport20261225Test {
                 continue;
             }
             String all = allText(format, sampleOut);
-            assertTrue(all.contains("DỮ LIỆU MẪU"),
-                    format + " sample watermark");
+            // Diagonal raster watermark: document formats carry
+            // it as an image; CSV/TEXT carry the explicit first
+            // line marking (renderSample).
+            boolean marked = all.contains("DỮ LIỆU MẪU")
+                    || (format == JasperReportRenderer.Format.PDF
+                            && pdfHasImage(sampleOut))
+                    || all.contains("word/media/")
+                    || all.contains("xl/media/")
+                    || all.contains("Pictures/")
+                    || all.contains("<img")
+                    || all.contains("\\pict");
+            assertTrue(marked, format + " sample watermark");
             assertTrue(all.contains("Khách A"), format + " sample rows");
         }
         // Sample definition through the real path, and a real

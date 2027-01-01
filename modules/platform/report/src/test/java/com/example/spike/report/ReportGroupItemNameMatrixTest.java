@@ -534,6 +534,39 @@ class ReportGroupItemNameMatrixTest {
         return images;
     }
 
+
+    /** Watermark prints as a diagonal raster; oracle = image
+     *  XObject on page 1 (text layer no longer carries it). */
+    private static boolean pdfHasImage(byte[] pdf) throws Exception {
+        com.lowagie.text.pdf.PdfReader reader =
+                new com.lowagie.text.pdf.PdfReader(pdf);
+        try {
+            var resources = reader.getPageN(1).getAsDict(
+                    com.lowagie.text.pdf.PdfName.RESOURCES);
+            var xobjects = resources == null ? null
+                    : resources.getAsDict(
+                            com.lowagie.text.pdf.PdfName.XOBJECT);
+            if (xobjects == null) {
+                return false;
+            }
+            for (var key : xobjects.getKeys()) {
+                var obj = com.lowagie.text.pdf.PdfReader
+                        .getPdfObject(xobjects.get(key));
+                if (obj instanceof
+                        com.lowagie.text.pdf.PdfDictionary dict
+                        && com.lowagie.text.pdf.PdfName.IMAGE
+                                .equals(dict.getAsName(
+                                        com.lowagie.text.pdf
+                                                .PdfName.SUBTYPE))) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            reader.close();
+        }
+    }
+
     @Test
     void all24ElementsWatermarkMergeAndMasterThreeFormats()
             throws Exception {
@@ -574,8 +607,7 @@ class ReportGroupItemNameMatrixTest {
                     "Tổng quan", "Trong khung kiểm soát",
                     "Chi tiết con",
                     "Người lập biểu", "Nguyễn Văn Toàn",
-                    "300.000", "455.000", "755.000",
-                    "BẢN GỐC")) {
+                    "300.000", "455.000", "755.000")) {
                 assertTrue(all.contains(needle),
                         mode + " print missing " + needle
                                 + "\n" + all);
@@ -603,8 +635,9 @@ class ReportGroupItemNameMatrixTest {
 
             String pdfText = pdfText(pdf);
             assertTrue(pdfText.contains("CÔNG TY TNHH"), mode);
-            assertTrue(pdfText.contains("BẢN GỐC"),
-                    mode + " watermark pdf");
+            // Watermark is a diagonal raster, not text.
+            assertTrue(pdfHasImage(pdf),
+                    mode + " watermark raster pdf");
             assertTrue(pdfText.contains("300.000"), mode);
             assertTrue(pdfText.contains("Số lượng"), mode + pdfText);
             assertTrue(pdfText.contains("Tính toán"), mode + pdfText);

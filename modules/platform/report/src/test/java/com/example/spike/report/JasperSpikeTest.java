@@ -294,7 +294,7 @@ class JasperSpikeTest {
     void balanceSheetGroupTotals() throws Exception {
         Map<String, Object> def = base("balance-sheet", "Bảng cân đối kế toán");
         def.put("dataset", Map.of(
-                "sourceType", "SAVED_QUERY", "sourceKey", "balance_sheet",
+                "sourceType", "RECORD_TYPE", "sourceKey", "balance_sheet",
                 "maxRows", 10000,
                 "sort", List.of(Map.of("field", "section", "direction", "ASC")),
                 "fields", List.of(field("section", "STRING"),

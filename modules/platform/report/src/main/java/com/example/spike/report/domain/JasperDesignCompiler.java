@@ -11,6 +11,7 @@ import net.sf.jasperreports.charts.design.JRDesignPieDataset;
 import net.sf.jasperreports.charts.design.JRDesignScatterPlot;
 import net.sf.jasperreports.charts.design.JRDesignTimeSeries;
 import net.sf.jasperreports.charts.design.JRDesignTimeSeriesDataset;
+import net.sf.jasperreports.charts.design.JRDesignTimeSeriesPlot;
 import net.sf.jasperreports.charts.type.TimePeriodEnum;
 import net.sf.jasperreports.charts.design.JRDesignValueDataset;
 import net.sf.jasperreports.charts.design.JRDesignValueDisplay;
@@ -2106,7 +2107,10 @@ public final class JasperDesignCompiler {
                 String symbology = str(barcode.get("symbology")) == null
                         ? ("QR_CODE".equals(type) ? "QR" : "CODE128")
                         : str(barcode.get("symbology"));
-                boolean showText = !Boolean.FALSE.equals(barcode.get("showText"));
+                // Single default across surfaces (L31): QR text
+                // off, barcode text on; explicit value wins.
+                boolean showText = barcode.get("showText") instanceof Boolean b
+                        ? b : !"QR".equals(symbology);
                 group.accept(imageElement(ctx, element, x, y, width, height, style,
                         DOMAIN + "ReportBarcodeRenderer.render("
                                 + compileExpr(map(element.get("expression")))
@@ -2393,6 +2397,33 @@ public final class JasperDesignCompiler {
                         literal(str(chart.get("valueAxisTitle")))));
             }
         }
+        // Axis titles must reach every plot that has axes, not
+        // only category plots: scatter X/Y and time-series
+        // time/value were dead promises in the panel (L31).
+        if (jr.getPlot() instanceof JRDesignScatterPlot plot) {
+            if (str(chart.get("categoryAxisTitle")) != null
+                    && !str(chart.get("categoryAxisTitle")).isBlank()) {
+                plot.setXAxisLabelExpression(expression(
+                        literal(str(chart.get("categoryAxisTitle")))));
+            }
+            if (str(chart.get("valueAxisTitle")) != null
+                    && !str(chart.get("valueAxisTitle")).isBlank()) {
+                plot.setYAxisLabelExpression(expression(
+                        literal(str(chart.get("valueAxisTitle")))));
+            }
+        }
+        if (jr.getPlot() instanceof JRDesignTimeSeriesPlot plot) {
+            if (str(chart.get("categoryAxisTitle")) != null
+                    && !str(chart.get("categoryAxisTitle")).isBlank()) {
+                plot.setTimeAxisLabelExpression(expression(
+                        literal(str(chart.get("categoryAxisTitle")))));
+            }
+            if (str(chart.get("valueAxisTitle")) != null
+                    && !str(chart.get("valueAxisTitle")).isBlank()) {
+                plot.setValueAxisLabelExpression(expression(
+                        literal(str(chart.get("valueAxisTitle")))));
+            }
+        }
         // R8: data labels on unless explicitly switched off,
         // so category/value labels are readable in preview/PDF
         // by default (explicit false stays respected).
@@ -2614,6 +2645,13 @@ public final class JasperDesignCompiler {
         JRDesignChart jr = newChart(ctx, element, ChartTypeEnum.METER,
                 x, y, width, height, style);
         jr.setShowLegend(Boolean.FALSE);
+        // Gauge label shown on canvas must print (L31): it is
+        // the meter chart title.
+        if (str(gauge.get("label")) != null
+                && !str(gauge.get("label")).isBlank()) {
+            jr.setTitleExpression(expression(
+                    literal(str(gauge.get("label")))));
+        }
         jr.setEvaluationTime(EvaluationTimeEnum.NOW);
         JRDesignValueDataset dataset = new JRDesignValueDataset(null);
         dataset.setValueExpression(expression(
@@ -3923,7 +3961,7 @@ public final class JasperDesignCompiler {
             JRDesignTextField field = textField(expressionText, cell.x(),
                     y, cell.width(), height, detailStyle,
                     masked ? null : str(column.get("format")),
-                    str(column.get("align")), element);
+                    str(column.get("align")), element, !masked);
             applyWrapMode(field, column);
             if (!masked) {
                 applyEvaluationTime(ctx, field,
@@ -5775,6 +5813,23 @@ public final class JasperDesignCompiler {
     private JRDesignTextField textField(String expressionText, int x, int y, int width,
                                         int height, String style, String format,
                                         String align, Map<String, Object> source) {
+        return textField(expressionText, x, y, width, height, style,
+                format, align, source, false);
+    }
+
+    /**
+     * Null-dash variant for table detail cells: canvas
+     * (formatCellValue) and Pageless (formatPagelessCell) render
+     * a null/empty cell as "—", so print must too — one missing
+     * semantics on every surface, distinct from zero and from a
+     * genuinely blank authored label. Real values keep their
+     * pattern and XLSX numeric/date cell type; only the missing
+     * branch yields the dash text.
+     */
+    private JRDesignTextField textField(String expressionText, int x, int y, int width,
+                                        int height, String style, String format,
+                                        String align, Map<String, Object> source,
+                                        boolean nullDash) {
         JRDesignTextField field = new JRDesignTextField();
         // Date pattern + java.time value: Jasper ignores the
         // pattern (prints ISO) and XLSX stays text. Convert to
@@ -5796,7 +5851,11 @@ public final class JasperDesignCompiler {
                                 + expressionText + ", "
                                 + numericScale + ")"
                         : expressionText;
-        field.setExpression(expression(effectiveExpression));
+        field.setExpression(expression(nullDash
+                ? "(" + expressionText + " == null || \"\".equals("
+                        + expressionText + ") ? \"—\" : "
+                        + effectiveExpression + ")"
+                : effectiveExpression));
         field.setX(x);
         field.setY(y);
         field.setWidth(width);
@@ -7710,7 +7769,7 @@ public final class JasperDesignCompiler {
         JRDesignTextField field = textField(expressionText, 0, 0,
                 node.widthPt(), height, detailStyle,
                 masked ? null : str(column.get("format")),
-                str(column.get("align")), table);
+                str(column.get("align")), table, !masked);
         applyWrapMode(field, column);
         if (!masked) {
             applyEvaluationTime(ctx, field,
@@ -9009,6 +9068,17 @@ public final class JasperDesignCompiler {
         activateNativeTable(nativeTableElements(definition).get(0));
         for (Map<String, Object> band : bands) {
             String type = str(band.get("type"));
+            // L34 native equivalents, same as FLATTEN applyBands:
+            // band break switches must not be dead on the native
+            // table path.
+            if ("SUMMARY".equals(type)
+                    && Boolean.TRUE.equals(band.get("breakBefore"))) {
+                design.setSummaryNewPage(true);
+            }
+            if ("TITLE".equals(type)
+                    && Boolean.TRUE.equals(band.get("breakAfter"))) {
+                design.setTitleNewPage(true);
+            }
             switch (type == null ? "" : type) {
                 case "TITLE" -> design.setTitle(
                         nativeBand(ctx, band));
