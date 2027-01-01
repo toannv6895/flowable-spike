@@ -536,31 +536,31 @@ export const hubApi = {
   indexStatus: (identity: Identity) =>
     requestJson<HubIndexStatus>(identity, '/api/hub/indexes'),
 
-  // Chưa có endpoint Hub riêng: đọc danh sách qua quyền Design.
-  // Quyền Hub không đọc được -> caller hiện trạng thái trung tính.
+  // Endpoint Hub riêng (panel variable-extractors): quyền Hub đọc
+  // được, không cần quyền Design. Thiếu quyền -> caller hiện
+  // trạng thái trung tính.
   variableExtractors: async (
     identity: Identity,
   ): Promise<HubVariableExtractor[]> => {
     const raw = await requestJson<unknown>(
-      identity, '/api/platform-api/variable-extractor-models');
+      identity, '/api/hub/panels/variable-extractors?perPage=100');
     const items = (raw as { items?: unknown[] })?.items;
     if (!Array.isArray(items)) return [];
     return items.flatMap((item) => {
       if (!item || typeof item !== 'object') return [];
       const row = item as Record<string, unknown>;
-      const content = (row.content ?? {}) as Record<string, unknown>;
-      const key = typeof row.key === 'string' ? row.key
-        : typeof content.key === 'string' ? content.key : '';
+      const detail = (row.detail ?? {}) as Record<string, unknown>;
+      const key = typeof detail.extractorKey === 'string'
+        ? detail.extractorKey
+        : typeof row.id === 'string' ? row.id : '';
       if (!key) return [];
-      const rules = content.variableExtractors ?? row.variableExtractors;
-      const extendsValue = content.extends ?? row.extends;
       return [{
         key,
-        name: typeof row.name === 'string' ? row.name
-          : typeof content.name === 'string' ? content.name : key,
-        extends: typeof extendsValue === 'string'
-          ? extendsValue : undefined,
-        ruleCount: Array.isArray(rules) ? rules.length : 0,
+        name: typeof row.name === 'string' ? row.name : key,
+        extends: typeof detail.extends === 'string'
+          ? detail.extends : undefined,
+        ruleCount: typeof detail.ruleCount === 'number'
+          ? detail.ruleCount : 0,
       }];
     });
   },

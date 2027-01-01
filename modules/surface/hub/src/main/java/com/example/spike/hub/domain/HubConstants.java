@@ -108,10 +108,12 @@ public final class HubConstants {
     public static final String PANEL_SEQUENCE_VALUES =
             "sequence-values";
     public static final String PANEL_SLA_AUDIT = "sla-audit";
+    public static final String PANEL_VARIABLE_EXTRACTORS =
+            "variable-extractors";
     public static final Set<String> PANELS = Set.of(PANEL_DECISIONS,
             PANEL_MASTER_DATA, PANEL_FORM_INSTANCES,
             PANEL_ACTION_INSTANCES, PANEL_SEQUENCE_VALUES,
-            PANEL_SLA_AUDIT);
+            PANEL_SLA_AUDIT, PANEL_VARIABLE_EXTRACTORS);
     /** New parity lists cap perPage at 100 [own-decision]. */
     public static final int MAX_PANEL_PAGE_SIZE = 100;
     public static final int MAX_TENANT_VARIABLE_VALUE_BYTES = 8192;

@@ -9,7 +9,7 @@ import jakarta.persistence.UniqueConstraint;
 
 /**
  * Extracted typed variable or custom field of an indexed item
- * (Flyway V9, extended V80): legacy/virtual rows keep
+ * (Flyway V9, extended V89): legacy/virtual rows keep
  * {@code fieldName = ""}; custom-field rows carry the declared
  * field name plus analyzer and extractor provenance for scrub.
  */
@@ -45,7 +45,7 @@ public class WorkIndexVariableEntity {
     private Double doubleValue;
     @Column(name = "boolean_value")
     private Boolean booleanValue;
-    // V80 custom-field columns. fieldName defaults to "" in Java as
+    // V89 custom-field columns. fieldName defaults to "" in Java as
     // well as in DDL: the H2/dev profile creates the table from
     // this entity (Flyway off) and pre-B6 adapter inserts do not
     // set it, so a null would violate the not-null column.

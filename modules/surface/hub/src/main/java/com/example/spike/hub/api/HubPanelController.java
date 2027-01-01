@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Unified Hub read panels [docs]:
  * {@code GET /api/hub/panels/{panel}} for decisions, master-data,
- * form-instances, action-instances, sequence-values, sla-audit.
+ * form-instances, action-instances, sequence-values, sla-audit,
+ * variable-extractors.
  * Gate {@code hub:panel:<panel>:read}; a custom role sees only
  * its panel, unknown panel is 404 for operator/reader.
  */
