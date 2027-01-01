@@ -318,6 +318,15 @@ public class SamlController {
         if (postBinding) {
             return ResponseEntity.ok()
                     .contentType(MediaType.TEXT_HTML)
+                    // R96: CSP rieng cho form auto-submit SLO
+                    // (inline onload + POST sang IdP); CSP API
+                    // mac dinh khoa chat khong ap cho response nay.
+                    .header("Content-Security-Policy",
+                            "default-src 'none'; "
+                            + "script-src 'unsafe-inline'; "
+                            + "form-action https:; "
+                            + "frame-ancestors 'none'; "
+                            + "base-uri 'none'")
                     .header(HttpHeaders.SET_COOKIE,
                             bffSessions.clearCookieHeader())
                     .body(postBindingForm(idpSloUrl, logoutResponse,

@@ -284,6 +284,19 @@ class RbacEnforceInterceptorTest {
                 "u-m", "access-modeling-write").passed()).isTrue();
         assertThat(call("POST", "/api/report-templates/export",
                 "u-m", "access-modeling-write").passed()).isTrue();
+        // R96: nguoi dung Work (access-forms -> data:record:export)
+        // qua cong export/print khong can design-write; grant
+        // EXPORT tung dataset van bi service chan fail-closed.
+        // JRXML (dinh nghia + schema) van bat quyen report export.
+        assertThat(call("POST", "/api/report-templates/export",
+                "u-w", "access-forms,managers").passed()).isTrue();
+        assertThat(call("POST", "/api/report-templates/print",
+                "u-w", "access-forms,managers").passed()).isTrue();
+        assertThat(call("POST",
+                "/api/report-templates/jrxml/export",
+                "u-w", "access-forms,managers").passed()).isFalse();
+        assertThat(call("POST", "/api/report-templates/export",
+                null, null).passed()).isFalse();
         // Definitions (draft/publish/versions/ACL): be mat thiet
         // ke, view khong du, update/legacy modeler duoc.
         for (String path : new String[] {

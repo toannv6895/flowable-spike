@@ -252,10 +252,19 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             }
             if (path.endsWith("/export")
                     || path.endsWith("/print")) {
+                // R96: xuat/in theo grant EXPORT cua dataset,
+                // khong bat design-write. Nguoi dung Work co
+                // data:record:export (access-forms) qua cong nay;
+                // ReportRenderService van fail-closed theo grant
+                // EXPORT tung dataset + ACL report + tenant, nen
+                // khong co grant EXPORT thi bi chan o service.
+                // Khong bo sung group modeling-write cho request
+                // nay (augmentedGroup null).
                 return new Route(RbacSurface.DESIGN,
                         "report:report:export", designWrite,
-                        "access-modeling-write",
-                        List.of("design:report:export"));
+                        null,
+                        List.of("design:report:export",
+                                "data:record:export"));
             }
             if (path.endsWith("/pageless/rows")) {
                 // Pageless rows: xem du lieu that theo READ

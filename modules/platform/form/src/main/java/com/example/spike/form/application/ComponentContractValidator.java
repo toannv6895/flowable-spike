@@ -1287,8 +1287,65 @@ public class ComponentContractValidator {
 
     // --- computed / defaultValue ----------------------------------------------
 
+    /**
+     * R96: khoa mang bieu thuc ngoai contract (defaultExpression,
+     * calculatedExpression, computedExpression, guardExpression...)
+     * truoc day bi bo qua khi luu nen SpEL doc nhu
+     * {@code T(java.lang.Runtime)...} hay {@code ${7*7}} nam lai
+     * trong dinh nghia du khong thuc thi. Moi khoa ket thuc bang
+     * "Expression" (tru "expression" cua action/valueSource da
+     * validate rieng) phai parse duoc bang safe grammar, dang
+     * chuoi hoac object {source}; khong parse duoc la chan luu.
+     */
+    private void validateForeignExpressionKeys(JsonNode node,
+                                               List<ContractProblem> problems) {
+        if (node == null) {
+            return;
+        }
+        if (node.isObject()) {
+            node.properties().forEach(entry -> {
+                String key = entry.getKey();
+                JsonNode value = entry.getValue();
+                if (key.endsWith("Expression")
+                        && !"expression".equals(key)
+                        && value != null && !value.isNull()) {
+                    String source = value.isString()
+                            ? value.asString()
+                            : value.isObject()
+                                    && value.get("source") != null
+                                    && value.get("source").isString()
+                                            ? value.get("source")
+                                                    .asString()
+                                            : null;
+                    if (source == null || source.isBlank()) {
+                        problems.add(problem(
+                                ProblemIds.INVALID_EXPRESSION,
+                                "Component " + key
+                                        + " must be a safe expression"
+                                        + " string or {source}"));
+                    } else {
+                        String error = expressions
+                                .validationError(source);
+                        if (error != null) {
+                            problems.add(problem(
+                                    ProblemIds.INVALID_EXPRESSION,
+                                    "Component " + key
+                                            + " expression is invalid: "
+                                            + error));
+                        }
+                    }
+                }
+                validateForeignExpressionKeys(value, problems);
+            });
+        } else if (node.isArray()) {
+            node.forEach(child -> validateForeignExpressionKeys(
+                    child, problems));
+        }
+    }
+
     private void validateComputedAndDefault(JsonNode component,
                                             List<ContractProblem> problems) {
+        validateForeignExpressionKeys(component, problems);
         JsonNode computed = component.get(FormFields.COMPUTED);
         if (computed != null && !computed.isNull()) {
             if (!computed.isString() || computed.asString().isBlank()) {
