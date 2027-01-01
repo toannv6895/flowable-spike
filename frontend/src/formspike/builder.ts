@@ -276,7 +276,7 @@ export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
   'orgChart', 'commandBar', 'blankSpace', 'subform',
 ];
 export const PALETTE_POPULAR_TYPES: Record<'form' | 'page', ComponentType[]> = {
-  form: ['text', 'textarea', 'number', 'date', 'select', 'radio',
+  form: ['text', 'number', 'date', 'select', 'radio', 'rating',
     'checkbox', 'switch', 'file', 'heading', 'panel', 'button'],
   page: ['heading', 'textDisplay', 'badge', 'datatable', 'kpi', 'chart',
     'list', 'link', 'panel', 'tabs', 'image', 'button'],
