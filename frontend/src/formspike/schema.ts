@@ -1355,6 +1355,10 @@ export interface FormComponent {
    *  sẵn sửa tiếp được ở properties. Chỉ ghi preset đã chọn để
    *  inspector hiện lại; runtime đọc cấu hình thật bên dưới. */
   dataPreset?: string;
+  /** R46: root của Custom block nhóm chèn từ tab Custom — ngoại lệ
+   *  duy nhất được giữ ranh giới nhóm nhẹ trên canvas; element
+   *  thường không panel bao như runtime phẳng. */
+  customBlock?: boolean;
   /** text: che ký tự như mật khẩu (preset password cũ). */
   secret?: boolean;
   /** number: hiển thị hậu tố % (preset phần trăm). */

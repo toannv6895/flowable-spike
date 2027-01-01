@@ -149,7 +149,7 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary'] },
-  { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel'] },
+  { id: 'container', label: { vi: 'Bố cục', en: 'Layout' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel','allocationPanel','ledgerHistory'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action','commandBar'] },
 ];
@@ -299,9 +299,12 @@ export const PRESET_BASE_TYPE: Partial<Record<ComponentType, ComponentType>> = {
   sidePanel: 'panel', label: 'textDisplay', textList: 'list',
 };
 /**
- * Type preset/legacy ẩn khỏi palette từ R45 (thay bằng mục
- * "Mẫu nhanh" + preset trong properties). Định nghĩa đã lưu dùng
- * các type này vẫn render/validate như cũ.
+ * Type preset/legacy ẩn khỏi palette từ R45 (R46: không còn mục
+ * "Mẫu nhanh" ở panel trái — định dạng nhanh nằm ở property
+ * "Loại" panel phải, như SurveyJS inputType / Appsmith Data type;
+ * tìm kiếm palette theo từ đồng nghĩa vẫn hiện control gốc kèm
+ * Loại sẽ áp). Định nghĩa đã lưu dùng các type này vẫn
+ * render/validate như cũ.
  */
 export const PALETTE_HIDDEN_TYPES: ComponentType[] = [
   'currency', 'masked', 'dateRange', 'multiSelect', 'password',
@@ -321,14 +324,16 @@ export interface DataPreset {
   variableBase: string;
 }
 /**
- * Preset dữ liệu cho primitive (R45): chọn trong properties mục
- * "Kiểu dữ liệu" hoặc kéo từ mục "Mẫu nhanh" ở palette. Áp preset
+ * Preset dữ liệu cho primitive (R45, R46 đổi vị trí): chọn ở
+ * property "Loại" trên cùng tab Cơ bản của panel properties bên
+ * phải — panel trái chỉ còn control gốc kéo thả mượt. Áp preset
  * chỉ điền nhãn gợi ý/placeholder/mask/validation/format/min-max;
- * user sửa tiếp như cấu hình thường.
+ * user sửa tiếp như cấu hình thường, không khoá, không đổi type
+ * gốc trong định nghĩa. Nhãn user đã tự sửa không bị ghi đè.
  */
 export const DATA_PRESETS: DataPreset[] = [
   { id: 'text', baseType: 'text', variableBase: 'text',
-    label: { vi: 'Văn bản', en: 'Text' },
+    label: { vi: 'Cơ bản', en: 'Basic' },
     patch: { masked: undefined, secret: undefined, validations: [] } },
   { id: 'borrowerName', baseType: 'text', variableBase: 'borrowerName',
     label: { vi: 'Họ tên người vay', en: 'Borrower name' },
@@ -405,10 +410,16 @@ export const DATA_PRESETS: DataPreset[] = [
         { type: 'max', value: 100, message: { vi: 'Không lớn hơn 100%', en: 'At most 100%' } },
       ],
     } },
+  { id: 'date', baseType: 'date', variableBase: 'date',
+    label: { vi: 'Ngày', en: 'Date' },
+    patch: { dateRange: undefined, validations: [] } },
   { id: 'dateRange', baseType: 'date', variableBase: 'dateRange',
     label: { vi: 'Khoảng ngày', en: 'Date range' },
     patch: { label: { vi: 'Khoảng ngày', en: 'Date range' },
       dateRange: {} } },
+  { id: 'singleSelect', baseType: 'select', variableBase: 'selection',
+    label: { vi: 'Chọn một', en: 'Single select' },
+    patch: { multiple: undefined } },
   { id: 'multiSelect', baseType: 'select', variableBase: 'selection',
     label: { vi: 'Chọn nhiều', en: 'Multi-select' },
     patch: { label: { vi: 'Chọn nhiều', en: 'Multi-select' },
@@ -417,16 +428,82 @@ export const DATA_PRESETS: DataPreset[] = [
 export function dataPresetsFor(type: ComponentType): DataPreset[] {
   return DATA_PRESETS.filter((preset) => preset.baseType === type);
 }
-/** Patch áp preset lên component hiện có (giữ id/biến/span). */
+/** Loại mặc định của control gốc khi chưa chọn preset nào. */
+export function defaultDataPresetId(type: ComponentType): string {
+  return DATA_PRESETS.find((preset) => preset.baseType === type)?.id
+    ?? '';
+}
+/**
+ * Patch áp preset (đổi property "Loại") lên component hiện có
+ * (giữ id/biến/span/type gốc). Nhãn chỉ bị ghi đè khi còn là
+ * nhãn mặc định của control gốc hoặc nhãn của Loại trước đó —
+ * nhãn user đã tự sửa được giữ nguyên.
+ */
 export function applyDataPreset(
-  _component: FormComponent,
+  component: FormComponent,
   presetId: string,
 ): Partial<FormComponent> {
   const preset = DATA_PRESETS.find((entry) => entry.id === presetId);
   if (!preset) return {};
-  return { ...preset.patch, dataPreset: preset.id };
+  const patch: Partial<FormComponent> = {
+    ...preset.patch, dataPreset: preset.id,
+  };
+  if (patch.label) {
+    const norm = (label: FormComponent['label'] | undefined) => typeof label === 'string'
+      ? { vi: label, en: label } : label;
+    const baseLabel = PALETTE.find(
+      (item) => item.type === component.type)?.label;
+    const prevLabel = norm(DATA_PRESETS.find(
+      (entry) => entry.id === component.dataPreset)?.patch.label);
+    const current = norm(component.label);
+    const isDefaultLabel = !current
+      || (baseLabel && current.vi === baseLabel.vi
+        && current.en === baseLabel.en)
+      || (prevLabel && current.vi === prevLabel.vi
+        && current.en === prevLabel.en);
+    if (!isDefaultLabel) delete patch.label;
+  }
+  return patch;
 }
-/** Tạo primitive mới từ preset (Mẫu nhanh ở palette). */
+/** Từ đồng nghĩa tìm kiếm cho từng Loại (không dấu khi so khớp). */
+const DATA_PRESET_SYNONYMS: Record<string, string> = {
+  text: 'van ban textbox o nhap text co ban',
+  borrowerName: 'ho ten nguoi vay ho ten ten nguoi vay',
+  cccd: 'cccd can cuoc chung minh nhan dan so dinh danh',
+  phone: 'so dien thoai dien thoai phone sdt di dong',
+  email: 'email thu dien tu',
+  password: 'mat khau password',
+  number: 'so numeric o so',
+  loanAmount: 'so tien vay tien vay khoan vay',
+  currency: 'tien te tien amount vnd dong',
+  percent: 'phan tram ty le percent %',
+  date: 'ngay date lich',
+  dateRange: 'khoang ngay tu ngay den ngay date range',
+  singleSelect: 'chon mot dropdown select',
+  multiSelect: 'chon nhieu multi select',
+};
+/**
+ * Tìm Loại theo từ đồng nghĩa cho tìm kiếm palette (R46): gõ
+ * "cccd"/"số điện thoại"/"email"/"tiền" hiện control gốc kèm
+ * Loại sẽ áp — không phải mục Mẫu nhanh thường trực. Xếp hạng:
+ * khớp nguyên cụm > bắt đầu bằng > chứa.
+ */
+export function searchDataPresets(query: string): DataPreset[] {
+  const q = foldText(query.trim());
+  if (!q) return [];
+  const scored = DATA_PRESETS.map((preset) => {
+    const hay = foldText(`${preset.label.vi} ${preset.label.en} `
+      + `${preset.id} ${DATA_PRESET_SYNONYMS[preset.id] ?? ''}`);
+    const score = hay === q ? 3
+      : hay.split(' ').some((word) => word === q) ? 2
+      : hay.startsWith(q) ? 2
+      : hay.includes(q) ? 1 : 0;
+    return { preset, score };
+  }).filter((entry) => entry.score > 0);
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((entry) => entry.preset);
+}
+/** Tạo primitive mới đã đặt Loại (kết quả tìm kiếm palette). */
 export function createPresetComponent(
   presetId: string,
   existing: FormComponent[] = [],
@@ -528,6 +605,7 @@ export function instantiateBlock(
     for (const list of childLists(node)) list.forEach(reassign);
   };
   reassign(clone);
+  clone.customBlock = true;
   return clone;
 }
 /**

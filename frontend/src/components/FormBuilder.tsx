@@ -84,8 +84,9 @@ import {
   PaletteMode,
   popularPaletteItems,
   searchPalette,
-  DATA_PRESETS,
   dataPresetsFor,
+  defaultDataPresetId,
+  searchDataPresets,
   applyDataPreset,
   createPresetComponent,
   isPaletteHiddenType,
@@ -1182,18 +1183,31 @@ export function FormBuilder({
       </Btn>
     </Tooltip>
   );
-  // R45 Mẫu nhanh: preset cấu hình sẵn của primitive, không giả
-  // làm type riêng — kéo/bấm tạo textbox/numeric + cấu hình.
-  const renderPresetTile = (preset: (typeof DATA_PRESETS)[number]) => (
+  // R46: không còn mục Mẫu nhanh thường trực ở panel trái —
+  // panel trái chỉ control gốc. Tile này chỉ hiện trong kết quả
+  // tìm kiếm theo từ đồng nghĩa (gõ "cccd", "số điện thoại",
+  // "email", "tiền"): control gốc kèm Loại sẽ áp, kéo/bấm tạo
+  // primitive đã đặt Loại tương ứng ở properties.
+  const presetBaseName = (type: ComponentType) => locale === 'en'
+    ? ({ text: 'Input', number: 'Number input', date: 'Date',
+        select: 'Select' } as Partial<Record<ComponentType, string>>)[type]
+      ?? type
+    : ({ text: 'Ô nhập', number: 'Ô số', date: 'Ngày',
+        select: 'Chọn một' } as Partial<Record<ComponentType, string>>)[type]
+      ?? type;
+  const renderPresetTile = (preset: ReturnType<typeof searchDataPresets>[number]) => {
+    const tileLabel = `${presetBaseName(preset.baseType)} — ${
+      resolveLabel(preset.label, locale)}`;
+    return (
     <Tooltip key={preset.id}
-      title={`${resolveLabel(preset.label, locale)} · ${preset.baseType}`}
+      title={`${tileLabel} · ${preset.baseType}`}
       mouseEnterDelay={0.4}>
       <Btn variant="ghost" className="builder-palette-tile builder-preset-tile"
         data-preset-id={preset.id}
-        aria-label={resolveLabel(preset.label, locale)}
+        aria-label={tileLabel}
         onPointerDown={(event) => startPointerDrag(event,
           { kind: 'preset', type: preset.baseType, presetId: preset.id },
-          resolveLabel(preset.label, locale))}
+          tileLabel)}
         onClick={() => {
           if (Date.now() < suppressClickUntil.current) return;
           addPreset(preset.id);
@@ -1202,11 +1216,12 @@ export function FormBuilder({
           <PaletteTypeIcon type={preset.baseType} />
         </span>
         <span className="builder-palette-tile-label">
-          {resolveLabel(preset.label, locale)}
+          {tileLabel}
         </span>
       </Btn>
     </Tooltip>
-  );
+    );
+  };
   const renderBlockTile = (block: CustomBlock) => {
     const childCount = block.root.components?.length ?? 0;
     const childLabels = (block.root.components ?? [])
@@ -1406,17 +1421,6 @@ export function FormBuilder({
                 </div>
               </div>
             )}
-            {!paletteQuery.trim() && paletteMode === 'basic' && (
-              <div className="builder-palette-group builder-palette-presets">
-                <div className="builder-palette-group-title builder-palette-section-title">
-                  <span>{tr('formBuilder.quickPresets')}</span>
-                  <span className="muted">({DATA_PRESETS.length})</span>
-                </div>
-                <div className="builder-palette-grid">
-                  {DATA_PRESETS.map(renderPresetTile)}
-                </div>
-              </div>
-            )}
             {/* R44 tab Nghiệp vụ: composite đóng gói sẵn (Hồ sơ,
                 danh sách việc...) tách khỏi Cơ bản cho đỡ rối. */}
             {!paletteQuery.trim() && paletteMode === 'business' && (
@@ -1500,27 +1504,22 @@ export function FormBuilder({
               );
             })}
             {paletteQuery.trim()
-              && DATA_PRESETS.filter((preset) =>
-                resolveLabel(preset.label, locale).toLowerCase()
-                  .includes(paletteQuery.trim().toLowerCase())).length > 0 && (
+              && searchDataPresets(paletteQuery).length > 0 && (
               <div className="builder-palette-group builder-palette-presets">
                 <div className="builder-palette-group-title builder-palette-section-title">
-                  <span>{tr('formBuilder.quickPresets')}</span>
+                  <span>{tr('formBuilder.dataPreset')}</span>
+                  <span className="muted">
+                    ({searchDataPresets(paletteQuery).length})</span>
                 </div>
                 <div className="builder-palette-grid">
-                  {DATA_PRESETS.filter((preset) =>
-                    resolveLabel(preset.label, locale).toLowerCase()
-                      .includes(paletteQuery.trim().toLowerCase()))
-                    .map(renderPresetTile)}
+                  {searchDataPresets(paletteQuery).map(renderPresetTile)}
                 </div>
               </div>
             )}
             {searchPalette(paletteQuery, modelType)
               .filter((item) => !isPaletteHiddenType(item.type))
               .length === 0
-              && !DATA_PRESETS.some((preset) =>
-                resolveLabel(preset.label, locale).toLowerCase()
-                  .includes(paletteQuery.trim().toLowerCase())) && (
+              && searchDataPresets(paletteQuery).length === 0 && (
               <div className="builder-palette-nomatch" role="status">
                 <p className="muted" style={{ fontSize: 12, margin: 0 }}>
                   {tr('formBuilder.noMatchFor')}{paletteQuery}”.
@@ -3717,6 +3716,28 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
         })}
       </div>
       {propTab === 'basic' && (<>
+      {dataPresetsFor(component.type).length > 0 && (
+        <div className="field builder-data-preset">
+          <label htmlFor="prop-data-preset">
+            {tr('formBuilder.dataPreset')}
+            <Hint text={tr('formBuilder.dataPresetHint')} />
+          </label>
+          <SelectField id="prop-data-preset"
+            value={component.dataPreset
+              ?? defaultDataPresetId(component.type)}
+            onChange={(event) => {
+              if (event.target.value) {
+                onPatch(applyDataPreset(component, event.target.value));
+              }
+            }}>
+            {dataPresetsFor(component.type).map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {resolveLabel(preset.label, locale)}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+      )}
       {(!display || component.type === 'progress'
         || component.type === 'documentGallery'
         || component.type === 'pdfViewer'
@@ -3905,28 +3926,6 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
       <P1CPropertyEditor component={component} onPatch={onPatch} />
       <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
-      )}
-      {dataPresetsFor(component.type).length > 0 && (
-        <div className="field builder-data-preset">
-          <label htmlFor="prop-data-preset">
-            {tr('formBuilder.dataPreset')}
-            <Hint text={tr('formBuilder.dataPresetHint')} />
-          </label>
-          <SelectField id="prop-data-preset"
-            value={component.dataPreset ?? ''}
-            onChange={(event) => {
-              if (event.target.value) {
-                onPatch(applyDataPreset(component, event.target.value));
-              }
-            }}>
-            <option value="">{tr('formBuilder.dataPresetNone')}</option>
-            {dataPresetsFor(component.type).map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {resolveLabel(preset.label, locale)}
-              </option>
-            ))}
-          </SelectField>
-        </div>
       )}
       {component.masked && (
         <div className="field">
@@ -6870,6 +6869,7 @@ function BuilderItem(props: BuilderListProps & {
   return (
     <div data-align-item data-component-type={component.type}
       data-component-id={component.id}
+      data-custom-block={component.customBlock ? 'true' : undefined}
       className={`builder-item${component.id === selectedId ? ' selected' : ''}`
         + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
         + `${resizingSpan !== null ? ' resizing' : ''}`

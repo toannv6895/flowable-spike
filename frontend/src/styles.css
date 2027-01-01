@@ -7419,3 +7419,46 @@ body.builder-dragging{cursor:grabbing;user-select:none}
 .builder-palette-mode button.builder-palette-mode-btn{width:100%;
   font-size:11.5px;padding:5px 1px;letter-spacing:-.01em}
 .builder-palette-mode{grid-template-columns:.85fr 1.3fr 1.1fr .9fr}
+
+/* UI loop R46 (Robert 10:25): moi element tren canvas Page/Form
+   KHONG panel bao ngoai nhu demo gallery R42/R43 — wrapper da
+   trong suot 0/99 type (gallery audit), gio bo not hop o lop
+   render trong: record card, bang, alert, vung dashed, kanban,
+   calendar. Giu vien noi tai cua control (o input, nut, badge,
+   luoi bang = ke dong, thanh tab, divider). Ngoai le duy nhat:
+   Custom block nhom giu ranh gioi nhe de biet la mot khoi.
+   Hover/chon/keo/loi chi outline mong, khong doi layout. */
+.builder-item{border-radius:0}
+.builder-item[data-custom-block="true"]{
+  border:1px solid var(--ds-frame);border-radius:8px;
+  background:transparent;box-shadow:none}
+.builder-item .mock-record-card{
+  border:none;border-radius:0;background:transparent;
+  box-shadow:none;padding:2px 0}
+.builder-item .mock-table-real{
+  border:none;border-radius:0;background:transparent;box-shadow:none}
+.builder-item .mock-table-head{background:transparent;
+  border-bottom:1px solid var(--ds-border-mid)}
+.builder-item .mock-alert{
+  border:none;border-left:3px solid var(--warning);border-radius:0;
+  background:transparent;box-shadow:none;padding:4px 10px}
+.builder-item .mock-dashed{
+  border:none;border-bottom:1px solid var(--ds-frame);border-radius:0;
+  background:transparent;box-shadow:none;padding:6px 2px}
+.builder-item .mock-kanban-col{
+  border:none;border-radius:0;background:transparent;box-shadow:none;
+  padding:2px 0}
+.builder-item .mock-kanban-head{
+  padding-bottom:4px;border-bottom:1px solid var(--ds-frame)}
+.builder-item .mock-calendar i{
+  border:none;border-radius:2px;background:transparent}
+.builder-item .mock-calendar i.mock-calendar-event{
+  background:var(--accent)}
+.builder-item .mock-empty-data{
+  border:none;background:transparent;box-shadow:none}
+/* Ghost keo khong panel bao: chi outline mong + nhan, component
+   ben trong phang nhu tren canvas. */
+.builder-drag-preview{
+  background:transparent;border:none;border-radius:0;
+  box-shadow:none;outline:1px dashed var(--ds-primary);
+  outline-offset:2px;opacity:.96}

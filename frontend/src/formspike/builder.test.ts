@@ -32,6 +32,9 @@ import {
   DATA_PRESETS,
   createPresetComponent,
   applyDataPreset,
+  dataPresetsFor,
+  defaultDataPresetId,
+  searchDataPresets,
   STARTER_BLOCKS,
   instantiateBlock,
   makeCustomBlock,
@@ -807,6 +810,60 @@ describe('builder: R45 mô hình 4 lớp primitive/preset/block/plugin', () => {
     expect(DATA_PRESETS.every((preset) =>
       ['text', 'number', 'date', 'select'].includes(preset.baseType)))
       .toBe(true);
+  });
+  it('R46 Loại ở properties: đủ lựa chọn từng control gốc', () => {
+    expect(dataPresetsFor('text').map((p) => p.label.vi)).toEqual(
+      ['Cơ bản', 'Họ tên người vay', 'CCCD', 'Số điện thoại',
+        'Email', 'Mật khẩu']);
+    expect(dataPresetsFor('number').map((p) => p.label.vi)).toEqual(
+      ['Số', 'Số tiền vay', 'Tiền tệ', 'Phần trăm']);
+    expect(dataPresetsFor('date').map((p) => p.label.vi)).toEqual(
+      ['Ngày', 'Khoảng ngày']);
+    expect(dataPresetsFor('select').map((p) => p.label.vi)).toEqual(
+      ['Chọn một', 'Chọn nhiều']);
+    expect(defaultDataPresetId('text')).toBe('text');
+    expect(defaultDataPresetId('date')).toBe('date');
+    expect(defaultDataPresetId('select')).toBe('singleSelect');
+    // Đổi Loại không đổi type gốc trong định nghĩa.
+    const base = createComponent('date', []);
+    const patch = applyDataPreset(
+      { ...base, dataPreset: 'dateRange', dateRange: {} }, 'date');
+    expect(patch.dateRange).toBeUndefined();
+    expect(patch.type).toBeUndefined();
+  });
+  it('R46 đổi Loại không ghi đè nhãn user đã tự sửa', () => {
+    const base = createComponent('text', []);
+    // Nhãn mặc định của control gốc -> được điền nhãn gợi ý.
+    expect(applyDataPreset(base, 'cccd').label)
+      .toMatchObject({ vi: 'Số CCCD' });
+    // Nhãn của Loại trước -> đổi Loại khác vẫn điền nhãn mới.
+    const cccd = { ...base, dataPreset: 'cccd',
+      label: { vi: 'Số CCCD', en: 'National ID number' } };
+    expect(applyDataPreset(cccd, 'phone').label)
+      .toMatchObject({ vi: 'Số điện thoại' });
+    // Nhãn tự sửa -> giữ nguyên, cấu hình khác vẫn áp.
+    const custom = { ...base, label: { vi: 'Mã định danh của tôi',
+      en: 'My ID' } };
+    const patch = applyDataPreset(custom, 'cccd');
+    expect(patch.label).toBeUndefined();
+    expect(patch.masked?.mask).toBe('0000 0000 0000');
+    expect(patch.dataPreset).toBe('cccd');
+  });
+  it('R46 tìm kiếm palette theo từ đồng nghĩa ra control gốc + Loại', () => {
+    expect(searchDataPresets('cccd')[0]?.id).toBe('cccd');
+    expect(searchDataPresets('số điện thoại')[0]?.id).toBe('phone');
+    expect(searchDataPresets('so dien thoai')[0]?.id).toBe('phone');
+    expect(searchDataPresets('email')[0]?.id).toBe('email');
+    const money = searchDataPresets('tiền').map((p) => p.id);
+    expect(money).toContain('loanAmount');
+    expect(money).toContain('currency');
+    expect(searchDataPresets('')).toEqual([]);
+    expect(searchDataPresets('xyzqq')).toEqual([]);
+    // Kết quả tìm kiếm tạo primitive đã đặt Loại, không type specific.
+    const found = createPresetComponent(
+      searchDataPresets('cccd')[0].id, []);
+    expect(found.type).toBe('text');
+    expect(found.dataPreset).toBe('cccd');
   });
   it('block Custom là nhóm: instantiate cấp id/biến mới, đủ con', () => {
     const existing: FormComponent[] = [
