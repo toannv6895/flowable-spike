@@ -918,6 +918,7 @@ public final class ReportColumnLayout {
                                           double usableMm) {
         int n = visible.size();
         double[] reclaimTarget = new double[n];
+        boolean[] headerRecipientOf = new boolean[n];
         for (int i = 0; i < n; i++) {
             Column column = visible.get(i);
             // DEV-C: a wrapping-text column whose feasible
@@ -936,6 +937,7 @@ public final class ReportColumnLayout {
                 reclaimTarget[i] = base[i];
                 continue;
             }
+            headerRecipientOf[i] = headerRecipient;
             if (headerRecipient) {
                 reclaimTarget[i] = Math.min(Math.max(
                         column.headerMm() < 45 - EPS
@@ -967,14 +969,52 @@ public final class ReportColumnLayout {
                             Math.min(cap, usableMm * 0.8))
                     : base[i];
         }
+        // Money first (FE mirror) only under overflow: hard
+        // mins exceed usable while money desired + text floors
+        // fit; feasible tables keep mixed proportional reclaim.
+        double minSum = 0;
+        double moneyDesired = 0;
+        double otherFloor = 0;
+        for (int i = 0; i < n; i++) {
+            Column column = visible.get(i);
+            minSum += min[i];
+            if (column.shrinkPriority() == 0) {
+                moneyDesired += target[i];
+            } else {
+                otherFloor += Math.max(column.contentFloorMm(),
+                        Math.max(column.headerFloorMm(),
+                                column.explicitMin()
+                                        ? column.minMm() : 0));
+            }
+        }
+        boolean overflowMins = minSum > usableMm + EPS
+                && moneyDesired + otherFloor <= usableMm + EPS;
+        if (overflowMins) {
+            for (int i = 0; i < n; i++) {
+                Column column = visible.get(i);
+                if (column.shrinkPriority() == 2
+                        && !column.fixed()) {
+                    min[i] = Math.min(min[i], Math.max(
+                            column.contentFloorMm(), Math.max(
+                                    column.headerFloorMm(),
+                                    column.explicitMin()
+                                            ? column.minMm() : 0)));
+                }
+            }
+        }
+        for (int phase = overflowMins ? 0 : 2;
+                phase <= (overflowMins ? 1 : 2); phase++) {
         for (int tier = 2; tier >= 1; tier--) {
             double deficitTotal = 0;
             for (int i = 0; i < n; i++) {
+                if (phase <= 1 && (phase == 0) == headerRecipientOf[i]) {
+                    continue;
+                }
                 deficitTotal += Math.max(0,
                         reclaimTarget[i] - base[i]);
             }
             if (deficitTotal <= EPS) {
-                return;
+                continue;
             }
             double[] keep = new double[n];
             double roomTotal = 0;
@@ -991,8 +1031,11 @@ public final class ReportColumnLayout {
                 keep[i] = Math.max(min[i], Math.max(
                         column.headerFloorMm(), Math.max(
                                 Math.min(40, authored[i] * 0.55),
-                                headerKeepMm(column,
-                                        authored[i]))));
+                                // Money phase (FE mirror): wrappable
+                                // header keep does not outrank money.
+                                phase == 0 && overflowMins ? 0
+                                        : headerKeepMm(column,
+                                                authored[i]))));
                 if (column.explicitMin()) {
                     keep[i] = Math.max(keep[i], column.minMm());
                 }
@@ -1006,6 +1049,9 @@ public final class ReportColumnLayout {
             }
             double grant = Math.min(deficitTotal, roomTotal);
             for (int i = 0; i < n; i++) {
+                if (phase <= 1 && (phase == 0) == headerRecipientOf[i]) {
+                    continue;
+                }
                 double deficit = Math.max(0,
                         reclaimTarget[i] - base[i]);
                 if (deficit > EPS) {
@@ -1019,6 +1065,7 @@ public final class ReportColumnLayout {
                     base[i] -= grant * room / roomTotal;
                 }
             }
+        }
         }
     }
 

@@ -1164,15 +1164,57 @@ export function solveTableLayout(
     // funding alone cannot do this when every column wants more
     // than authored (A5 invoice): pool is negative, tiered shrink
     // then only reaches the usable total and money stays narrow.
+    // Overflow-only relax: when hard mins alone exceed the
+    // usable width, wrapping-text headerKeep (one-line header
+    // preference) yields to its content floor so the header
+    // wraps instead of money ellipsising / OVERFLOW_CONTENT
+    // (A5 invoice). Feasible tables keep the header floor.
+    const moneyDesired = specs.reduce((a, sp, i) =>
+      a + (sp.priority === 0 ? target[i] : 0), 0);
+    const otherFloor = specs.reduce((a, sp) => a
+      + (sp.priority === 0 ? 0 : Math.max(
+        effectiveProfile!.get(sp.column.key)?.floorMm ?? 0,
+        effectiveProfile!.get(sp.column.key)?.headerFloorMm ?? 0,
+        sp.column.minWidth?.value ?? 0)), 0);
+    const overflowMins = specs.reduce((a, sp) => a + sp.min, 0)
+        > usableLeaves + EPS
+      && moneyDesired + otherFloor <= usableLeaves + EPS;
+    if (overflowMins) {
+      specs.forEach((spec) => {
+        if (spec.priority !== 2 || spec.column.fixed) return;
+        const content = effectiveProfile!.get(spec.column.key);
+        if (!content) return;
+        spec.min = Math.min(spec.min, Math.max(
+          content.floorMm, content.headerFloorMm ?? 0,
+          spec.column.minWidth?.value ?? 0));
+      });
+    }
+    // Money first (Report Gate: money funded first, no
+    // ellipsis): formatted columns reclaim donor width before
+    // header-only text recipients, which otherwise starve
+    // money when every column wants more than authored.
+    // Feasible tables keep the mixed proportional reclaim;
+    // money-first phases only under overflow (above).
+    for (const moneyPhase of overflowMins
+      ? [true, false] : [null]) {
     for (const donorTier of [2, 1]) {
       const recipient = (spec: Spec, i: number) =>
         !spec.column.fixed && target[i] > width[i]
-        && (spec.priority === 0
-          || ((effectiveProfile!.get(spec.column.key)?.headerMm ?? 0)
-            > width[i] && (effectiveProfile!.get(spec.column.key)
-              ?.headerMm ?? 0) < 45)
-          || (effectiveProfile!.get(spec.column.key)
-            ?.headerFitMm ?? 0) > width[i]);
+        && (moneyPhase === true
+          ? spec.priority === 0
+          : moneyPhase === false
+            ? spec.priority !== 0
+              && (((effectiveProfile!.get(spec.column.key)?.headerMm ?? 0)
+                > width[i] && (effectiveProfile!.get(spec.column.key)
+                  ?.headerMm ?? 0) < 45)
+              || (effectiveProfile!.get(spec.column.key)
+                ?.headerFitMm ?? 0) > width[i])
+            : spec.priority === 0
+              || ((effectiveProfile!.get(spec.column.key)?.headerMm ?? 0)
+                > width[i] && (effectiveProfile!.get(spec.column.key)
+                  ?.headerMm ?? 0) < 45)
+              || (effectiveProfile!.get(spec.column.key)
+                ?.headerFitMm ?? 0) > width[i]);
       const need = specs.reduce((total, spec, i) =>
         recipient(spec, i)
           ? total + target[i] - width[i] : total, 0);
@@ -1184,11 +1226,17 @@ export function solveTableLayout(
         if (spec.priority !== donorTier || spec.column.fixed
             || spec.column.allowShrink === false) return 0;
         const content = effectiveProfile!.get(spec.column.key);
-        const keepBound = Math.max(spec.min,
+        // spec.min embeds headerKeep; money phase recomputes
+        // the keep bound without it (see below).
+        const keepBound = Math.max(moneyPhase && overflowMins ? 0 : spec.min,
           content?.floorMm ?? 0, content?.headerFloorMm ?? 0,
           spec.column.minWidth?.value ?? 0,
           Math.min(authoredWidths[i] * 0.55, 40),
-          headerKeepMm(content, authoredWidths[i]));
+          // Money phase: a wrappable one-line header does not
+          // outrank money digits (no ellipsis); header keep
+          // only bounds the header phase.
+          moneyPhase && overflowMins ? 0
+            : headerKeepMm(content, authoredWidths[i]));
         return Math.max(0, width[i] - keepBound);
       });
       const capacity = donorRoom.reduce((a, b) => a + b, 0);
@@ -1204,6 +1252,7 @@ export function solveTableLayout(
           width[i] += moved * (target[i] - width[i]) / need;
         }
       });
+    }
     }
     let pool = usableLeaves
       - width.reduce((a, b) => a + b, 0);
