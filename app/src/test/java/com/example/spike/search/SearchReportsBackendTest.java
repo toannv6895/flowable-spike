@@ -228,11 +228,11 @@ class SearchReportsBackendTest {
         ok(put("/api/search/variable-extractors/case/" + caseKey),
                 "olivia", DESIGNER, tenant,
                 "{\"variables\":[\"customerName\"]}");
-        String secret = "secretToken" + suffix;
+        String hiddenToken = "secretToken" + suffix;
         startCase(caseKey, Map.of("customerName", "Dana Le",
-                "secretNote", secret));
+                "secretNote", hiddenToken));
         JsonNode bySecret = ok(get("/api/search/work")
-                .param("q", secret), "olivia", WORK, tenant);
+                .param("q", hiddenToken), "olivia", WORK, tenant);
         assertThat(bySecret.path("total").asInt()).isZero();
         JsonNode byName = awaitSearchTotal(() -> get("/api/search/work")
                 .param("q", "dana").param("type", "case"),
@@ -280,7 +280,7 @@ class SearchReportsBackendTest {
         ok(post("/api/search/index/rebuild"), "olivia", DESIGNER,
                 tenant, null);
         JsonNode secretNow = ok(get("/api/search/work")
-                .param("q", secret), "olivia", WORK, tenant);
+                .param("q", hiddenToken), "olivia", WORK, tenant);
         assertThat(secretNow.path("total").asInt()).isZero();
         JsonNode nameNow = ok(get("/api/search/work")
                 .param("q", "dana").param("type", "case"),
