@@ -117,6 +117,31 @@ public class JdbcReportPolicyStore implements ReportPolicyStore {
 
     @Override
     @Transactional
+    public boolean upsertDraftIfHash(StoredDefinition draft,
+                                     String actorId, Instant now,
+                                     String expectedHash) {
+        if (expectedHash == null || expectedHash.isBlank()) {
+            upsertDraft(draft, actorId, now);
+            return true;
+        }
+        // L59: hash predicate inside the UPDATE = atomic CAS; two
+        // writers basing on the same hash cannot both match.
+        int updated = jdbc.update(
+                "update report_designer_definition set "
+                        + "definition_json = ?, "
+                        + "content_hash = ?, updated_at = ?, "
+                        + "updated_by = ? "
+                        + "where tenant_id = ? and report_key = ? "
+                        + "and status = 'draft' and version = ? "
+                        + "and content_hash = ?",
+                jsonParam(draft.definition()), draft.contentHash(),
+                Timestamp.from(now), actorId, draft.tenantId(),
+                draft.reportKey(), draft.version(), expectedHash);
+        return updated == 1;
+    }
+
+    @Override
+    @Transactional
     public boolean markPublished(StoredDefinition published,
                                  String actorId, Instant now) {
         // Claim the exact draft first. The partial unique index

@@ -1,6 +1,7 @@
 package com.example.spike.report.infrastructure;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -116,6 +117,38 @@ class JdbcReportPolicyStoreTest {
         assertTrue(store.findPublished("tenant-b", "hoa-don")
                 .isEmpty());
         assertEquals(0, store.maxVersion("tenant-b", "hoa-don"));
+    }
+
+    @Test
+    void draftCasOnlyOneWriterOnSameHashWins() {
+        // L59 seeded pairwise: hai writer cùng dựa trên hash A,
+        // writer đầu thắng (hash B), writer sau CAS phải false và
+        // bản thắng còn nguyên; hash đúng hiện tại thì qua.
+        Instant now = Instant.now();
+        var base = new ReportPolicyStore.StoredDefinition(
+                "tenant-a", "hoa-don", 1, "draft",
+                Map.of("key", "hoa-don", "name", "base"), "hash-a");
+        store.upsertDraft(base, "user-a", now);
+        var winner = new ReportPolicyStore.StoredDefinition(
+                "tenant-a", "hoa-don", 1, "draft",
+                Map.of("key", "hoa-don", "name", "winner"), "hash-b");
+        var loser = new ReportPolicyStore.StoredDefinition(
+                "tenant-a", "hoa-don", 1, "draft",
+                Map.of("key", "hoa-don", "name", "loser"), "hash-c");
+        assertTrue(store.upsertDraftIfHash(winner, "user-a", now,
+                "hash-a"));
+        assertFalse(store.upsertDraftIfHash(loser, "user-b", now,
+                "hash-a"));
+        assertEquals("winner", store.findDraft("tenant-a", "hoa-don")
+                .orElseThrow().definition().get("name"));
+        assertTrue(store.upsertDraftIfHash(loser, "user-b", now,
+                "hash-b"));
+        // Tenant khác không CAS được vào bản nháp này.
+        var cross = new ReportPolicyStore.StoredDefinition(
+                "tenant-b", "hoa-don", 1, "draft",
+                Map.of("key", "hoa-don", "name", "cross"), "hash-d");
+        assertFalse(store.upsertDraftIfHash(cross, "user-x", now,
+                "hash-c"));
     }
 
     @Test

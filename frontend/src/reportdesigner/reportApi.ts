@@ -253,7 +253,9 @@ export async function replaceReportAcl(
   return Array.isArray(body.entries) ? body.entries : entries;
 }
 
-export type ReportVersionInfo = { version: number; status: string };
+export type ReportVersionInfo = {
+  version: number; status: string; contentHash?: string;
+};
 
 /** Parse the versions payload defensively: malformed entries are
  *  dropped, never rendered as fake history. */
@@ -261,10 +263,13 @@ export function parseReportVersions(body: unknown): ReportVersionInfo[] {
   const versions = (body as { versions?: unknown })?.versions;
   if (!Array.isArray(versions)) return [];
   return versions.flatMap((v) => {
-    const item = v as { version?: unknown; status?: unknown };
+    const item = v as {
+      version?: unknown; status?: unknown; contentHash?: unknown };
     return typeof item?.version === "number"
       ? [{ version: item.version,
-          status: typeof item.status === "string" ? item.status : "" }]
+          status: typeof item.status === "string" ? item.status : "",
+          ...(typeof item.contentHash === "string"
+            ? { contentHash: item.contentHash } : {}) }]
       : [];
   });
 }

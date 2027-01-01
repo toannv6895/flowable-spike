@@ -191,6 +191,16 @@ export function ReportModelEditor({ identity, model, saveTabId,
         setSavedJson(JSON.stringify(empty));
         toastApiError(e);
       });
+    // L59: seed precondition từ hash bản nháp đang lưu, để lần lưu
+    // đầu tiên trong phiên cũng bị chặn 409 nếu người khác đã lưu
+    // chen từ lúc mở (trước đây hash chỉ có sau lần lưu đầu).
+    fetchReportVersions(identity, model.refKey)
+      .then((versions) => {
+        if (cancelled || draftHashRef.current) return;
+        const draft = versions.find((v) => v.status === "draft");
+        if (draft?.contentHash) draftHashRef.current = draft.contentHash;
+      })
+      .catch(() => undefined);
     recordBuilderApi.listTypes(identity)
       .then((defs) => {
         if (cancelled) return;
