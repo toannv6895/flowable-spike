@@ -1579,14 +1579,14 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 </span>
               </Btn>
             </span>
-            <span className="design-model-tablist" role="tablist"
+            <span className="design-model-tablist" role="group"
               aria-label={tr('design.openModels')}>
             {openTabs.map((model) => (
               <span key={tabId(model)}
                 className={`design-model-tab${selected && tabId(selected) === tabId(model) ? ' active' : ''}`}>
-                <Btn variant="ghost" role="tab" title={model.name}
+                <Btn variant="ghost" title={model.name}
                   aria-label={model.name}
-                  aria-selected={Boolean(selected && tabId(selected) === tabId(model))}
+                  aria-current={Boolean(selected && tabId(selected) === tabId(model)) || undefined}
                   onClick={() => openModel(model)}>
                   <span aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
                   <span className="design-model-tab-name">{model.name}</span>

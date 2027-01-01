@@ -146,3 +146,14 @@ describe('accessibility audit harness', () => {
     }
   });
 });
+
+describe('R94 contrast/perf gate', () => {
+  it('chữ phụ/placeholder/fx đạt AA, content-visibility danh sách dài', () => {
+    expect(contrastRatio('#6b6b6b', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio('#757575', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    const css = readFileSync('src/styles.css', 'utf8');
+    expect(css).toContain('.builder-prop-head-meta,.builder-properties .muted{color:#6b6b6b}');
+    expect(css).toContain('content-visibility:auto');
+    expect(css).toContain('@media (prefers-reduced-motion:reduce)');
+  });
+});

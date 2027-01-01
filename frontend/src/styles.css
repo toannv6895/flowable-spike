@@ -8683,3 +8683,17 @@ th,td{border-bottom:1px solid var(--a-divider)}
 .builder-tooltip-icon{display:inline-flex;align-items:center;margin-left:5px;color:var(--ds-text-muted);cursor:help;vertical-align:-1px}
 .builder-tooltip-icon:hover{color:var(--ds-primary)}
 .builder-mock-row{display:inline-flex;align-items:center;align-self:flex-start}
+
+/* R94 a11y/perf: chữ phụ/placeholder/fx đạt AA trên trắng
+   (#6b6b6b 5,33:1, #757575 4,61:1 thay #8a8a8a/#b3b3b3);
+   danh sách dài bỏ qua render ngoài viewport. */
+.builder-prop-head-meta,.builder-properties .muted{color:#6b6b6b}
+.builder-properties input::placeholder,.builder-properties textarea::placeholder,
+input::placeholder,textarea::placeholder{color:#757575;opacity:1}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset,
+.builder-properties .builder-prop-gutter{color:#6b6b6b}
+.form-builder-root .builder-prop-section .builder-prop-chevron{color:#6b6b6b}
+.builder-palette-tile,.ant-table-tbody>tr{content-visibility:auto;contain-intrinsic-size:auto 40px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
+}

@@ -1739,9 +1739,9 @@ export function FormBuilder({
               onExpand={() => setLeftCollapsed(false)} />
           ) : (
           <ScrollCue chip={false} className="builder-palette" label={tr('formBuilder.palette')}>
-            <div className="builder-left-tabs" role="tablist" aria-label={tr('formBuilder.paletteOrStructureTree')}>
-              <Btn variant="ghost" role="tab" aria-selected={leftTab === 'palette'} className={`builder-left-tab${leftTab === 'palette' ? ' active' : ''}`} onClick={() => setLeftTab('palette')}>{tr('formBuilder.palette')}</Btn>
-              <Btn variant="ghost" role="tab" aria-selected={leftTab === 'tree'} className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`} onClick={() => setLeftTab('tree')}>{tr('formBuilder.tree')}</Btn>
+            <div className="builder-left-tabs" role="group" aria-label={tr('formBuilder.paletteOrStructureTree')}>
+              <Btn variant="ghost" aria-pressed={leftTab === 'palette'} className={`builder-left-tab${leftTab === 'palette' ? ' active' : ''}`} onClick={() => setLeftTab('palette')}>{tr('formBuilder.palette')}</Btn>
+              <Btn variant="ghost" aria-pressed={leftTab === 'tree'} className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`} onClick={() => setLeftTab('tree')}>{tr('formBuilder.tree')}</Btn>
               <Btn variant="ghost" className="builder-left-tab builder-left-settings" aria-label={tr('formBuilder.formSettings')} title={tr('formBuilder.formSettings')} onClick={() => setSettingsOpen(true)}><SettingOutlined aria-hidden /></Btn>
             </div>
             {leftTab === 'tree' ? (
