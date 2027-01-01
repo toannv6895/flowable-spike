@@ -36,10 +36,17 @@ import {
   defaultDataPresetId,
   searchDataPresets,
   STARTER_BLOCKS,
+  basicPaletteItems,
+  variantPresetsFor,
+  currentVariantId,
+  applyVariantPreset,
+  searchVariantPresets,
   instantiateBlock,
   makeCustomBlock,
 } from './builder';
-import { FormComponent, FormSchema } from './schema';
+import {
+  effectiveComponentType, FormComponent, FormSchema,
+} from './schema';
 import { validateValue } from './validation';
 
 const text = (id: string, variable: string): FormComponent => ({
@@ -693,9 +700,9 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
     }
   });
 
-  it('nhóm Nâng cao Form đủ 8, Page 7 (không có userEventListenerButton)', () => {
+  it('nhóm Nâng cao Form/Page đủ 8 (R47 thêm richText/chatThread/a11yToolbar)', () => {
     expect(advancedPaletteItems('form')).toHaveLength(8);
-    expect(advancedPaletteItems('page')).toHaveLength(7);
+    expect(advancedPaletteItems('page')).toHaveLength(8);
     expect(advancedPaletteItems('form').map((item) => item.type))
       .toContain('codeEditor');
   });
@@ -703,8 +710,8 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
   it('R44 Nghiệp vụ riêng, không lẫn Phổ biến, đủ 98 Page/96 Form', () => {
     expect(paletteFor('page')).toHaveLength(98);
     expect(paletteFor('form')).toHaveLength(96);
-    expect(businessPaletteItems('page')).toHaveLength(28);
-    expect(businessPaletteItems('form')).toHaveLength(27);
+    expect(businessPaletteItems('page')).toHaveLength(24);
+    expect(businessPaletteItems('form')).toHaveLength(23);
     for (const modelType of ['form', 'page'] as const) {
       expect(popularPaletteItems(modelType)
         .some((item) => isBusinessPaletteType(item.type))).toBe(false);
@@ -902,5 +909,78 @@ describe('R45 preset validation có hiệu lực runtime', () => {
     expect(validateValue(amount, 500000, {}, 'vi').length)
       .toBeGreaterThan(0);
     expect(validateValue(amount, 250000000, {}, 'vi')).toEqual([]);
+  });
+});
+
+
+describe('builder: R47 variant ở properties, palette Cơ bản gọn', () => {
+  it('ẩn variant select/button/table/chart/panel khỏi palette', () => {
+    for (const type of ['lookup', 'tagbox', 'treeSelect',
+      'dataObjectSelect', 'serviceModelSelect', 'actionButton',
+      'createInstanceButton', 'userEventListenerButton',
+      'expressionButton', 'serviceButton', 'queryTable',
+      'gridData', 'dataObjectTable', 'serviceModelTable',
+      'miniChart', 'sidePanel'] as const) {
+      expect(PALETTE_HIDDEN_TYPES).toContain(type);
+      // Type cũ vẫn tạo/render được (legacy definition).
+      expect(createComponent(type, []).type).toBe(type);
+    }
+    // Nâng cao thật chuyển khỏi Cơ bản sang Nâng cao.
+    for (const type of ['richText', 'chatThread',
+      'a11yToolbar'] as const) {
+      expect(isAdvancedPaletteType(type)).toBe(true);
+      expect(basicPaletteItems('form').map((i) => i.type))
+        .not.toContain(type);
+    }
+    // Tile Cơ bản: Form 49 -> 37, Page 51 -> 39.
+    expect(basicPaletteItems('form')).toHaveLength(37);
+    expect(basicPaletteItems('page')).toHaveLength(39);
+  });
+  it('áp variant không đổi type gốc, không ghi đè nhãn tự sửa', () => {
+    const select = createComponent('select', []);
+    const lookupPatch = applyVariantPreset(select, 'selectLookup');
+    expect(lookupPatch.type).toBeUndefined();
+    expect(lookupPatch.lookup?.serverSearch).toBe(true);
+    const lookup = { ...select, ...lookupPatch };
+    expect(currentVariantId(lookup)).toBe('selectLookup');
+    expect(effectiveComponentType(lookup)).toBe('lookup');
+    const custom = { ...lookup, label: { vi: 'Tỉnh của tôi', en: 'My province' } };
+    const treePatch = applyVariantPreset(custom, 'selectTree');
+    expect(treePatch.label).toBeUndefined();
+    expect(treePatch.lookup).toBeUndefined();
+    expect(effectiveComponentType({ ...custom, ...treePatch }))
+      .toBe('treeSelect');
+    const button = createComponent('button', []);
+    const create = { ...button,
+      ...applyVariantPreset(button, 'buttonCreateInstance') };
+    expect(create.type).toBe('button');
+    expect(currentVariantId(create)).toBe('buttonCreateInstance');
+    const table = createComponent('datatable', []);
+    const query = { ...table,
+      ...applyVariantPreset(table, 'tableQuery') };
+    expect(effectiveComponentType(query)).toBe('queryTable');
+    const chart = createComponent('chart', []);
+    expect(effectiveComponentType({ ...chart,
+      ...applyVariantPreset(chart, 'chartMini') })).toBe('miniChart');
+    const panel = createComponent('panel', []);
+    expect(effectiveComponentType({ ...panel,
+      ...applyVariantPreset(panel, 'panelSide') })).toBe('sidePanel');
+    expect(variantPresetsFor('select').map((p) => p.id)).toEqual([
+      'selectStatic', 'selectLookup', 'selectDataObject',
+      'selectService', 'selectTree', 'selectTags']);
+  });
+  it('tìm kiếm đồng nghĩa ra control gốc kèm variant đặt sẵn', () => {
+    expect(searchVariantPresets('tra cứu')[0]?.id).toBe('selectLookup');
+    expect(searchVariantPresets('cây')[0]?.id).toBe('selectTree');
+    expect(searchVariantPresets('tạo hồ sơ')[0]?.id)
+      .toBe('buttonCreateInstance');
+    expect(searchVariantPresets('bảng dữ liệu')[0]?.baseType)
+      .toBe('datatable');
+    const found = createPresetComponent(
+      searchVariantPresets('tra cứu')[0].id, []);
+    expect(found.type).toBe('select');
+    expect(found.lookup?.minChars).toBe(1);
+    expect(found.datasource && 'type' in found.datasource
+      ? found.datasource.type : undefined).toBe('static');
   });
 });

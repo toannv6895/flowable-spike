@@ -88,6 +88,10 @@ import {
   defaultDataPresetId,
   searchDataPresets,
   applyDataPreset,
+  variantPresetsFor,
+  currentVariantId,
+  applyVariantPreset,
+  searchVariantPresets,
   createPresetComponent,
   isPaletteHiddenType,
   STARTER_BLOCKS,
@@ -117,6 +121,7 @@ import {
   Datasource,
   FormComponent,
   FormSchema,
+  effectiveComponentType,
   isContainerComponent,
   isDisplayComponent,
   layoutOffset,
@@ -233,6 +238,19 @@ const LOCAL_CSS = `
   .form-builder-root .builder-layout>.scroll-cue-wrap>.builder-properties{
     max-height:70dvh}
 }
+.form-builder-root .builder-prop-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.form-builder-root .builder-prop-search{margin-bottom:8px}
+.form-builder-root .builder-prop-sections{display:flex;flex-direction:column}
+.form-builder-root .builder-prop-section{display:flex;align-items:center;gap:6px;width:100%;justify-content:flex-start;font-weight:600;padding:8px 2px;border-top:1px solid var(--ds-border,#e5e7eb)}
+.form-builder-root .builder-prop-section span:last-child{margin-left:auto}
+.form-builder-root .builder-prop-section-body{padding:4px 0 10px}
+.form-builder-root .builder-prop-fx-row{display:flex;gap:6px;align-items:center}
+.form-builder-root .builder-prop-fx-row>*:first-child{flex:1;min-width:0}
+.form-builder-root .builder-prop-fx-btn{font-style:italic;font-weight:700;min-width:30px}
+.form-builder-root .builder-prop-fx-btn.active{color:var(--ds-primary,#2563eb)}
+.form-builder-root .builder-prop-segmented{display:flex;gap:0}
+.form-builder-root .builder-prop-segmented button{flex:1}
+.form-builder-root .builder-prop-error{color:var(--ds-danger,#dc2626);font-size:12px;margin-top:4px}
 @media (max-width:640px){
   .form-builder-root .builder-topbar{gap:8px;padding:8px;max-width:100%}
   .form-builder-root .builder-topbar-title{flex:0 1 auto;min-width:0}
@@ -381,7 +399,15 @@ export function FormBuilder({
       .forEach((field) => {
         const text = foldProp(
           field.querySelector('label')?.textContent ?? '');
-        field.style.display = !q || text.includes(q) ? '' : 'none';
+        // R47: tìm theo section (Sự kiện/Dữ liệu...) hiện cả
+        // section khớp, không chỉ hàng có nhãn chứa từ khoá.
+        const body = field.closest('.builder-prop-section-body');
+        const header = body?.previousElementSibling;
+        const sectionText = header?.classList
+          .contains('builder-prop-section')
+          ? foldProp(header.textContent ?? '') : '';
+        field.style.display = !q || text.includes(q)
+          || sectionText.includes(q) ? '' : 'none';
       });
   }, [propQuery, selectedId]);
   const selected = findComponent(schema.components, selectedId);
@@ -1190,10 +1216,14 @@ export function FormBuilder({
   // primitive đã đặt Loại tương ứng ở properties.
   const presetBaseName = (type: ComponentType) => locale === 'en'
     ? ({ text: 'Input', number: 'Number input', date: 'Date',
-        select: 'Select' } as Partial<Record<ComponentType, string>>)[type]
+        select: 'Select', button: 'Button', datatable: 'Table',
+        chart: 'Chart', panel: 'Panel',
+      } as Partial<Record<ComponentType, string>>)[type]
       ?? type
     : ({ text: 'Ô nhập', number: 'Ô số', date: 'Ngày',
-        select: 'Chọn một' } as Partial<Record<ComponentType, string>>)[type]
+        select: 'Chọn một', button: 'Nút', datatable: 'Bảng',
+        chart: 'Biểu đồ', panel: 'Khung nhóm',
+      } as Partial<Record<ComponentType, string>>)[type]
       ?? type;
   const renderPresetTile = (preset: ReturnType<typeof searchDataPresets>[number]) => {
     const tileLabel = `${presetBaseName(preset.baseType)} — ${
@@ -1504,22 +1534,33 @@ export function FormBuilder({
               );
             })}
             {paletteQuery.trim()
-              && searchDataPresets(paletteQuery).length > 0 && (
+              && [...searchDataPresets(paletteQuery),
+                ...searchVariantPresets(paletteQuery).filter((preset) =>
+                  modelType === 'page'
+                  || preset.baseType !== 'datatable')].length > 0 && (
               <div className="builder-palette-group builder-palette-presets">
                 <div className="builder-palette-group-title builder-palette-section-title">
                   <span>{tr('formBuilder.dataPreset')}</span>
                   <span className="muted">
-                    ({searchDataPresets(paletteQuery).length})</span>
+                    ({[...searchDataPresets(paletteQuery),
+                      ...searchVariantPresets(paletteQuery).filter(
+                        (preset) => modelType === 'page'
+                          || preset.baseType !== 'datatable')].length})</span>
                 </div>
                 <div className="builder-palette-grid">
-                  {searchDataPresets(paletteQuery).map(renderPresetTile)}
+                  {[...searchDataPresets(paletteQuery),
+                    ...searchVariantPresets(paletteQuery).filter(
+                      (preset) => modelType === 'page'
+                        || preset.baseType !== 'datatable')]
+                    .map(renderPresetTile)}
                 </div>
               </div>
             )}
             {searchPalette(paletteQuery, modelType)
               .filter((item) => !isPaletteHiddenType(item.type))
               .length === 0
-              && searchDataPresets(paletteQuery).length === 0 && (
+              && searchDataPresets(paletteQuery).length === 0
+              && searchVariantPresets(paletteQuery).length === 0 && (
               <div className="builder-palette-nomatch" role="status">
                 <p className="muted" style={{ fontSize: 12, margin: 0 }}>
                   {tr('formBuilder.noMatchFor')}{paletteQuery}”.
@@ -1676,6 +1717,7 @@ export function FormBuilder({
                 }}
                 onChange={(event) => setPropQuery(event.target.value)}  />
               <PropertyPanel
+                propQuery={propQuery}
                 paletteMode={paletteMode}
                 identity={identity}
                 locale={locale}
@@ -3641,7 +3683,8 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
   </>);
 }
 
-function PropertyPanel({ paletteMode, identity, locale, component, components, variables, onPatch }: {
+function PropertyPanel({ propQuery, paletteMode, identity, locale, component, components, variables, onPatch }: {
+  propQuery: string;
   paletteMode: PaletteMode;
   identity: Identity;
   locale: Locale;
@@ -3656,11 +3699,19 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
     'serviceModelSelect', 'lookup', 'tagbox', 'treeSelect', 'masked',
     'currency', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
     'codeEditor', 'chatThread'].includes(component.type);
-  const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style' | 'validation' | 'event'>('basic');
-  // Chế độ palette lái tab inspector: bật Nâng cao ở panel trái thì
-  // mục Nâng cao bên phải mở theo (và ngược lại), thay đổi thấy rõ.
+  // R47 panel properties kiểu Appsmith Content/Style + SurveyJS
+  // Property Grid: hai tab lớn Nội dung/Giao diện, section
+  // accordion theo thứ tự dùng nhiều trước, tìm property theo tên
+  // hiển thị + tên kỹ thuật. Chỉ section liên quan mới hiện.
+  const [bigTab, setBigTab] = useState<'content' | 'style'>('content');
+  const [openSections, setOpenSections] = useState<Set<string>>(
+    () => new Set(['basic']));
+  const [fxLabel, setFxLabel] = useState(false);
   useEffect(() => {
-    setPropTab(paletteMode === 'advanced' ? 'advanced' : 'basic');
+    if (paletteMode === 'advanced') {
+      setBigTab('content');
+      setOpenSections((prev) => new Set([...prev, 'advanced']));
+    }
   }, [paletteMode]);
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
     'masterDetail', 'gridData', 'dataObjectSelect', 'serviceModelSelect',
@@ -3674,15 +3725,79 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
     || ['kanban', 'calendar', 'allocationPanel', 'record']
       .includes(component.type);
   const showValidationTab = !display;
-  useEffect(() => {
-    if ((propTab === 'datasource' && !showDatasourceTab)
-      || (propTab === 'validation' && !showValidationTab)) {
-      setPropTab('basic');
+  type PropSectionId = 'basic' | 'datasource' | 'validation'
+    | 'condition' | 'event' | 'layout' | 'advanced';
+  const propSections: Array<{
+    id: PropSectionId; label: string; keywords: string; order: number;
+  }> = [
+    { id: 'basic', label: tr('formBuilder.sectionGeneral'),
+      keywords: 'loai type nhan label bien variable placeholder mac dinh default nguon du lieu hanh dong action kieu',
+      order: 1 },
+    ...(showDatasourceTab ? [{ id: 'datasource' as const,
+      label: tr('formBuilder.datasource'),
+      keywords: 'nguon du lieu datasource lookup tra cuu autocomplete server phu thuoc depends label value field',
+      order: 2 }] : []),
+    ...(showValidationTab ? [{ id: 'validation' as const,
+      label: tr('formBuilder.validationTab'),
+      keywords: 'kiem tra validation bat buoc required pattern min max loi error',
+      order: 3 }] : []),
+    { id: 'condition', label: tr('common.condition'),
+      keywords: 'dieu kien condition hien khi visibleIf bat khi enableIf bat buoc khi requiredIf',
+      order: 4 },
+    { id: 'event', label: tr('formBuilder.event'),
+      keywords: 'su kien event trigger onChange onOpen onSearch onClick hanh dong action service gan assign',
+      order: 5 },
+    { id: 'layout', label: tr('formBuilder.sectionLayout'),
+      keywords: 'bo cuc layout do rong span offset vi tri nhan',
+      order: 6 },
+    { id: 'advanced', label: tr('common.advanced'),
+      keywords: 'nang cao advanced tooltip mo ta description tab order disabled',
+      order: 7 },
+  ];
+  const foldQuery = propQuery.trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const sectionMatches = (id: PropSectionId) => {
+    if (!foldQuery) return true;
+    const section = propSections.find((entry) => entry.id === id);
+    return Boolean(section
+      && (section.label.toLowerCase().includes(propQuery.trim().toLowerCase())
+        || section.keywords.includes(foldQuery)));
+  };
+  const sectionVisible = (id: PropSectionId) => bigTab === 'content'
+    && sectionMatches(id)
+    && (Boolean(foldQuery) || openSections.has(id));
+  const toggleSection = (id: PropSectionId) => setOpenSections((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const sectionHeader = (id: PropSectionId) => {
+    const section = propSections.find((entry) => entry.id === id);
+    if (!section || bigTab !== 'content' || !sectionMatches(id)) {
+      return null;
     }
-  }, [propTab, showDatasourceTab, showValidationTab]);
+    const configured = id !== 'layout'
+      && inspectorTabConfigured(component, id as 'basic');
+    const open = Boolean(foldQuery) || openSections.has(id);
+    return (
+      <Btn variant="ghost" key={id}
+        className="builder-prop-section"
+        style={{ order: section.order * 2 }}
+        aria-expanded={open}
+        aria-label={configured
+          ? `${section.label} (${tr('formBuilder.configured')})`
+          : section.label}
+        onClick={() => toggleSection(id)}>
+        <span>{section.label}</span>
+        {configured && (
+          <span className="builder-prop-tab-dot" aria-hidden="true" />)}
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+      </Btn>
+    );
+  };
   return (
-    <div>
-      <p className="muted" style={{ marginTop: 0 }}>
+    <div className="builder-prop-panel">
+      <div className="builder-prop-head">
         <span className="badge">
           {canvasDisplayText(resolveLabel(component.label, locale), identity.user)
             || shortPaletteLabel(
@@ -3690,32 +3805,30 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
                 ?? { type: component.type, label: { vi: component.type, en: component.type } },
               locale)}
         </span>
+        <span className="builder-overview-item-type">
+          {shortPaletteLabel(
+            PALETTE.find((item) => item.type === component.type)
+              ?? { type: component.type, label: { vi: component.type, en: component.type } },
+            locale)} · {component.type}
+        </span>
         {display && <Hint text={tr('formBuilder.displayDoesNotBindAVariableInto')} />}
-      </p>
-      <div className="builder-prop-tabs" role="tablist" aria-label={tr('formBuilder.propertyGroup')}>
-        {([
-          ['basic', tr('formBuilder.basic')],
-          ...(showDatasourceTab
-            ? [['datasource', tr('formBuilder.datasource')]] : []),
-          ['condition', tr('common.condition')],
-          ...(showValidationTab
-            ? [['validation', tr('formBuilder.validationTab')]] : []),
-          ['event', tr('formBuilder.event')],
-          ['style', tr('formBuilder.display')],
-          ['advanced', tr('common.advanced')],
-        ] as Array<[typeof propTab, string]>).map(([id, label]) => {
-          const configured = inspectorTabConfigured(component, id);
-          return (
-          <Btn variant="ghost" key={id} role="tab" aria-selected={propTab === id}
-            aria-label={configured ? `${label} (${tr('formBuilder.configured')})` : label}
-            className={`builder-prop-tab${propTab === id ? ' active' : ''}`} onClick={() => setPropTab(id)}>
-            {label}
-            {configured && <span className="builder-prop-tab-dot" aria-hidden="true" />}
-          </Btn>
-          );
-        })}
       </div>
-      {propTab === 'basic' && (<>
+      <div className="builder-prop-tabs" role="tablist" aria-label={tr('formBuilder.propertyGroup')}>
+        {([['content', tr('formBuilder.propContent')],
+          ['style', tr('formBuilder.propStyle')]] as const).map(
+          ([id, label]) => (
+          <Btn variant="ghost" key={id} role="tab"
+            aria-selected={bigTab === id}
+            className={`builder-prop-tab${bigTab === id ? ' active' : ''}`}
+            onClick={() => setBigTab(id)}>
+            {label}
+          </Btn>
+          ))}
+      </div>
+      <div className="builder-prop-sections">
+      {sectionHeader('basic')}
+      {sectionVisible('basic') && (
+      <div className="builder-prop-section-body" style={{ order: 3 }}>
       {dataPresetsFor(component.type).length > 0 && (
         <div className="field builder-data-preset">
           <label htmlFor="prop-data-preset">
@@ -3736,6 +3849,52 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
               </option>
             ))}
           </SelectField>
+        </div>
+      )}
+      {/* R47: variant nguồn dữ liệu/hành động/kiểu của control gốc
+          (select/button/table/chart/panel) — không còn tile type
+          riêng ở palette, cấu hình ở đây như SurveyJS/Appsmith. */}
+      {variantPresetsFor(component.type).length > 0 && (
+        <div className="field builder-variant-preset">
+          <label htmlFor="prop-variant-preset">
+            {component.type === 'button'
+              ? tr('formBuilder.variantAction')
+              : component.type === 'chart'
+                || component.type === 'panel'
+                ? tr('formBuilder.variantKind')
+                : tr('formBuilder.variantSource')}
+            <Hint text={tr('formBuilder.variantHint')} />
+          </label>
+          {variantPresetsFor(component.type).length <= 2 ? (
+            <div className="builder-prop-segmented" role="group"
+              aria-label={tr('formBuilder.variantKind')}>
+              {variantPresetsFor(component.type).map((preset) => (
+                <Btn key={preset.id} variant="ghost" size="sm"
+                  aria-pressed={currentVariantId(component) === preset.id}
+                  className={currentVariantId(component) === preset.id
+                    ? 'active' : ''}
+                  onClick={() => onPatch(applyVariantPreset(
+                    component, preset.id))}>
+                  {resolveLabel(preset.label, locale)}
+                </Btn>
+              ))}
+            </div>
+          ) : (
+          <SelectField id="prop-variant-preset"
+            value={currentVariantId(component)}
+            onChange={(event) => {
+              if (event.target.value) {
+                onPatch(applyVariantPreset(
+                  component, event.target.value));
+              }
+            }}>
+            {variantPresetsFor(component.type).map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {resolveLabel(preset.label, locale)}
+              </option>
+            ))}
+          </SelectField>
+          )}
         </div>
       )}
       {(!display || component.type === 'progress'
@@ -3962,10 +4121,30 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
       )}
       <div className="field">
         <label htmlFor="prop-label">{tr('common.label')}<Hint text={tr('formBuilder.labelShownToUsersOneTextFor')} /></label>
-        <TextField id="prop-label" value={singleTextValue(component.label)}
-          onChange={(event) => onPatch({
-            label: withSingleText(event.target.value),
-          })}  />
+        <div className="builder-prop-fx-row">
+          <TextField id="prop-label"
+            list={fxLabel ? 'prop-fx-vars' : undefined}
+            placeholder={fxLabel ? '{{variable}}' : undefined}
+            value={singleTextValue(component.label)}
+            onChange={(event) => onPatch({
+              label: withSingleText(event.target.value),
+            })}  />
+          <Btn variant="ghost" size="sm"
+            className={`builder-prop-fx-btn${fxLabel ? ' active' : ''}`}
+            aria-pressed={fxLabel}
+            aria-label={tr('formBuilder.propFx')}
+            title={tr('formBuilder.propFxHint')}
+            onClick={() => setFxLabel((value) => !value)}>
+            fx
+          </Btn>
+        </div>
+        {fxLabel && (
+          <datalist id="prop-fx-vars">
+            {variables.map((variable) => (
+              <option key={variable} value={`{{${variable}}}`} />
+            ))}
+          </datalist>
+        )}
       </div>
       <div className="field">
         <label htmlFor="prop-accessibility-text">{tr('field.accessibilityText')}<Hint text={tr('field.accessibilityTextHint')} /></label>
@@ -4039,8 +4218,10 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
         <AttachmentPropertyEditor identity={identity}
           component={component} onPatch={onPatch} />
       )}
-      </>)}
-      {propTab === 'datasource' && (<>
+      </div>)}
+      {sectionHeader('datasource')}
+      {sectionVisible('datasource') && (
+      <div className="builder-prop-section-body" style={{ order: 5 }}>
         {supportsRecordBinding(component.type) && (
           <RecordBindingEditor identity={identity} locale={locale}
             component={component} variables={variables}
@@ -4060,7 +4241,7 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
             onPatch={onPatch} />
         ) : hasDatasource ? (
           <DatasourceEditor identity={identity} component={component}
-            onPatch={onPatch} />
+            variables={variables} onPatch={onPatch} />
         ) : !supportsRecordBinding(component.type)
           && component.type !== 'kanban'
           && component.type !== 'calendar'
@@ -4070,8 +4251,10 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
             <Hint text={tr('formBuilder.availableOnSelectRadioCheckboxGroupMultiSelectData')} />
           </p>
         ) : null)}
-      </>)}
-      {propTab === 'basic' && (<>
+      </div>)}
+      {sectionHeader('layout')}
+      {sectionVisible('layout') && (
+      <div className="builder-prop-section-body" style={{ order: 13 }}>
       {component.type === 'subform' && (
         <div className="field">
           <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.repeat')} checked={Boolean(component.repeat)} onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
@@ -4206,11 +4389,13 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
           </div>
         </div>
       </div>
-      </>)}
-      {propTab === 'style' && (
+      </div>)}
+      {bigTab === 'style' && (
         <StyleEditor component={component} onPatch={onPatch} />
       )}
-      {propTab === 'advanced' && (<>
+      {sectionHeader('advanced')}
+      {sectionVisible('advanced') && (
+      <div className="builder-prop-section-body" style={{ order: 15 }}>
       <div className="grid-2">
         <div className="field">
           <label htmlFor="prop-tooltip">{tr('formBuilder.tooltip')}<Hint text={tr('formBuilder.showAIconNextToTheLabel')} /></label>
@@ -4260,16 +4445,24 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
               })} /> <Hint text={tr('formBuilder.notIncludedInTheSubmitPayload')} /></span>
         )}
       </div>
-      </>)}
-      {propTab === 'validation' && (
+      </div>)}
+      {sectionHeader('validation')}
+      {sectionVisible('validation') && (
+      <div className="builder-prop-section-body" style={{ order: 7 }}>
         <ValidationEditor component={component} onPatch={onPatch} />
+      </div>
       )}
-      {propTab === 'event' && (
+      {sectionHeader('event')}
+      {sectionVisible('event') && (
+      <div className="builder-prop-section-body" style={{ order: 11 }}>
         <EventEditor identity={identity} locale={locale}
           component={component} components={components}
           variables={variables} onPatch={onPatch} />
+      </div>
       )}
-      {propTab === 'condition' && (<>
+      {sectionHeader('condition')}
+      {sectionVisible('condition') && (
+      <div className="builder-prop-section-body" style={{ order: 9 }}>
       <ConditionEditor title={tr('formBuilder.showWhen')} hint={tr('formBuilder.hintVisibleWhen')} condition={component.visibleWhen}
         variables={variables}
         onChange={(condition) => onPatch({ visibleWhen: condition })} />
@@ -4281,11 +4474,11 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
           condition={component.requiredWhen} variables={variables}
           onChange={(condition) => onPatch({ requiredWhen: condition })} />
       )}
-      </>)}
+      </div>)}
       {/* R43 thẻ tóm tắt cuối inspector: đáy panel khi chọn element
           có thông tin thật từ schema (loại/độ rộng/biến/bắt buộc)
           thay khoảng trống, ít chữ dạng chip. */}
-      <div className="builder-selected-summary"
+      <div className="builder-selected-summary" style={{ order: 17 }}
         aria-label={tr('formBuilder.selectedSummary')}>
         <span className="builder-selected-summary-title">
           {tr('formBuilder.selectedSummary')}
@@ -4313,6 +4506,7 @@ function PropertyPanel({ paletteMode, identity, locale, component, components, v
             </span>
           )}
         </span>
+      </div>
       </div>
     </div>
   );
@@ -5620,9 +5814,10 @@ function P0GridPropertyEditor({ component, onPatch }: {
   );
 }
 
-function DatasourceEditor({ identity, component, onPatch }: {
+function DatasourceEditor({ identity, component, variables, onPatch }: {
   identity: Identity;
   component: FormComponent;
+  variables?: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const datasource = normalizeDatasource(component.datasource);
@@ -5791,6 +5986,56 @@ function DatasourceEditor({ identity, component, onPatch }: {
           </div>
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
           <Hint text={tr('formBuilder.fixedParametersIfAnyAreEditedVia')} />
+        </div>
+      )}
+      {/* R47 tra cứu/autocomplete kiểu SurveyJS choicesByUrl +
+          Appsmith server-side filtering: tìm phía server, ký tự
+          tối thiểu, phụ thuộc trường cha (tỉnh -> huyện). */}
+      {component.type === 'select' && (
+        <div style={{ marginTop: 8 }}>
+          <CheckboxField className="builder-check builder-check-mb8"
+            label={tr('formBuilder.lookupServerSearch')}
+            checked={Boolean(component.lookup?.serverSearch)}
+            onChange={(event) => onPatch({
+              lookup: { ...component.lookup,
+                serverSearch: event.target.checked || undefined },
+            })} />
+          {component.lookup?.serverSearch && (<>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="prop-lookup-min-chars">
+                {tr('formBuilder.lookupMinChars')}</label>
+              <TextField id="prop-lookup-min-chars" type="number"
+                min={0} max={10}
+                value={component.lookup?.minChars ?? ''}
+                onChange={(event) => onPatch({
+                  lookup: { ...component.lookup,
+                    minChars: event.target.value
+                      ? Number(event.target.value) : undefined },
+                })} />
+            </div>
+            <div className="field">
+              <label htmlFor="prop-lookup-depends">
+                {tr('formBuilder.lookupDependsOn')}</label>
+              <SelectField id="prop-lookup-depends"
+                value={component.lookup?.dependsOn ?? ''}
+                onChange={(event) => onPatch({
+                  lookup: { ...component.lookup,
+                    dependsOn: event.target.value || undefined },
+                })}>
+                <option value="">{tr('common.no')}</option>
+                {(variables ?? [])
+                  .filter((variable) => variable !== component.variable)
+                  .map((variable) => (
+                    <option key={variable} value={variable}>
+                      {variable}
+                    </option>
+                  ))}
+              </SelectField>
+            </div>
+          </div>
+          <Hint text={tr('formBuilder.lookupDependsHint')} />
+          </>)}
         </div>
       )}
     </div>
@@ -6276,9 +6521,10 @@ function collectComponentIds(components: FormComponent[]): string[] {
 }
 
 const ACTION_KIND_LABELS: Record<FormAction['kind'], string> = {
-  script: 'Script', assign: 'Assign', service: 'Service', event: 'Event',
-  createInstance: 'Create instance', navigation: 'Navigation',
-  reload: 'Reload',
+  script: 'Biểu thức / script', assign: 'Gán giá trị',
+  service: 'Gọi service', event: 'Phát sự kiện',
+  createInstance: 'Tạo hồ sơ / quy trình',
+  navigation: 'Điều hướng', reload: 'Tải lại dữ liệu',
 };
 
 /** Danh sách action dùng chung cho actions[] (nút) và onChange (input). */
@@ -6501,28 +6747,43 @@ function EventEditor({ identity, locale, component, components,
           })} />
       </>)}
       {isInput && (
-        <ActionListEditor label="onChange"
+        <ActionListEditor label={tr('formBuilder.eventOnChange')}
           actions={component.onChange ?? []} componentIds={componentIds}
           onChange={(next) => onPatch({
             onChange: next.length ? next : undefined,
           })} />
       )}
+      {component.type === 'select' && (
+        <ActionListEditor label={tr('formBuilder.eventOnOpen')}
+          actions={component.onOpen ?? []} componentIds={componentIds}
+          onChange={(next) => onPatch({
+            onOpen: next.length ? next : undefined,
+          })} />
+      )}
+      {component.type === 'select'
+        && (component.lookup?.serverSearch || component.onSearch?.length) && (
+        <ActionListEditor label={tr('formBuilder.eventOnSearch')}
+          actions={component.onSearch ?? []} componentIds={componentIds}
+          onChange={(next) => onPatch({
+            onSearch: next.length ? next : undefined,
+          })} />
+      )}
       {isInput && (
-        <ActionListEditor label="onBlur"
+        <ActionListEditor label={tr('formBuilder.eventOnBlur')}
           actions={component.onBlur ?? []} componentIds={componentIds}
           onChange={(next) => onPatch({
             onBlur: next.length ? next : undefined,
           })} />
       )}
       {isInput && (
-        <ActionListEditor label="onFocus"
+        <ActionListEditor label={tr('formBuilder.eventOnFocus')}
           actions={component.onFocus ?? []} componentIds={componentIds}
           onChange={(next) => onPatch({
             onFocus: next.length ? next : undefined,
           })} />
       )}
       {!isButton && (isInput || supportsRecordBinding(component.type)) && (
-        <ActionListEditor label="onClick"
+        <ActionListEditor label={tr('formBuilder.eventOnClick')}
           actions={component.onClick ?? []} componentIds={componentIds}
           onChange={(next) => onPatch({
             onClick: next.length ? next : undefined,
@@ -7107,7 +7368,9 @@ function CanvasMock({ component, locale, currentUser }: {
     resolveLabel(component.placeholder, locale), currentUser) || '\u00a0';
   const options = component.datasource && 'options' in component.datasource
     ? component.datasource.options : [];
-  switch (component.type) {
+  // R47: control gốc + cấu hình variant mock như variant cũ
+  // (select tra cứu/cây/thẻ, table truy vấn, chart gọn...).
+  switch (effectiveComponentType(component)) {
     case 'heading':
       return (
         <span data-mock className={componentClassName(component, 'builder-mock mock-heading')}

@@ -46,6 +46,7 @@ import {
   normalizeInitialVariables,
 } from '../formspike/normalize';
 import {
+  effectiveComponentType,
   FormAction, FormComponent, FormOutcome, FormSchema, RefreshTrigger,
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
@@ -235,7 +236,11 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
   const rawDs = effectiveDatasource(c);
   const parameters = rawDs && rawDs.type !== 'static'
     ? resolveParameters(
-      { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}) },
+      { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}),
+        // R47 phụ thuộc trường cha (tỉnh -> huyện): giá trị cha
+        // gửi kèm tham số lọc, cha đổi nạp lại danh sách.
+        ...(c.lookup?.dependsOn
+          ? { parent: ctx.values[c.lookup.dependsOn] } : {}) },
       { ...ctx.pageContext, temp: ctx.values })
     : {};
   const ds = rawDs && rawDs.type !== 'static'
@@ -551,7 +556,8 @@ function actionConfigProblem(
   if (component.type === 'serviceButton' && actions.length === 0) {
     return 'missing';
   }
-  if (component.type === 'userEventListenerButton'
+  if ((component.type === 'userEventListenerButton'
+    || component.planItemDefinitionId !== undefined)
     && !component.planItemDefinitionId?.trim()) {
     return 'missing';
   }
@@ -655,6 +661,7 @@ function ActionButtonView(props: {
   const validateFirst = async (): Promise<boolean> => {
     // Page: validate toàn bộ required/validations trước confirm/API.
     const callsApi = c.type === 'userEventListenerButton'
+      || c.planItemDefinitionId !== undefined
       || actions.some((action) => API_ACTION_KINDS.has(action.kind));
     if (ctx.schema.modelType === 'page' && callsApi) {
       const errors = await ctx.validateBeforeAction();
@@ -673,7 +680,9 @@ function ActionButtonView(props: {
     setBusy(true);
     setStatus(null);
     try {
-      if (c.type === 'userEventListenerButton' && actions.length === 0) {
+      if ((c.type === 'userEventListenerButton'
+          || c.planItemDefinitionId !== undefined)
+          && actions.length === 0) {
         await runUserEvent();
         return;
       }
@@ -1182,24 +1191,47 @@ function FieldControl(props: {
       ctx.setValues((prev) => ({ ...prev, ...filled }));
     }
   };
+  // R47 sự kiện select kiểu Appsmith onDropdownOpen/onFilterUpdate.
+  const runEventActions = (actions: FormAction[] | undefined) => {
+    if (!actions?.length) return;
+    void ctx.runActions(c, actions).then((result) => {
+      if (!result.ok && result.error) {
+        ctx.handlers?.onApiError?.(result.error);
+      }
+    });
+  };
+  const handleSearch = (query: string) => {
+    onSearch(query);
+    runEventActions(c.onSearch);
+  };
   const selectProps = {
     showSearch: true, allowClear: true, filterOption: false,
-    onSearch, options, loading: !loaded, onChange: selectChange,
+    onSearch: handleSearch, options, loading: !loaded,
+    onChange: selectChange,
+    onDropdownVisibleChange: (open: boolean) => {
+      if (open) runEventActions(c.onOpen);
+    },
   };
   // R45 preset trên primitive: cấu hình quyết định render, không
   // cần type riêng (text+masked/secret, number+currency,
-  // date+dateRange). Type cũ currency/masked/... vẫn đi đường cũ.
+  // date+dateRange). R47 thêm select+lookup/tagbox/treeSelect.
+  // Type cũ currency/masked/lookup/... vẫn đi đường cũ.
   if ((c.type === 'text' && c.masked)
     || (c.type === 'number' && c.currency)
-    || (c.type === 'date' && c.dateRange)) {
-    const shim = { ...c, type: (c.masked ? 'masked'
-      : c.currency ? 'currency' : 'dateRange') as typeof c.type };
+    || (c.type === 'date' && c.dateRange)
+    || (c.type === 'select'
+      && ['lookup', 'tagbox', 'treeSelect']
+        .includes(effectiveComponentType(c)))) {
+    const shim = { ...c, type: (c.type === 'select'
+      ? effectiveComponentType(c)
+      : c.masked ? 'masked'
+        : c.currency ? 'currency' : 'dateRange') as typeof c.type };
     return (
       <Suspense fallback={<Input disabled placeholder={placeholder} />}>
         <P0ElementField component={shim} locale={ctx.locale}
           disabled={props.disabled} placeholder={placeholder}
           value={props.value} onChange={props.onChange}
-          options={options} loaded={loaded} onSearch={onSearch}
+          options={options} loaded={loaded} onSearch={handleSearch}
           siblingValues={ctx.values} identity={ctx.identity}
           onSiblingChange={(filled) => {
             ctx.form.setFieldsValue(filled);
@@ -1294,7 +1326,8 @@ function FieldControl(props: {
             disabled={props.disabled}
             placeholder={placeholder}
             value={props.value}
-            onChange={c.type === 'lookup' ? selectChange : props.onChange}
+            onChange={effectiveComponentType(c) === 'lookup'
+              ? selectChange : props.onChange}
             options={options}
             loaded={loaded}
             onSearch={onSearch}
@@ -1412,6 +1445,16 @@ function renderComponent(
   inheritedDisabled = false,
 ): React.ReactNode {
   if (!isVisible(c, scope, ctx.identity.user, ctx.exprOptions)) return null;
+  // R47: control gốc + cấu hình variant render như variant cũ
+  // (datatable truy vấn/máy chủ/Data Object/service, chart gọn,
+  // panel bên). Select variant xử lý ở FieldControl.
+  if (['datatable', 'chart', 'panel'].includes(c.type)) {
+    const effective = effectiveComponentType(c);
+    if (effective !== c.type) {
+      return renderComponent(ctx, { ...c, type: effective }, scope,
+        namePath, inheritedDisabled);
+    }
+  }
   // Lát B: permissionGroups trên element dữ liệu/layout ẩn ở runtime;
   // backend vẫn chặn khi nộp/truy vấn (fail-closed).
   if (['gridData', 'propertyGrid', 'splitter', 'masterDetail',

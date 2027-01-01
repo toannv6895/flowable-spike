@@ -682,6 +682,12 @@ export interface LookupConfig {
   /** Số ký tự tối thiểu trước khi tìm (mặc định 0 = nạp gợi ý đầu). */
   minChars?: number;
   allowClear?: boolean;
+  /** R47: tìm phía server khi gõ (Appsmith server-side filtering /
+   *  SurveyJS lazy load); tắt = lọc danh sách đã nạp tại client. */
+  serverSearch?: boolean;
+  /** R47: biến trường cha phụ thuộc (tỉnh -> huyện): giá trị cha
+   *  gửi kèm tham số lọc, cha đổi thì nạp lại + xoá giá trị con. */
+  dependsOn?: string;
 }
 
 /** tagbox: chọn nhiều dạng thẻ; allowCustom cho nhập tag ngoài nguồn. */
@@ -1566,6 +1572,12 @@ export interface FormComponent {
   actions?: FormAction[];
   /** Input: hành động khi giá trị đổi (assign/reload/service/event...). */
   onChange?: FormAction[];
+  /** R47 select: hành động khi mở danh sách chọn (Appsmith
+   *  onDropdownOpen). Cùng chuỗi FormAction như onChange. */
+  onOpen?: FormAction[];
+  /** R47 select/lookup: hành động khi gõ tìm (Appsmith
+   *  onFilterUpdate, biến $filterText = chuỗi đang gõ). */
+  onSearch?: FormAction[];
   /** Input: hành động khi rời field (blur). Cùng chuỗi FormAction
    *  như onChange; reload được phép như onChange. */
   onBlur?: FormAction[];
@@ -1652,6 +1664,52 @@ export function layoutOffset(component: FormComponent): number {
   const offset = component.offset;
   if (typeof offset !== 'number' || !Number.isFinite(offset)) return 0;
   return Math.max(0, Math.min(11, Math.round(offset)));
+}
+
+/**
+ * R47: type hiệu dụng khi render. Control gốc + cấu hình variant
+ * (chọn ở properties Nguồn dữ liệu/Hành động/Kiểu) render như type
+ * variant cũ tương ứng — select+lookup config = lookup,
+ * datatable+query = queryTable, chart+miniChart = miniChart,
+ * panel+sidePanel = sidePanel. Type variant cũ trong định nghĩa
+ * đã lưu giữ nguyên đường render cũ. Definition không đổi type gốc.
+ */
+export function effectiveComponentType(
+  component: FormComponent,
+): ComponentType {
+  const ds = component.datasource;
+  const dsType = ds && 'type' in ds ? ds.type : undefined;
+  switch (component.type) {
+    case 'select':
+      if (component.treeSelect) return 'treeSelect';
+      if (component.tagbox) return 'tagbox';
+      if (component.lookup) return 'lookup';
+      if (dsType === 'dataObject' || component.definitionKey?.trim()) {
+        return 'dataObjectSelect';
+      }
+      if (dsType === 'serviceRegistry'
+        || (component.serviceKey?.trim()
+          && component.operationKey?.trim())) {
+        return 'serviceModelSelect';
+      }
+      return 'select';
+    case 'datatable':
+      if (component.gridData) return 'gridData';
+      if (dsType === 'serviceRegistry'
+        || (component.serviceKey?.trim()
+          && component.operationKey?.trim())) {
+        return 'serviceModelTable';
+      }
+      if (component.definitionKey?.trim()) return 'dataObjectTable';
+      if (component.query) return 'queryTable';
+      return 'datatable';
+    case 'chart':
+      return component.miniChart ? 'miniChart' : 'chart';
+    case 'panel':
+      return component.sidePanel ? 'sidePanel' : 'panel';
+    default:
+      return component.type;
+  }
 }
 
 export interface FormOutcome {

@@ -59,6 +59,32 @@ export function componentActions(component: FormComponent): FormAction[] {
       }
       return [];
     }
+    case 'button':
+      // R47 nút gốc + Hành động ở properties: cấu hình cũ
+      // definitionKey/expression/datasource service vẫn chạy.
+      if (component.definitionKey !== undefined) {
+        return [{
+          kind: 'createInstance',
+          definitionKey: component.definitionKey,
+          instanceKind: component.instanceKind,
+          navigationUrl: component.navigationUrl,
+          responseMapping: component.responseMapping,
+        }];
+      }
+      if (component.expression) {
+        return [{ kind: 'script', script: component.expression }];
+      }
+      if (component.datasource && 'type' in component.datasource
+        && component.datasource.type === 'serviceRegistry') {
+        return [{
+          kind: 'service',
+          serviceKey: component.datasource.serviceKey,
+          operationKey: component.datasource.operationKey,
+          parameters: component.datasource.parameters,
+          responseMapping: component.responseMapping,
+        }];
+      }
+      return component.action ? [component.action] : [];
     default:
       return component.action ? [component.action] : [];
   }

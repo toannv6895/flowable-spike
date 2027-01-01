@@ -376,7 +376,9 @@ export function effectiveDatasource(
   const ds = normalizeDatasource(component.datasource);
   if (ds) return ds;
   if ((component.type === 'dataObjectSelect'
-    || component.type === 'dataObjectTable')
+    || component.type === 'dataObjectTable'
+    || component.type === 'select'
+    || component.type === 'datatable')
     && component.definitionKey?.trim()) {
     return { type: 'dataObject', definitionKey: component.definitionKey.trim() };
   }
