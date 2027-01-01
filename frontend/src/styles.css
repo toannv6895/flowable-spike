@@ -8626,3 +8626,50 @@ th,td{border-bottom:1px solid var(--a-divider)}
 .form-builder-root .builder-properties .builder-prop-fx-row{gap:12px}
 .form-builder-root .builder-properties .builder-prop-gutter{flex:0 0 52px;width:52px;justify-content:flex-end;gap:4px}
 .form-builder-root .builder-properties .ds-btn.builder-prop-fx-btn,.form-builder-root .builder-properties .ds-btn.builder-prop-reset{width:24px;min-width:24px;flex:0 0 24px;padding:2px 0}
+
+/* R80 đồng nhất size panel phải (Robert 20:44: Biến/Vị trí
+   nhãn/... cùng size cho right đồng nhất). Một token chiều
+   cao control 32px cho input/select/segmented/ant-select/
+   input-number/picker/button; mọi hàng field reserve gutter
+   fx 64px (gap 12 + gutter 52) kể cả hàng không fx, nên mép
+   phải thẳng spread 0; grid 2-3 cột giữ nguyên (2 cột chủ ý),
+   textarea nhiều dòng giữ cao hơn nhưng cùng mép phải. */
+.builder-properties{--prop-control-h:32px;--prop-reserve:64px}
+.builder-properties .field{margin:0 0 10px}
+.builder-properties .field:not(:has(>.builder-prop-fx-row)){
+  padding-right:var(--prop-reserve);box-sizing:border-box}
+.builder-properties .grid-2>.field,.builder-properties .grid-3>.field,
+.builder-properties .builder-style-editor .field,
+.builder-properties .builder-option .field,
+.builder-properties .builder-prop-fx-expr{padding-right:0}
+.builder-properties input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+.builder-properties select{
+  height:var(--prop-control-h);min-height:var(--prop-control-h);
+  max-height:var(--prop-control-h);box-sizing:border-box}
+.builder-properties .ant-select,.builder-properties .ant-select-selector,
+.builder-properties .ant-input-number,.builder-properties .ant-picker,
+.builder-properties .ant-input-affix-wrapper{
+  height:var(--prop-control-h)!important;
+  min-height:var(--prop-control-h)!important;box-sizing:border-box}
+.builder-properties .ant-select-selector .ant-select-selection-item,
+.builder-properties .ant-select-selector .ant-select-selection-placeholder{
+  line-height:30px}
+.builder-properties .builder-prop-segmented{
+  height:var(--prop-control-h);box-sizing:border-box;align-items:stretch}
+.builder-properties .builder-prop-segmented button{
+  height:28px;min-height:28px;max-height:28px;padding:0 8px;
+  display:inline-flex;align-items:center;justify-content:center}
+.builder-properties .ds-btn:not(.builder-prop-fx-btn):not(.builder-prop-reset):not(.builder-prop-tab):not(.builder-prop-section){
+  min-height:var(--prop-control-h);box-sizing:border-box}
+.builder-properties .builder-check-row,.builder-properties .builder-check{
+  min-height:var(--prop-control-h);align-items:center}
+.builder-properties .builder-check-row{padding-right:var(--prop-reserve)}
+.builder-properties .field>label,.builder-properties .ds-field>label{
+  font-size:11px;line-height:1.4;margin:0 0 3px}
+.builder-properties .builder-prop-segmented{width:100%;box-sizing:border-box}
+.builder-properties .builder-prop-segmented button{flex:1 1 0;min-width:0;white-space:nowrap}
+.builder-properties .builder-prop-segmented{width:100%!important}
+.builder-properties .field>input,.builder-properties .field>select,
+.builder-properties .field>textarea{width:100%!important;box-sizing:border-box}
+.ant-drawer input:not([type="checkbox"]):not([type="radio"]),.ant-modal input:not([type="checkbox"]):not([type="radio"]),
+.ant-drawer select,.ant-modal select{height:32px;min-height:32px;box-sizing:border-box}

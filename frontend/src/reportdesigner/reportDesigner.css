@@ -2468,3 +2468,21 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-toolbar .ant-segmented-item-selected,.rd-properties .ant-segmented-item-selected{background:var(--a-surface)!important;color:var(--a-text)!important;box-shadow:0 1px 3px rgba(0,0,0,.14)}
 .rd-status-toggle.on{background:var(--a-track);border-color:transparent;color:var(--a-text)}
 .rd-preview-bar{border-bottom:1px solid var(--a-divider);background:var(--a-surface)}
+
+/* R80 Report panel phải segmented/tab căn giữa dọc (Robert
+   20:47: Cơ bản dài xuống hơn Nâng cao, Nâng cao lẹm dưới,
+   Dọc/Thường lệch dưới). Một height 32 như panel Page/Form,
+   item flex căn giữa, label line-height 1 không cắt chữ. */
+.rd-properties .ant-segmented,.rd-prop-level .ant-segmented{
+  height:32px;min-height:32px;padding:2px;box-sizing:border-box;
+  align-items:stretch}
+.rd-properties .ant-segmented-item,.rd-prop-level .ant-segmented-item{
+  height:28px;min-height:28px;display:flex;align-items:center;
+  justify-content:center;line-height:1}
+.rd-properties .ant-segmented-item-label,
+.rd-prop-level .ant-segmented-item-label{
+  line-height:1;padding:0 8px;display:flex;align-items:center;
+  justify-content:center;min-height:0}
+.rd-properties .ant-input-sm,.rd-properties .ant-input-number-sm,
+.rd-properties .ant-btn-sm,.rd-properties .ant-select-sm .ant-select-selector{
+  height:32px;min-height:32px;box-sizing:border-box}
