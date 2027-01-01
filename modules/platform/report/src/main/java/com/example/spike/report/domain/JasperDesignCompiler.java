@@ -7367,10 +7367,16 @@ public final class JasperDesignCompiler {
                                        int width, int height,
                                        boolean first, boolean last,
                                        Map<String, Object> column) {
+        // Footer spacing offsets every footer-row cell,
+        // grand and group alike: blank group-footer cells
+        // kept height without spacing and Jasper refused
+        // the design (band 52 vs computed row 61).
+        boolean footerRole = role == CellRole.FOOTER
+                || role == CellRole.GROUP_FOOTER;
         JRDesignStaticText blank = new JRDesignStaticText();
         blank.setText("");
         blank.setX(0);
-        blank.setY(role == CellRole.FOOTER
+        blank.setY(footerRole
                 ? pt(style.footerSpacingMm()) : 0);
         blank.setWidth(width);
         blank.setHeight(height);
@@ -7378,7 +7384,7 @@ public final class JasperDesignCompiler {
         applyTableCell(blank, style, role, first, last,
                 column == null ? null
                         : str(column.get("verticalAlign")), column);
-        return nativeCell(blank, role == CellRole.FOOTER
+        return nativeCell(blank, footerRole
                 ? height + pt(style.footerSpacingMm()) : height);
     }
 
