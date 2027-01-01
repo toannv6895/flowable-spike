@@ -4693,7 +4693,7 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
   // Property Grid: hai tab lớn Nội dung/Giao diện, section
   // accordion theo thứ tự dùng nhiều trước, tìm property theo tên
   // hiển thị + tên kỹ thuật. Chỉ section liên quan mới hiện.
-  const [bigTab, setBigTab] = useState<'content' | 'style'>('content');
+  const [bigTab, setBigTab] = useState<'content' | 'style' | 'actions' | 'rules'>('content');
   // R66 gom nhóm thu gọn như Appsmith/Retool: mặc định chỉ mở
   // Chung, nhóm phụ đóng, nhớ trạng thái; search mở đúng section khớp.
   const [openSections, setOpenSections] = useState<Set<string>>(() => {
@@ -4794,9 +4794,17 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       && (section.label.toLowerCase().includes(propQuery.trim().toLowerCase())
         || section.keywords.includes(foldQuery)));
   };
-  const sectionVisible = (id: PropSectionId) => bigTab === 'content'
+  // R79 4 tab kiểu FormEngine Main/Style/Actions/Rules:
+  // Nội dung=Chung/Dữ liệu/Bố cục/Nâng cao, Sự kiện=event,
+  // Quy tắc=Kiểm tra/Điều kiện. Search tìm xuyên tab.
+  const sectionTab = (id: PropSectionId) => id === 'event'
+    ? 'actions' : (id === 'validation' || id === 'condition')
+      ? 'rules' : 'content';
+  const sectionVisible = (id: PropSectionId) => bigTab !== 'style'
+    && (Boolean(foldQuery) || sectionTab(id) === bigTab)
     && sectionMatches(id)
-    && (Boolean(foldQuery) || openSections.has(id));
+    && (Boolean(foldQuery) || bigTab !== 'content'
+      || openSections.has(id));
   const toggleSection = (id: PropSectionId) => setOpenSections((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -4808,12 +4816,15 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
   });
   const sectionHeader = (id: PropSectionId) => {
     const section = propSections.find((entry) => entry.id === id);
-    if (!section || bigTab !== 'content' || !sectionMatches(id)) {
+    if (!section || bigTab === 'style'
+      || (!foldQuery && sectionTab(id) !== bigTab)
+      || !sectionMatches(id)) {
       return null;
     }
     const configured = id !== 'layout'
       && inspectorTabConfigured(component, id as 'basic');
-    const open = Boolean(foldQuery) || openSections.has(id);
+    const open = Boolean(foldQuery) || bigTab !== 'content'
+      || openSections.has(id);
     return (
       <Btn variant="ghost" key={id}
         className="builder-prop-section"
@@ -4851,7 +4862,9 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       </div>
       <div className="builder-prop-tabs" role="tablist" aria-label={tr('formBuilder.propertyGroup')}>
         {([['content', tr('formBuilder.propContent')],
-          ['style', tr('formBuilder.propStyle')]] as const).map(
+          ['style', tr('formBuilder.propStyle')],
+          ['actions', tr('formBuilder.propActions')],
+          ['rules', tr('formBuilder.propRules')]] as const).map(
           ([id, label]) => (
           <Btn variant="ghost" key={id} role="tab"
             aria-selected={bigTab === id}

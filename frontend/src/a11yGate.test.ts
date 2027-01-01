@@ -35,8 +35,8 @@ const TEXT_PAIRS: ContrastPair[] = [
 const DEBT_PAIRS: ContrastPair[] = [
   {
     name: 'borderSubtle/surface', fg: c.borderSubtle, bg: c.surface,
-    kind: 'non-text', debtFloor: 1.25,
-    debtReason: 'viền trang trí, khung thật dùng frame 3.06:1',
+    kind: 'non-text', debtFloor: 1.2,
+    debtReason: 'divider mảnh style A #e6e6e6, khung thật dùng frame #8a8a8a đạt non-text',
   },
   {
     name: 'surface/successFill', fg: c.surface, bg: c.successFill,

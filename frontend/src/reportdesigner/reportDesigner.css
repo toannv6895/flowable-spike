@@ -2437,3 +2437,34 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 @media (prefers-reduced-motion:reduce){
   .rd-tile,.rd-rail-btn,.rd-band-pill{transition:none}
 }
+
+/* R79 style A trắng Figma Report (Robert 20:26 chọn A) */
+.rd-root{--a-bg:#f5f5f5;--a-surface:#fff;--a-input:#f5f5f5;--a-input-hover:#efefef;--a-track:#f0f0f0;--a-divider:#e6e6e6;--a-label:#757575;--a-text:#1e1e1e;--a-muted:#6b6b6b;color:var(--a-text)}
+.rd-toolbar,.rd-left,.rd-properties,.rd-status,.rd-errors{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:8px;box-shadow:none}
+.rd-rail{background:var(--a-surface);border-right:1px solid var(--a-divider)}
+.rd-rail-btn{color:var(--a-label);border-radius:6px}
+.rd-rail-btn .anticon{color:var(--a-muted)}
+.rd-rail-btn:hover{background:var(--a-input);color:var(--a-text)}
+.rd-rail-btn.active{background:var(--a-track);color:var(--a-text);box-shadow:none}
+.rd-rail-btn.active .anticon{color:var(--a-text)}
+.rd-tile:hover:not(:disabled),.rd-field:hover,.rd-template:hover:not(:disabled),.rd-outline-item:hover{background:var(--a-input);color:var(--a-text)}
+.rd-tile-icon{color:var(--a-muted)}
+.rd-tile:hover .rd-tile-icon{color:var(--a-text)}
+.rd-tree-row.active{background:var(--a-track);color:var(--a-text)}
+.rd-canvas{background:var(--a-bg);background-image:radial-gradient(#d9d9d9 1px,transparent 1px);background-size:18px 18px;border:1px solid var(--a-divider);border-radius:8px;box-shadow:none}
+.rd-sheet{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.rd-band{border-bottom:1px dashed #d9d9d9}
+.rd-band-pill{background:var(--a-surface);border:1px solid var(--a-divider);color:var(--a-muted);box-shadow:none}
+.rd-band-pill.selected{background:var(--a-track);border-color:transparent;color:var(--a-text)}
+.rd-field-value,.rd-field-chip{background:var(--a-track);border:1px solid transparent;color:var(--a-text)}
+.rd-prop-level{border-bottom:1px solid var(--a-divider)}
+.rd-prop-mode .ant-segmented-item-selected{box-shadow:inset 0 -2px 0 var(--a-text)}
+.rd-prop-fold>summary.rd-prop-summary{border-top:1px solid var(--a-divider)}
+.rd-properties .rd-row>span:first-child{font-size:11px;font-weight:400;color:var(--a-label)}
+.rd-properties input,.rd-properties select,.rd-properties textarea,.rd-properties .ant-input,.rd-properties .ant-select-selector,.rd-properties .ant-input-number{background:var(--a-input)!important;border:1px solid transparent!important;border-radius:6px!important;box-shadow:none!important}
+.rd-properties input:focus,.rd-properties select:focus,.rd-properties textarea:focus{background:var(--a-surface)!important;border-color:var(--ds-primary)!important;box-shadow:0 0 0 1px var(--ds-primary)!important}
+.rd-toolbar .ant-segmented,.rd-properties .ant-segmented{background:var(--a-track);border-radius:6px;padding:2px}
+.rd-toolbar .ant-segmented-item,.rd-properties .ant-segmented-item{border-radius:4px!important;color:var(--a-label)}
+.rd-toolbar .ant-segmented-item-selected,.rd-properties .ant-segmented-item-selected{background:var(--a-surface)!important;color:var(--a-text)!important;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.rd-status-toggle.on{background:var(--a-track);border-color:transparent;color:var(--a-text)}
+.rd-preview-bar{border-bottom:1px solid var(--a-divider);background:var(--a-surface)}
