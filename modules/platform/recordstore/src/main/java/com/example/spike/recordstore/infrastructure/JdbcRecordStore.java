@@ -86,6 +86,7 @@ import tools.jackson.databind.ObjectMapper;
 @Profile("postgres")
 public class JdbcRecordStore implements RecordStore {
 
+
     private static final Logger LOG =
             LoggerFactory.getLogger(JdbcRecordStore.class);
     static final String STORE_ERROR = "RECORD_STORE_ERROR";
@@ -974,8 +975,7 @@ public class JdbcRecordStore implements RecordStore {
             CompiledAccess access = da.access();
             computed.requireEngineIfNeeded(def);
             registry.ensureRegistry(conn, def);
-            Map<String, PromotionRegistry.Slot> slots =
-                    registry.slots(conn, actor.tenantId(), def.typeKey());
+            Map<String, PromotionRegistry.Slot> slots = registry.slots(conn, actor.tenantId(), def.typeKey());
 
             Map<String, Object> rawPayload = command.data() == null
                     ? Map.of() : command.data();
@@ -1236,8 +1236,7 @@ public class JdbcRecordStore implements RecordStore {
                 throw versionConflict(row);
             }
             registry.ensureRegistry(conn, def);
-            Map<String, PromotionRegistry.Slot> slots =
-                    registry.slots(conn, actor.tenantId(), def.typeKey());
+            Map<String, PromotionRegistry.Slot> slots = registry.slots(conn, actor.tenantId(), def.typeKey());
             Map<String, Object> payload = command.data() == null
                     ? Map.of() : command.data();
             Map<String, Object> beforeData = parseData(row.dataJson());
@@ -1709,8 +1708,7 @@ public class JdbcRecordStore implements RecordStore {
             DefinitionSnapshot def = target.shapeDef();
             Map<String, Object> data = parseData(row.dataJson());
             checkReferences(conn, actor, def, data);
-            Map<String, PromotionRegistry.Slot> slots =
-                    registry.slots(conn, actor.tenantId(), def.typeKey());
+            Map<String, PromotionRegistry.Slot> slots = registry.slots(conn, actor.tenantId(), def.typeKey());
             checkUnique(conn, actor, def, slots, data, row.id());
             checkConstraints(conn, actor, def, data, row.status(),
                     row.id());
@@ -2104,14 +2102,12 @@ public class JdbcRecordStore implements RecordStore {
         return inTx(conn -> {
             // Aggregate là thao tác riêng: có READ không tự có
             // AGGREGATE; tổng tính sau predicate của cổng.
-            DefAccess da = requireAccess(conn, actor, typeKey,
-                    Operation.AGGREGATE);
+            DefAccess da = requireAccess(conn, actor, typeKey, Operation.AGGREGATE);
             DefinitionSnapshot def = da.def();
             CompiledAccess access = da.access();
             setParallelWorkers(conn);
             registry.ensureRegistry(conn, def);
-            Map<String, PromotionRegistry.Slot> slots =
-                    registry.slots(conn, actor.tenantId(), def.typeKey());
+            Map<String, PromotionRegistry.Slot> slots = registry.slots(conn, actor.tenantId(), def.typeKey());
             QueryCompiler compiler = new QueryCompiler(def, slots, actor,
                     t -> childDefinition(conn, actor, t),
                     gate, access, t -> childAccess(conn, actor, t));
@@ -2123,16 +2119,13 @@ public class JdbcRecordStore implements RecordStore {
                 // sensitive/taint cho mọi actor).
                 gate.assertFieldQueryable(access, query.groupByField());
             }
-            String groupExpr = aggregateGroupExpression(compiler, def,
-                    query.groupByField());
-            List<String> selectParts = new ArrayList<>();
-            selectParts.add(groupExpr + " AS group_value");
-            List<String> aliases = new ArrayList<>();
-            java.util.Set<String> maskedAliases = new HashSet<>();
-            if (query.measures() == null || query.measures().isEmpty()) {
-                throw DataNormalizer.validation(
-                        "Aggregate cần ít nhất một measure");
-            }
+            String groupExpr = aggregateGroupExpression(compiler, def, query.groupByField());
+            List<String> selectParts = new ArrayList<>(List.of(groupExpr + " AS group_value"));
+            List<String> aliases = new ArrayList<>(); java.util.Set<String> maskedAliases = new HashSet<>();
+            if (query.measures() == null || query.measures().isEmpty()) throw DataNormalizer.validation(
+                    "Aggregate cần ít nhất một measure");
+            if (query.measures().size() > AggregateQuery.MAX_MEASURES) throw DataNormalizer.validation(
+                    "Aggregate tối đa " + AggregateQuery.MAX_MEASURES + " measure");
             for (AggregateQuery.Measure measure : query.measures()) {
                 String alias = measure.function().name().toLowerCase()
                         + (measure.field() == null ? "" : "_" + measure.field());
@@ -2176,27 +2169,31 @@ public class JdbcRecordStore implements RecordStore {
                 // Mọi measure bị che: vẫn cần hàng nhóm + count nội bộ.
                 selectParts.add("count(*) AS masked_dummy_count");
             }
-            QueryCompiler.CompiledFilter filter =
-                    compiler.compileFilter(query.filter(), "r");
+            QueryCompiler.CompiledFilter filter = compiler.compileFilter(query.filter(), "r");
             String sql = "SELECT " + String.join(", ", selectParts)
                     + " FROM record_instance r WHERE r.tenant_id = ? "
                     + "AND r.type_key = ? AND r.deleted_at IS NULL AND ("
                     + predicateSql(access) + ") AND ("
                     + filter.sql() + ") GROUP BY " + groupExpr
-                    + " ORDER BY group_value NULLS LAST LIMIT 1000";
-            List<Object> params = new ArrayList<>(
-                    List.of(actor.tenantId(), def.typeKey()));
+                    + " ORDER BY group_value NULLS LAST LIMIT "
+                    + (AggregateQuery.MAX_GROUPS + 1); // +1 detects truncation
+            List<Object> params = new ArrayList<>(List.of(actor.tenantId(), def.typeKey()));
             params.addAll(predicateParams(access));
             params.addAll(filter.params());
             List<Map<String, Object>> rows = new ArrayList<>();
+            boolean truncated = false;
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 bindAll(ps, params);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
+                        if (rows.size() >= AggregateQuery.MAX_GROUPS) { truncated = true; break; }
                         Map<String, Object> row = new LinkedHashMap<>();
                         Object group = rs.getObject("group_value");
-                        row.put(query.groupByField(),
-                                group == null ? null : group.toString());
+                        String groupValue = group == null ? null : group.toString();
+                        if (groupValue != null && groupValue.length() > AggregateQuery.MAX_GROUP_VALUE_CHARS) {
+                            groupValue = groupValue.substring(0, AggregateQuery.MAX_GROUP_VALUE_CHARS); truncated = true;
+                        }
+                        row.put(query.groupByField(), groupValue);
                         for (String alias : aliases) {
                             if (maskedAliases.contains(alias)) {
                                 row.put(alias, null);
@@ -2210,7 +2207,7 @@ public class JdbcRecordStore implements RecordStore {
                     }
                 }
             }
-            return new AggregateQuery.AggregateResult(rows);
+            return new AggregateQuery.AggregateResult(rows, truncated);
         });
     }
 

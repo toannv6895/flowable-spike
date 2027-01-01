@@ -9,6 +9,8 @@ public final class EmailStatuses {
     public static final String QUEUED = "QUEUED";
     public static final String SENT = "SENT";
     public static final String FAILED = "FAILED";
+    /** Claimed by the recovery worker (lease in next_attempt_at). */
+    public static final String SENDING = "SENDING";
 
     private EmailStatuses() {
     }
