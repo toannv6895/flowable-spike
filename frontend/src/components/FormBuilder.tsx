@@ -1773,7 +1773,11 @@ function FormOverviewPanel({ schema, isPage, locale, onPatch,
                 {resolveLabel(component.label, locale) || component.type}
               </span>
               <span className="muted builder-overview-item-type">
-                {component.type}
+                {shortPaletteLabel(
+                  PALETTE.find((item) => item.type === component.type)
+                    ?? { type: component.type,
+                      label: { vi: component.type, en: component.type } },
+                  locale)}
               </span>
             </Btn>
           ))}

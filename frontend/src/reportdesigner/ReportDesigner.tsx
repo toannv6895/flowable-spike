@@ -7979,7 +7979,15 @@ export default function ReportDesigner({
                     }}>
                     <span aria-hidden>{ELEMENT_ICON[element.type]}</span>
                     <span className="rd-outline-label">
-                      {elementDisplayName(value, element)}
+                      {/* R41: outline hiện chip trường như trên giấy,
+                          không lộ cú pháp thô {{branch}}. */}
+                      {elementDisplayName(value, element)
+                        .split(/(\{\{[^}]+\}\})/g)
+                        .map((part, i) => /^\{\{[^}]+\}\}$/.test(part)
+                          ? <span key={i} className="rd-field-chip">
+                              {part.slice(2, -2).trim()}
+                            </span>
+                          : <span key={i}>{part}</span>)}
                     </span>
                   </button>
                 ))}

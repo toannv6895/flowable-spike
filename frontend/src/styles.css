@@ -1341,10 +1341,13 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .layout-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .layout-presets button { height: 30px; border: 1px solid var(--border); background: var(--ds-surface); border-radius: 6px; font: inherit; color: var(--text); cursor: pointer; }
 .layout-presets button.active { background: var(--accent); border-color: var(--accent); color: var(--ds-surface); font-weight: 700; }
-.layout-steppers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* R41: inspector 292px không đủ cho 2 stepper cạnh nhau (nhãn
+   Độ rộng/Lệch trái bị cắt còn ~10px). Một hàng full-width mỗi
+   stepper, nhãn trái + nút phải như inspector Figma/Webflow. */
+.layout-steppers { display: grid; grid-template-columns: 1fr; gap: 6px; }
 .layout-stepper { display: grid; grid-template-columns: 1fr 28px 44px 28px; align-items: center; gap: 4px; height: 32px; border: 1px solid var(--border); border-radius: 6px; padding: 0 4px 0 8px; min-width: 0; }
-.layout-stepper > span { color: var(--muted); font-size: 12px; }
-.layout-stepper strong { text-align: center; font-size: 13px; }
+.layout-stepper > span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.layout-stepper strong { text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 .layout-stepper button { width: 28px; height: 24px; border: 0; background: var(--surface-2); border-radius: 4px; font: inherit; cursor: pointer; color: var(--text); }
 .layout-stepper button:disabled { opacity: .4; cursor: default; }
 @media (max-width: 900px) { .layout-steppers { grid-template-columns: 1fr; } }
