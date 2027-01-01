@@ -114,7 +114,11 @@ start_current() {
   # 9>&- : never inherit the pipeline heavy-job flock fd -- a daemon
   # holding it blocks every later pipeline run (measured 2026-12-24:
   # staging app kept the lock, next round waited in preflight).
+  # App default profile is prod (L60, fail-closed); staging is the
+  # H2 dev deployment unless STAGING_PROFILE overrides it (a prod
+  # staging must then supply the full prod env itself).
   nohup "$JAVA_BIN" -Xmx1g -jar "$STAGING_DIR/releases/$id/app.jar" \
+    --spring.profiles.active="${STAGING_PROFILE:-dev}" \
     --server.port="$STAGING_PORT" --server.address=127.0.0.1 \
     > "$STAGING_DIR/run/app.log" 2>&1 9>&- &
   echo $! > "$STAGING_DIR/run/app.pid"

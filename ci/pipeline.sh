@@ -388,7 +388,9 @@ stage artifact-verify artifact_verify || finish 1
 # ---------- deploy staging ----------
 if [ "$DEPLOY" = "1" ]; then
   deploy_stage() {
-    "$CI_DIR/deploy-staging.sh" deploy "$BUNDLE" "$RELEASE_ID"
+    # status is informational only; a failed deploy must fail the
+    # stage (measured 2027-01-01: status rc masked deploy FAIL).
+    "$CI_DIR/deploy-staging.sh" deploy "$BUNDLE" "$RELEASE_ID" || return 1
     "$CI_DIR/deploy-staging.sh" status
   }
   stage deploy-staging deploy_stage || finish 1
