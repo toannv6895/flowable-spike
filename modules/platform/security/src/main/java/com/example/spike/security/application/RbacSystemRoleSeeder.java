@@ -4,7 +4,11 @@ import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.spike.security.api.RbacException;
@@ -47,19 +51,45 @@ public class RbacSystemRoleSeeder {
     private final Set<String> seededTenants =
             ConcurrentHashMap.newKeySet();
 
+    private PlatformTransactionManager transactionManager;
+
+    /**
+     * Commit phai nam trong khoa seed: cache seededTenants ghi
+     * truoc commit cua @Transactional khien thread khac thay
+     * tenant da seed nhung chua thay grant (403 race khi tenant
+     * moi bi cham song song).
+     */
+    @Autowired(required = false)
+    void setTransactionManager(
+            PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
+    private <T> T inSeedTransaction(
+            java.util.function.Supplier<T> work) {
+        if (transactionManager == null
+                || TransactionSynchronizationManager
+                        .isActualTransactionActive()) {
+            return work.get();
+        }
+        return new TransactionTemplate(transactionManager)
+                .execute(status -> work.get());
+    }
+
     public RbacSystemRoleSeeder(RbacStore store) {
         this.store = store;
     }
 
-    @Transactional
     public synchronized SeedOutcome ensureSeeded(String tenantId) {
         String tenant = requireTenant(tenantId);
         if (seededTenants.contains(tenant)) {
             return new SeedOutcome(tenant, 0, 0, true);
         }
-        SeedOutcome outcome = seed(tenant);
-        seededTenants.add(tenant);
-        return outcome;
+        return inSeedTransaction(() -> {
+            SeedOutcome outcome = seed(tenant);
+            seededTenants.add(tenant);
+            return outcome;
+        });
     }
 
     /**
@@ -68,18 +98,20 @@ public class RbacSystemRoleSeeder {
      * {@code resourceType:<key>} — đọc đúng loại dữ liệu đó, không
      * mở bề mặt nào khác. Idempotent như seed hệ thống.
      */
-    @Transactional
     public synchronized SeedOutcome ensureAllowedGroupMapping(
             String tenantId, String group, String resourceTypeKey) {
         String tenant = requireTenant(tenantId);
         String subject = requireText(group, "group");
         String key = requireText(resourceTypeKey, "resourceType");
-        SeedOutcome base = seed(tenant);
-        seededTenants.add(tenant);
-        int created = ensureAssignment(tenant, RbacSystemRoles.READER,
-                subject, new Scope("resourceType", key));
-        return new SeedOutcome(tenant, base.rolesCreated(),
-                base.assignmentsCreated() + created, false);
+        return inSeedTransaction(() -> {
+            SeedOutcome base = seed(tenant);
+            seededTenants.add(tenant);
+            int created = ensureAssignment(tenant,
+                    RbacSystemRoles.READER, subject,
+                    new Scope("resourceType", key));
+            return new SeedOutcome(tenant, base.rolesCreated(),
+                    base.assignmentsCreated() + created, false);
+        });
     }
 
     private SeedOutcome seed(String tenant) {

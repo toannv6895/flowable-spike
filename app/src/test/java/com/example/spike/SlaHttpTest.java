@@ -141,14 +141,14 @@ class SlaHttpTest {
 
         // Another tenant gets 404 (not the instance) on every instance endpoint.
         mockMvc.perform(post("/api/sla/instances/" + id + "/start-progress")
-                        .header(USER, "mallory").header(TENANT, "other"))
+                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, "access-slas"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/sla/instances/" + id + "/suspend")
-                        .header(USER, "mallory").header(TENANT, "other")
+                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, "access-slas")
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/sla/instances/" + id + "/resume")
-                        .header(USER, "mallory").header(TENANT, "other"))
+                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, "access-slas"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/sla/audit-instances/" + id + "/events")
                         .header(USER, "mallory").header(TENANT, "other").header(GROUPS, "access-slas"))

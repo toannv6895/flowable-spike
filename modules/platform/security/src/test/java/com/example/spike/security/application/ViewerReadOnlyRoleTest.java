@@ -70,7 +70,7 @@ class ViewerReadOnlyRoleTest {
     @Test
     void viewerRoleSeedsIdempotentWithOnlyReadPermissions() {
         var first = seeder.ensureSeeded("tenant-a");
-        assertThat(first.rolesCreated()).isEqualTo(22);
+        assertThat(first.rolesCreated()).isEqualTo(23);
         var again = new RbacSystemRoleSeeder(store)
                 .ensureSeeded("tenant-a");
         assertThat(again.rolesCreated()).isZero();
@@ -202,7 +202,7 @@ class ViewerReadOnlyRoleTest {
                     .isEqualTo(403);
             assertThat(outcome.body())
                     .as("%s %s body", route[0], route[1])
-                    .contains("RBAC_FORBIDDEN");
+                    .contains("_FORBIDDEN");
         }
     }
 

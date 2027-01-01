@@ -58,6 +58,7 @@ public final class RbacSystemRoles {
     public static final String ORG_READER = "org-reader";
     public static final String SCHEDULE_MANAGER = "schedule-manager";
     public static final String VIEWER = "viewer";
+    public static final String OWNING_MANAGER = "owning-manager";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
     public record SystemRole(String roleKey,
@@ -230,6 +231,13 @@ public final class RbacSystemRoles {
                         definition("Người đọc tổ chức",
                                 "Chỉ xem cơ cấu tổ chức",
                                 "identity:org:view")),
+                new SystemRole(OWNING_MANAGER,
+                        definition("Quản trị module",
+                                "Service/data/dictionary/master-data "
+                                        + "như access-design cũ",
+                                "design:owning:view",
+                                "design:owning:update",
+                                "design:owning:delete")),
                 new SystemRole(VIEWER,
                         definition("Người xem (chỉ đọc)",
                                 "Chỉ xem nghiệp vụ; không tạo/sửa/xoá"
@@ -316,6 +324,8 @@ public final class RbacSystemRoles {
                 mapping(ORG_READER, "access-slas",
                         Scope.tenant()),
                 // Group riêng, không gộp vào access-forms cũ.
+                mapping(OWNING_MANAGER, "access-design",
+                        Scope.tenant()),
                 mapping(VIEWER, "access-viewer", Scope.tenant()),
                 mapping(VIEWER, VIEWER, Scope.tenant()));
     }

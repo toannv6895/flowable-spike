@@ -260,7 +260,8 @@ public class RbacSurfaceGate {
                              boolean legacyAllowed,
                              boolean rbacAllowed, boolean matched,
                              boolean enforceEnabled,
-                             boolean effectiveAllowed) {
+                             boolean effectiveAllowed,
+                             boolean denyGrant) {
     }
 
     private final RbacAccess access;
@@ -358,7 +359,7 @@ public class RbacSurfaceGate {
                 : legacyAllowed;
         return new GateResult(surface, permission, legacyAllowed,
                 rbacAllowed, rbacAllowed == legacyAllowed, enforce,
-                effective);
+                effective, "deny-grant".equals(reason));
     }
 
     /**

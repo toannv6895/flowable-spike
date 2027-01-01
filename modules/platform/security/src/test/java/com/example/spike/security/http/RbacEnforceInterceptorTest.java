@@ -127,7 +127,7 @@ class RbacEnforceInterceptorTest {
                 "access-hub");
         assertThat(blocked.passed()).isFalse();
         assertThat(blocked.status()).isEqualTo(403);
-        assertThat(blocked.body()).contains("RBAC_FORBIDDEN");
+        assertThat(blocked.body()).contains("HUB_FORBIDDEN");
         // RBAC-only allow: không group legacy vẫn qua + bổ sung
         // group access-hub cho cổng Hub sở hữu.
         role("hub-allow", "hub:index:rebuild", "allow", "user",
@@ -157,16 +157,19 @@ class RbacEnforceInterceptorTest {
 
     @Test
     void owningModuleAndEmptyIdentityFailClosed() throws Exception {
-        // Đọc owning-module theo view; ghi theo update nên
-        // reader Design (access-design) bị chặn ghi.
+        // Owning-module theo design:owning:*: access-design
+        // legacy quan tri duoc (ManagementAccessControl) nhung
+        // khong co quyen sua mo hinh modeling.
         assertThat(call("GET", "/api/data-objects/definitions",
                 "u-designer", "access-design").passed()).isTrue();
         assertThat(call("POST", "/api/data-objects/definitions",
+                "u-designer", "access-design").passed()).isTrue();
+        assertThat(call("POST", "/api/modeling/definitions/bpmn/x",
                 "u-designer", "access-design").passed()).isFalse();
         assertThat(call("POST", "/api/data-objects/definitions",
                 "u-modeler", "access-modeling-write").passed())
                 .isTrue();
-        role("design-block", "design:model:update", "deny",
+        role("design-block", "design:owning:update", "deny",
                 "group", "access-modeling-write",
                 new Scope("surface", "design"));
         assertThat(call("POST", "/api/data-objects/definitions",

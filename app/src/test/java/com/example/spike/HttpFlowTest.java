@@ -95,6 +95,7 @@ class HttpFlowTest {
     void dataObjectInstanceCrudOverHttp() throws Exception {
         MvcResult created = mockMvc.perform(post("/api/data-objects/definitions/customer/instances")
                         .header(TENANT, "default").header(USER, "olivia")
+                        .header(GROUPS, "access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"id\":\"C-901\",\"name\":\"Http Flow BV\","
                                 + "\"risk\":{\"tier\":\"LOW\",\"score\":10}}"))
@@ -108,12 +109,14 @@ class HttpFlowTest {
 
         try {
             mockMvc.perform(get("/api/data-objects/definitions/customer/instances/" + id)
-                            .header(TENANT, "default").header(USER, "olivia"))
+                            .header(TENANT, "default").header(USER, "olivia")
+                            .header(GROUPS, "access-design"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.risk.tier").value("LOW"));
 
             mockMvc.perform(put("/api/data-objects/definitions/customer/instances/" + id)
                             .header(TENANT, "default").header(USER, "olivia")
+                            .header(GROUPS, "access-modeling-write")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"id\":\"C-901\",\"name\":\"Http Flow Group BV\","
                                     + "\"risk\":{\"tier\":\"MEDIUM\",\"score\":40}}"))
@@ -122,7 +125,8 @@ class HttpFlowTest {
                     .andExpect(jsonPath("$.data.risk.tier").value("MEDIUM"));
         } finally {
             mockMvc.perform(delete("/api/data-objects/definitions/customer/instances/" + id)
-                            .header(TENANT, "default").header(USER, "olivia"))
+                            .header(TENANT, "default").header(USER, "olivia")
+                            .header(GROUPS, "access-modeling-write"))
                     .andExpect(status().isNoContent());
         }
     }
@@ -140,7 +144,8 @@ class HttpFlowTest {
 
         mockMvc.perform(get("/api/service-registry/definitions/customerService/operations/lookupCustomer/search")
                         .param("customerId", "C-100")
-                        .header(TENANT, "default").header(USER, "olivia"))
+                        .header(TENANT, "default").header(USER, "olivia")
+                        .header(GROUPS, "access-design"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Acme Ltd"))
                 .andExpect(jsonPath("$.risk.tier").value("HIGH"));
