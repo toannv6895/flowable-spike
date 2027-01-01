@@ -4523,9 +4523,9 @@ function FxExprRow({ id, label, hint, value, variables, kind,
       ? typeof resolved !== 'boolean'
       : typeof resolved !== 'number' || !Number.isFinite(resolved));
   return (
-    <div className="field">
+    <div className="field builder-prop-fx-expr">
       <div className="builder-prop-fx-row">
-        <span style={{ flex: 1, fontSize: 13 }}>
+        <span style={{ flex: 1, fontSize: 12.5 }}>
           {label}<Hint text={hint} />
         </span>
         <span className="builder-prop-gutter">
@@ -4789,7 +4789,8 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           <label htmlFor="prop-variant-preset">
             {baseType === 'button'
               ? tr('formBuilder.variantAction')
-              : baseType === 'chart'
+              : baseType === 'text'
+                || baseType === 'chart'
                 || baseType === 'panel'
                 || baseType === 'textDisplay'
                 || component.type === 'dynamicPanel'
@@ -5279,14 +5280,6 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           <option value="hidden">{tr('field.labelHidden')}</option>
         </SelectField>
       </div>
-      <div className="field">
-        <label htmlFor="prop-accessibility-text">{tr('field.accessibilityText')}<Hint text={tr('field.accessibilityTextHint')} /></label>
-        <TextField id="prop-accessibility-text" value={singleTextValue(component.accessibilityText)}
-          onChange={(event) => onPatch({
-            accessibilityText: event.target.value
-              ? withSingleText(event.target.value) : undefined,
-          })}  />
-      </div>
       {component.type === 'heading' && (
         <div className="field">
           <label htmlFor="prop-heading-level">{tr('field.headingLevel')}</label>
@@ -5640,6 +5633,14 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           <TextField id="prop-desc" value={singleTextValue(component.description)}
             onChange={(event) => onPatch({
               description: event.target.value
+                ? withSingleText(event.target.value) : undefined,
+            })}  />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-accessibility-text">{tr('field.accessibilityText')}<Hint text={tr('field.accessibilityTextHint')} /></label>
+          <TextField id="prop-accessibility-text" value={singleTextValue(component.accessibilityText)}
+            onChange={(event) => onPatch({
+              accessibilityText: event.target.value
                 ? withSingleText(event.target.value) : undefined,
             })}  />
         </div>

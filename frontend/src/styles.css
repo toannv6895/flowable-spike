@@ -7978,3 +7978,55 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-properties button.builder-prop-tab.active{background:transparent;
   color:var(--ds-primary);font-weight:600;
   box-shadow:inset 0 -2px 0 var(--ds-primary)}
+
+/* R67 tinh giản properties (Robert 16:58): học app có sẵn trước —
+   Appsmith (nhãn trên, section đóng, hàng gọn), Retool (accordion,
+   switch phải), SurveyJS (Name/Title trước, search category),
+   Webflow (tab underline, box-model), EComposer (Content/Design).
+   Mật độ đều: hàng 32px, khoảng 10px, nhãn cách control 3px;
+   Chung theo tần suất Nhãn→Biến→Loại→Kiểu/Nguồn→Vị trí nhãn→
+   Placeholder→Mặc định→Bắt buộc, editor chuyên biệt sau. */
+.builder-properties{padding:14px 14px 28px}
+.builder-properties>h3{margin-bottom:6px}
+.builder-properties .builder-palette-search{margin-bottom:8px}
+.builder-prop-head{margin-bottom:8px}
+.builder-prop-head-name{font-size:15px}
+.builder-properties .builder-prop-tabs{margin-bottom:4px}
+.builder-properties button.builder-prop-tab{min-height:32px;padding:5px 2px}
+.form-builder-root .builder-prop-section{min-height:32px;padding:7px 0 4px}
+.form-builder-root .builder-prop-section-body{
+  display:flex;flex-direction:column;padding:4px 0 10px}
+.form-builder-root .builder-prop-section-body>*{order:20}
+.builder-properties .field{margin:0 0 10px}
+.builder-properties .field>label{margin:0 0 3px}
+.builder-properties input,.builder-properties select{
+  height:32px;min-height:32px;padding:5px 9px}
+.builder-properties textarea{min-height:32px;padding:6px 9px}
+.builder-properties textarea{min-height:56px}
+.builder-properties .builder-check{min-height:30px;margin:0 0 6px}
+.builder-properties .builder-prop-segmented button{min-height:27px}
+.builder-properties .grid-2{gap:8px}
+.builder-properties strong{margin:10px 0 6px}
+.builder-properties .builder-choice-row,
+.builder-properties .builder-logic-row,
+.builder-properties .matrix-props-row{gap:6px}
+.builder-properties .builder-box-model{margin-bottom:10px}
+.builder-properties .builder-prop-fx-expr{margin:0 0 6px}
+.builder-properties .builder-prop-fx-expr .builder-prop-fx-row{
+  min-height:28px;color:var(--ds-text-muted)}
+.builder-properties .builder-prop-fx-expr input{margin-top:4px}
+/* Thứ tự Chung theo tần suất dùng */
+.builder-prop-section-body>.field:has(#prop-label){order:1}
+.builder-prop-section-body>.field:has(#prop-variable){order:2}
+.builder-prop-section-body>.builder-data-preset{order:3}
+.builder-prop-section-body>.builder-variant-preset{order:4}
+.builder-prop-section-body>.field:has(#prop-label-pos){order:5}
+.builder-prop-section-body>.field:has(#prop-placeholder){order:6}
+.builder-prop-section-body>.field:has(#prop-default-value){order:7}
+.builder-prop-section-body>.builder-prop-fx-row{order:8}
+.builder-prop-section-body>.builder-prop-fx-expr{order:9}
+.builder-prop-section-body>.field[data-text-multiline-config]{order:10}
+.builder-prop-section-body>.field:has(#prop-chart-type),
+.builder-prop-section-body>.matrix-props,
+.builder-prop-section-body>[data-testid="rating-props"],
+.builder-prop-section-body>[data-testid="dynamic-props"]{order:11}
