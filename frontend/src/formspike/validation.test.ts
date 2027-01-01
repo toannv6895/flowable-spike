@@ -198,3 +198,21 @@ describe('numericBounds', () => {
     }))).toEqual({ min: 5, max: 50 });
   });
 });
+
+describe('R48 fx min/max', () => {
+  it('biểu thức min/max thắng giá trị tĩnh của rule', () => {
+    const component = {
+      id: 'n1', type: 'number' as const,
+      label: { vi: 'Số tiền', en: 'Amount' }, variable: 'amount',
+      validations: [{ type: 'min' as const, value: 0 },
+        { type: 'max' as const, value: 999999 }],
+      propertyExpressions: { min: 'hanMuc * 0.1', max: 'hanMuc' },
+    };
+    expect(validateValue(component, 50, { hanMuc: 1000 }, 'vi'))
+      .toHaveLength(1);
+    expect(validateValue(component, 500, { hanMuc: 1000 }, 'vi'))
+      .toHaveLength(0);
+    expect(validateValue(component, 2000, { hanMuc: 1000 }, 'vi'))
+      .toHaveLength(1);
+  });
+});

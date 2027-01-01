@@ -748,6 +748,8 @@ export function variantPresetsFor(type: ComponentType): DataPreset[] {
 }
 /** Variant hiện tại suy từ cấu hình (không cần marker riêng). */
 export function currentVariantId(component: FormComponent): string {
+  const legacy = LEGACY_VARIANT_TYPES[component.type];
+  if (legacy) return legacy.presetId;
   const ds = component.datasource;
   const dsType = ds && 'type' in ds ? ds.type : undefined;
   switch (component.type) {
@@ -822,6 +824,61 @@ export function applyVariantPreset(
     if (!isDefaultLabel) delete patch.label;
   }
   return patch;
+}
+/**
+ * R48 type variant cũ (lookup/tagbox/button-action/table-datasource
+ * ...) không còn tile/tạo mới từ R47; chức năng sống tiếp dạng
+ * control gốc + property Nguồn dữ liệu/Hành động/Kiểu. Definition
+ * cũ chứa type này vẫn render (effectiveComponentType); mở
+ * inspector hiện đúng control gốc + variant tương ứng, sửa/lưu
+ * lại chuyển thành type gốc + cấu hình (migrateLegacyPatch),
+ * giữ nguyên cấu hình/nhãn/biến đã có. Chỉ bỏ type cũ khỏi code
+ * sau giai đoạn chuyển đổi khi definition đang dùng đã migrate
+ * hết — không xoá đột ngột làm vỡ definition cũ.
+ */
+export const LEGACY_VARIANT_TYPES: Partial<Record<ComponentType,
+  { baseType: ComponentType; presetId: string }>> = {
+  lookup: { baseType: 'select', presetId: 'selectLookup' },
+  tagbox: { baseType: 'select', presetId: 'selectTags' },
+  treeSelect: { baseType: 'select', presetId: 'selectTree' },
+  dataObjectSelect: { baseType: 'select', presetId: 'selectDataObject' },
+  serviceModelSelect: { baseType: 'select', presetId: 'selectService' },
+  multiSelect: { baseType: 'select', presetId: 'selectStatic' },
+  actionButton: { baseType: 'button', presetId: 'buttonScript' },
+  expressionButton: { baseType: 'button', presetId: 'buttonScript' },
+  createInstanceButton: { baseType: 'button',
+    presetId: 'buttonCreateInstance' },
+  serviceButton: { baseType: 'button', presetId: 'buttonService' },
+  userEventListenerButton: { baseType: 'button',
+    presetId: 'buttonUserEvent' },
+  queryTable: { baseType: 'datatable', presetId: 'tableQuery' },
+  gridData: { baseType: 'datatable', presetId: 'tableServer' },
+  dataObjectTable: { baseType: 'datatable', presetId: 'tableDataObject' },
+  serviceModelTable: { baseType: 'datatable', presetId: 'tableService' },
+  miniChart: { baseType: 'chart', presetId: 'chartMini' },
+  sidePanel: { baseType: 'panel', presetId: 'panelSide' },
+};
+export function legacyVariantOf(component: FormComponent) {
+  return LEGACY_VARIANT_TYPES[component.type];
+}
+/** Patch chuyển type cũ -> gốc, chỉ điền cấu hình còn thiếu. */
+export function migrateLegacyPatch(
+  component: FormComponent,
+): Partial<FormComponent> {
+  const legacy = legacyVariantOf(component);
+  if (!legacy) return {};
+  const preset = VARIANT_PRESETS.find(
+    (entry) => entry.id === legacy.presetId);
+  const patch: Record<string, unknown> = { type: legacy.baseType };
+  if (component.type === 'multiSelect') patch.multiple = true;
+  for (const [key, value] of Object.entries(preset?.patch ?? {})) {
+    if (key === 'label') continue;
+    if ((component as unknown as Record<string, unknown>)[key] === undefined
+      && value !== undefined) {
+      patch[key] = value;
+    }
+  }
+  return patch as Partial<FormComponent>;
 }
 const VARIANT_SYNONYMS: Record<string, string> = {
   selectLookup: 'tra cuu lookup autocomplete tim kiem goi y',

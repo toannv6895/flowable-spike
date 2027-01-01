@@ -4,7 +4,9 @@ import {
   isDisplayComponent, LegacyDatasource, Locale, PageSort, resolveLabel,
 } from './schema';
 import { evaluateCondition, isEmptyValue } from './wizard';
-import { ExpressionOptions, tryEvaluateExpression } from './expression';
+import {
+  ExpressionOptions, resolveTemplateValue, tryEvaluateExpression,
+} from './expression';
 import { attachmentPayload } from './attachment';
 
 // Adapter thuần cho renderer antd: schema riêng vẫn là nguồn sự thật.
@@ -97,11 +99,25 @@ export function pageSortsParam(sorts: PageSort[] | undefined): string {
     .join(',');
 }
 
+/** R48 fx boolean: biểu thức propertyExpressions thắng giá trị tĩnh;
+ *  lỗi/không xác định -> undefined để rơi về cấu hình thường. */
+export function propertyFxBoolean(
+  c: FormComponent, key: 'required' | 'visible' | 'enabled',
+  values: Values, options?: ExpressionOptions,
+): boolean | undefined {
+  const expr = c.propertyExpressions?.[key]?.trim();
+  if (!expr) return undefined;
+  const resolved = resolveTemplateValue(`{{${expr}}}`, values, options);
+  return typeof resolved === 'boolean' ? resolved : undefined;
+}
+
 export function isVisible(
   c: FormComponent, values: Values, currentUser = '',
   options?: ExpressionOptions,
 ): boolean {
   const scoped = { ...values, __flwCurrentUser: currentUser };
+  const fx = propertyFxBoolean(c, 'visible', scoped, options);
+  if (fx !== undefined) return fx;
   return evaluateCondition(c.visibleWhen, scoped, true, options);
 }
 
@@ -109,6 +125,8 @@ export function isRequired(
   c: FormComponent, values: Values, options?: ExpressionOptions,
 ): boolean {
   if (c.ignored || c.disabled) return false;
+  const fx = propertyFxBoolean(c, 'required', values, options);
+  if (fx !== undefined) return fx;
   if (c.required) return true;
   return c.requiredWhen
     ? evaluateCondition(c.requiredWhen, values, false, options) : false;
@@ -118,6 +136,8 @@ export function isDisabled(
   c: FormComponent, values: Values, options?: ExpressionOptions,
 ): boolean {
   if (c.disabled) return true;
+  const fx = propertyFxBoolean(c, 'enabled', values, options);
+  if (fx !== undefined) return !fx;
   return c.enabledWhen
     ? !evaluateCondition(c.enabledWhen, values, true, options) : false;
 }

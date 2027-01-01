@@ -91,6 +91,8 @@ import {
   variantPresetsFor,
   currentVariantId,
   applyVariantPreset,
+  legacyVariantOf,
+  migrateLegacyPatch,
   searchVariantPresets,
   createPresetComponent,
   isPaletteHiddenType,
@@ -106,6 +108,7 @@ import {
   withLocalizedValue,
 } from '../formspike/builder';
 import { nearestInsertionIndex } from '../formspike/dndGeometry';
+import { resolveTemplateValue } from '../formspike/expression';
 import { FormHandlers } from '../formspike/env';
 import {
   extractProblems,
@@ -251,6 +254,21 @@ const LOCAL_CSS = `
 .form-builder-root .builder-prop-segmented{display:flex;gap:0}
 .form-builder-root .builder-prop-segmented button{flex:1}
 .form-builder-root .builder-prop-error{color:var(--ds-danger,#dc2626);font-size:12px;margin-top:4px}
+/* R48 boolean trong panel properties thành switch (Appsmith/SurveyJS),
+   semantics checkbox native giữ nguyên cho a11y/test. */
+.form-builder-root .builder-properties .ds-checkbox__input{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:999px;background:var(--ds-border,#d1d5db);position:relative;transition:background .15s;outline-offset:2px}
+.form-builder-root .builder-properties .ds-checkbox__input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.form-builder-root .builder-properties .ds-checkbox__input:checked{background:var(--ds-primary,#2563eb)}
+.form-builder-root .builder-properties .ds-checkbox__input:checked::after{left:18px}
+.form-builder-root .builder-prop-gutter{display:flex;gap:2px;align-items:center;flex:0 0 auto}
+.form-builder-root .builder-prop-reset{position:relative;min-width:26px;padding:2px 4px;color:var(--ds-text-muted,#6b7280)}
+.form-builder-root .builder-prop-reset .builder-prop-modified-dot{position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--ds-primary,#2563eb)}
+.form-builder-root .builder-choice-drag{cursor:grab;color:var(--ds-text-muted,#6b7280);padding:4px 2px;user-select:none;touch-action:none}
+.form-builder-root .builder-choice-drag:active{cursor:grabbing}
+.form-builder-root .builder-option.drag-over{outline:1.5px dashed var(--ds-primary,#2563eb);outline-offset:2px}
+.form-builder-root .builder-choice-row{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;margin-top:6px}
+.form-builder-root .builder-choice-row>.ds-field{flex:1 1 72px;min-width:0;width:auto;height:auto}
+.form-builder-root .builder-choice-row .ds-text-field{height:36px;min-height:36px}
 @media (max-width:640px){
   .form-builder-root .builder-topbar{gap:8px;padding:8px;max-width:100%}
   .form-builder-root .builder-topbar-title{flex:0 1 auto;min-width:0}
@@ -3683,7 +3701,126 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
   </>);
 }
 
-function PropertyPanel({ propQuery, paletteMode, identity, locale, component, components, variables, onPatch }: {
+/** R48 gutter phải nhất quán mọi hàng property: fx + reset kèm
+ *  chấm đã sửa (Appsmith JS toggle / Figma reset). */
+function PropResetBtn({ modified, onReset }: {
+  modified: boolean; onReset: () => void;
+}) {
+  if (!modified) return null;
+  return (
+    <Btn variant="ghost" size="sm" className="builder-prop-reset"
+      aria-label={tr('formBuilder.propReset')}
+      title={`${tr('formBuilder.propModified')} — ${tr('formBuilder.propReset')}`}
+      onClick={onReset}>
+      ↺<span className="builder-prop-modified-dot" aria-hidden="true" />
+    </Btn>
+  );
+}
+
+function FxToggleBtn({ active, onToggle }: {
+  active: boolean; onToggle: () => void;
+}) {
+  return (
+    <Btn variant="ghost" size="sm"
+      className={`builder-prop-fx-btn${active ? ' active' : ''}`}
+      aria-pressed={active}
+      aria-label={tr('formBuilder.propFx')}
+      title={tr('formBuilder.propFxHint')}
+      onClick={onToggle}>
+      fx
+    </Btn>
+  );
+}
+
+/** Hàng text có fx: giá trị chứa {{expr}} là biểu thức, gợi ý biến. */
+function FxTextRow({ id, label, hint, value, variables, modified,
+  onChange, onReset }: {
+  id: string; label: string; hint?: string; value: string;
+  variables: string[]; modified: boolean;
+  onChange: (value: string) => void; onReset: () => void;
+}) {
+  const [fx, setFx] = useState(() => value.includes('{{'));
+  const listId = `${id}-fx-vars`;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}{hint && <Hint text={hint} />}</label>
+      <div className="builder-prop-fx-row">
+        <TextField id={id} value={value}
+          list={fx ? listId : undefined}
+          placeholder={fx ? '{{variable}}' : undefined}
+          onChange={(event) => onChange(event.target.value)} />
+        <span className="builder-prop-gutter">
+          <FxToggleBtn active={fx} onToggle={() => setFx((v) => !v)} />
+          <PropResetBtn modified={modified} onReset={onReset} />
+        </span>
+      </div>
+      {fx && (
+        <datalist id={listId}>
+          {variables.map((variable) => (
+            <option key={variable} value={`{{${variable}}}`} />
+          ))}
+        </datalist>
+      )}
+    </div>
+  );
+}
+
+/** Hàng fx boolean/số: biểu thức lưu propertyExpressions, đánh giá
+ *  mẫu với biến = 1/true để báo lỗi ngay dưới hàng. */
+function FxExprRow({ id, label, hint, value, variables, kind,
+  onChange }: {
+  id: string; label: string; hint: string; value: string;
+  variables: string[]; kind: 'boolean' | 'number';
+  onChange: (value: string | undefined) => void;
+}) {
+  const [open, setOpen] = useState(() => Boolean(value));
+  const sampleScope = Object.fromEntries(
+    variables.map((variable) => [variable, kind === 'boolean' ? true : 1]));
+  const resolved = value.trim()
+    ? resolveTemplateValue(`{{${value.trim()}}}`, sampleScope)
+    : undefined;
+  const invalid = Boolean(value.trim())
+    && (kind === 'boolean'
+      ? typeof resolved !== 'boolean'
+      : typeof resolved !== 'number' || !Number.isFinite(resolved));
+  return (
+    <div className="field">
+      <div className="builder-prop-fx-row">
+        <span style={{ flex: 1, fontSize: 13 }}>
+          {label}<Hint text={hint} />
+        </span>
+        <span className="builder-prop-gutter">
+          <FxToggleBtn active={open || Boolean(value)}
+            onToggle={() => setOpen((v) => !v)} />
+          <PropResetBtn modified={Boolean(value)}
+            onReset={() => onChange(undefined)} />
+        </span>
+      </div>
+      {(open || value) && (
+        <>
+          <TextField id={id} value={value} list={`${id}-vars`}
+            placeholder={kind === 'boolean'
+              ? 'soTien > 1000000' : 'hanMuc * 0.8'}
+            aria-label={label}
+            onChange={(event) => onChange(
+              event.target.value || undefined)} />
+          <datalist id={`${id}-vars`}>
+            {variables.map((variable) => (
+              <option key={variable} value={variable} />
+            ))}
+          </datalist>
+          {invalid && (
+            <div className="builder-prop-error" role="alert">
+              {tr('formBuilder.errFxInvalid')}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PropertyPanel({ propQuery, paletteMode, identity, locale, component, components, variables, onPatch: rawOnPatch }: {
   propQuery: string;
   paletteMode: PaletteMode;
   identity: Identity;
@@ -3706,7 +3843,39 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
   const [bigTab, setBigTab] = useState<'content' | 'style'>('content');
   const [openSections, setOpenSections] = useState<Set<string>>(
     () => new Set(['basic']));
-  const [fxLabel, setFxLabel] = useState(false);
+  // R48 mặc định để chấm đã sửa/reset từng property; fx boolean/số
+  // lưu propertyExpressions, biểu thức thắng giá trị tĩnh.
+  // R48 definition cũ type variant (lookup...): inspector hiện
+  // control gốc + Nguồn dữ liệu tương ứng; mọi sửa đổi qua panel
+  // chuyển type thành gốc + cấu hình, giữ nhãn/biến/cấu hình cũ.
+  const legacy = legacyVariantOf(component);
+  const baseType = legacy?.baseType ?? component.type;
+  const onPatch = (patch: Partial<FormComponent>) => rawOnPatch(
+    legacy ? { ...migrateLegacyPatch(component), ...patch,
+      type: patch.type ?? legacy.baseType } : patch);
+  const defaults = createComponent(baseType, components);
+  const patchFx = (key: 'required' | 'visible' | 'enabled'
+    | 'min' | 'max', value: string | undefined) => onPatch({
+    propertyExpressions: { ...component.propertyExpressions,
+      [key]: value },
+  });
+  const duplicateVariable = (() => {
+    if (!component.variable) return false;
+    let found = false;
+    const walk = (list: FormComponent[]) => {
+      for (const other of list) {
+        if (other.id !== component.id
+          && other.variable === component.variable) found = true;
+        walk(other.components ?? []);
+        for (const section of [...(other.tabs ?? []),
+          ...(other.steps ?? []), ...(other.sections ?? [])]) {
+          walk(section.components);
+        }
+      }
+    };
+    walk(components);
+    return found;
+  })();
   useEffect(() => {
     if (paletteMode === 'advanced') {
       setBigTab('content');
@@ -3854,21 +4023,21 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       {/* R47: variant nguồn dữ liệu/hành động/kiểu của control gốc
           (select/button/table/chart/panel) — không còn tile type
           riêng ở palette, cấu hình ở đây như SurveyJS/Appsmith. */}
-      {variantPresetsFor(component.type).length > 0 && (
+      {variantPresetsFor(baseType).length > 0 && (
         <div className="field builder-variant-preset">
           <label htmlFor="prop-variant-preset">
-            {component.type === 'button'
+            {baseType === 'button'
               ? tr('formBuilder.variantAction')
-              : component.type === 'chart'
-                || component.type === 'panel'
+              : baseType === 'chart'
+                || baseType === 'panel'
                 ? tr('formBuilder.variantKind')
                 : tr('formBuilder.variantSource')}
             <Hint text={tr('formBuilder.variantHint')} />
           </label>
-          {variantPresetsFor(component.type).length <= 2 ? (
+          {variantPresetsFor(baseType).length <= 2 ? (
             <div className="builder-prop-segmented" role="group"
               aria-label={tr('formBuilder.variantKind')}>
-              {variantPresetsFor(component.type).map((preset) => (
+              {variantPresetsFor(baseType).map((preset) => (
                 <Btn key={preset.id} variant="ghost" size="sm"
                   aria-pressed={currentVariantId(component) === preset.id}
                   className={currentVariantId(component) === preset.id
@@ -3888,12 +4057,19 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
                   component, event.target.value));
               }
             }}>
-            {variantPresetsFor(component.type).map((preset) => (
+            {variantPresetsFor(baseType).map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {resolveLabel(preset.label, locale)}
               </option>
             ))}
           </SelectField>
+          )}
+          {legacy && (
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}
+              data-legacy-type={component.type}>
+              {component.type} → {legacy.baseType}.{' '}
+              {tr('formBuilder.legacyTypeHint')}
+            </div>
           )}
         </div>
       )}
@@ -3915,9 +4091,15 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
                 : null}
           </label>
           <TextField id="prop-variable" value={component.variable ?? ''}
+            aria-invalid={duplicateVariable || undefined}
             onChange={(event) => onPatch({
               variable: event.target.value || undefined,
             })}  />
+          {duplicateVariable && (
+            <div className="builder-prop-error" role="alert">
+              {tr('formBuilder.errVariableDuplicate')}
+            </div>
+          )}
         </div>
       )}
       {(component.type === 'image' || component.type === 'iframe'
@@ -4119,33 +4301,13 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           </div>
         </div>
       )}
-      <div className="field">
-        <label htmlFor="prop-label">{tr('common.label')}<Hint text={tr('formBuilder.labelShownToUsersOneTextFor')} /></label>
-        <div className="builder-prop-fx-row">
-          <TextField id="prop-label"
-            list={fxLabel ? 'prop-fx-vars' : undefined}
-            placeholder={fxLabel ? '{{variable}}' : undefined}
-            value={singleTextValue(component.label)}
-            onChange={(event) => onPatch({
-              label: withSingleText(event.target.value),
-            })}  />
-          <Btn variant="ghost" size="sm"
-            className={`builder-prop-fx-btn${fxLabel ? ' active' : ''}`}
-            aria-pressed={fxLabel}
-            aria-label={tr('formBuilder.propFx')}
-            title={tr('formBuilder.propFxHint')}
-            onClick={() => setFxLabel((value) => !value)}>
-            fx
-          </Btn>
-        </div>
-        {fxLabel && (
-          <datalist id="prop-fx-vars">
-            {variables.map((variable) => (
-              <option key={variable} value={`{{${variable}}}`} />
-            ))}
-          </datalist>
-        )}
-      </div>
+      <FxTextRow id="prop-label" label={tr('common.label')}
+        hint={tr('formBuilder.labelShownToUsersOneTextFor')}
+        value={singleTextValue(component.label)} variables={variables}
+        modified={singleTextValue(component.label)
+          !== singleTextValue(defaults.label)}
+        onChange={(value) => onPatch({ label: withSingleText(value) })}
+        onReset={() => onPatch({ label: defaults.label })} />
       <div className="field">
         <label htmlFor="prop-accessibility-text">{tr('field.accessibilityText')}<Hint text={tr('field.accessibilityTextHint')} /></label>
         <TextField id="prop-accessibility-text" value={singleTextValue(component.accessibilityText)}
@@ -4170,17 +4332,49 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
         </div>
       )}
       {hasPlaceholder && (
-        <div className="field">
-          <label htmlFor="prop-placeholder">{tr('formBuilder.placeholder')}<Hint text={tr('formBuilder.hintTextWhenTheFieldIsEmpty')} /></label>
-          <TextField id="prop-placeholder" value={singleTextValue(component.placeholder)}
-            onChange={(event) => onPatch({
-              placeholder: withSingleText(event.target.value),
-            })}  />
+        <FxTextRow id="prop-placeholder"
+          label={tr('formBuilder.placeholder')}
+          hint={tr('formBuilder.hintTextWhenTheFieldIsEmpty')}
+          value={singleTextValue(component.placeholder)}
+          variables={variables}
+          modified={Boolean(singleTextValue(component.placeholder))}
+          onChange={(value) => onPatch({
+            placeholder: value ? withSingleText(value) : undefined,
+          })}
+          onReset={() => onPatch({ placeholder: undefined })} />
+      )}
+      {!display && component.type !== 'hidden' && (<>
+        <FxTextRow id="prop-default-value"
+          label={tr('formBuilder.propDefaultValue')}
+          hint={tr('formBuilder.propDefaultValueHint')}
+          value={component.defaultValue === undefined
+            ? '' : String(component.defaultValue)}
+          variables={variables}
+          modified={component.defaultValue !== undefined}
+          onChange={(value) => onPatch({
+            defaultValue: value === '' ? undefined
+              : component.type === 'number' && !value.includes('{{')
+                && !Number.isNaN(Number(value)) ? Number(value) : value,
+          })}
+          onReset={() => onPatch({ defaultValue: undefined })} />
+        <div className="builder-prop-fx-row">
+          <CheckboxField className="builder-check builder-check-mb12" label={tr('common.required')} checked={Boolean(component.required)} onChange={(event) => onPatch({ required: event.target.checked || undefined })} />
+          <span className="builder-prop-gutter">
+            <PropResetBtn modified={Boolean(component.required)
+              || Boolean(component.propertyExpressions?.required)}
+              onReset={() => onPatch({ required: undefined,
+                propertyExpressions: {
+                  ...component.propertyExpressions,
+                  required: undefined } })} />
+          </span>
         </div>
-      )}
-      {!display && component.type !== 'hidden' && (
-        <CheckboxField className="builder-check builder-check-mb12" label={tr('common.required')} checked={Boolean(component.required)} onChange={(event) => onPatch({ required: event.target.checked || undefined })} />
-      )}
+        <FxExprRow id="prop-fx-required"
+          label={`${tr('common.required')} (fx)`}
+          hint={tr('formBuilder.propFxBoolHint')}
+          value={component.propertyExpressions?.required ?? ''}
+          variables={variables} kind="boolean"
+          onChange={(value) => patchFx('required', value)} />
+      </>)}
       {component.type === 'userPicker' && (
         <div className="field">
           <label htmlFor="prop-picker">{tr('formBuilder.picker')}</label>
@@ -4449,7 +4643,8 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       {sectionHeader('validation')}
       {sectionVisible('validation') && (
       <div className="builder-prop-section-body" style={{ order: 7 }}>
-        <ValidationEditor component={component} onPatch={onPatch} />
+        <ValidationEditor component={component} variables={variables}
+          onPatch={onPatch} />
       </div>
       )}
       {sectionHeader('event')}
@@ -4474,6 +4669,18 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           condition={component.requiredWhen} variables={variables}
           onChange={(condition) => onPatch({ requiredWhen: condition })} />
       )}
+      <FxExprRow id="prop-fx-visible"
+        label={`${tr('formBuilder.showWhen')} (fx)`}
+        hint={tr('formBuilder.propFxBoolHint')}
+        value={component.propertyExpressions?.visible ?? ''}
+        variables={variables} kind="boolean"
+        onChange={(value) => patchFx('visible', value)} />
+      <FxExprRow id="prop-fx-enabled"
+        label={`${tr('formBuilder.enableWhen')} (fx)`}
+        hint={tr('formBuilder.propFxBoolHint')}
+        value={component.propertyExpressions?.enabled ?? ''}
+        variables={variables} kind="boolean"
+        onChange={(value) => patchFx('enabled', value)} />
       </div>)}
       {/* R43 thẻ tóm tắt cuối inspector: đáy panel khi chọn element
           có thông tin thật từ schema (loại/độ rộng/biến/bắt buộc)
@@ -5823,6 +6030,8 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
   const datasource = normalizeDatasource(component.datasource);
   const kind = datasource?.type ?? '';
   const setDatasource = (next: Datasource | undefined) => onPatch({ datasource: next });
+  const [dragChoice, setDragChoice] = useState<number | null>(null);
+  const [overChoice, setOverChoice] = useState<number | null>(null);
   return (
     <div className="field">
       <label htmlFor="prop-ds-kind">{tr('formBuilder.datasource')}</label>
@@ -5859,7 +6068,91 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
       {datasource?.type === 'static' && (
         <div style={{ marginTop: 8 }}>
           {datasource.options.map((option, index) => (
-            <div key={index} className="builder-option">
+            <div key={index} data-choice-row={index}
+              className={`builder-option builder-choice-row${overChoice === index
+                && dragChoice !== null && dragChoice !== index
+                ? ' drag-over' : ''}`}
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes('text/plain')) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setOverChoice(index);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const from = Number(
+                  event.dataTransfer.getData('text/plain'));
+                if (!Number.isInteger(from) || from === index
+                  || from < 0 || from >= datasource.options.length) return;
+                const next = [...datasource.options];
+                const [moved] = next.splice(from, 1);
+                next.splice(index, 0, moved);
+                setDatasource({ type: 'static', options: next });
+                setDragChoice(null);
+                setOverChoice(null);
+              }}>
+              <span className="builder-choice-drag"
+                role="button" tabIndex={0}
+                aria-label={tr('formBuilder.choiceDrag')}
+                title={tr('formBuilder.choiceDrag')}
+                data-choice-drag={index}
+                onDragStart={(event) => {
+                  setDragChoice(index);
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', String(index));
+                }}
+                onDragEnd={() => {
+                  setDragChoice(null);
+                  setOverChoice(null);
+                }}
+                onPointerDown={(event) => {
+                  // Pointer drag (HTML5 drag không ổn định mọi
+                  // trình duyệt): thả trên hàng đích thì đổi chỗ.
+                  const startY = event.clientY;
+                  setDragChoice(index);
+                  const move = (ev: PointerEvent) => {
+                    const row = document.elementFromPoint(
+                      ev.clientX, ev.clientY)
+                      ?.closest('[data-choice-row]');
+                    setOverChoice(row
+                      ? Number(row.getAttribute('data-choice-row'))
+                      : null);
+                  };
+                  const up = (ev: PointerEvent) => {
+                    window.removeEventListener('pointermove', move);
+                    window.removeEventListener('pointerup', up);
+                    setDragChoice(null);
+                    setOverChoice(null);
+                    if (Math.abs(ev.clientY - startY) < 4) return;
+                    const row = document.elementFromPoint(
+                      ev.clientX, ev.clientY)
+                      ?.closest('[data-choice-row]');
+                    const target = row
+                      ? Number(row.getAttribute('data-choice-row'))
+                      : null;
+                    if (target === null || target === index
+                      || target < 0
+                      || target >= datasource.options.length) return;
+                    const next = [...datasource.options];
+                    const [moved] = next.splice(index, 1);
+                    next.splice(target, 0, moved);
+                    setDatasource({ type: 'static', options: next });
+                  };
+                  window.addEventListener('pointermove', move);
+                  window.addEventListener('pointerup', up);
+                }}
+                onKeyDown={(event) => {
+                  const dir = event.key === 'ArrowUp' ? -1
+                    : event.key === 'ArrowDown' ? 1 : 0;
+                  const target = index + dir;
+                  if (!dir || target < 0
+                    || target >= datasource.options.length) return;
+                  event.preventDefault();
+                  const next = [...datasource.options];
+                  [next[index], next[target]]
+                    = [next[target], next[index]];
+                  setDatasource({ type: 'static', options: next });
+                }}>⠿</span>
               <TextField aria-label={tr('formBuilder.optionLabelVI')} placeholder={tr('common.labelVI')}
                 value={localizedValue(option.label, 'vi')}
                 onChange={(event) => setDatasource({
@@ -5895,6 +6188,13 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
                 value: `option${datasource.options.length + 1}`,
               }],
             })} icon={<PlusOutlined />} dataIcon="plus" />
+          {(datasource.options.some((option) => !option.value.trim())
+            || new Set(datasource.options.map((option) => option.value))
+              .size !== datasource.options.length) && (
+            <div className="builder-prop-error" role="alert">
+              {tr('formBuilder.errChoiceValue')}
+            </div>
+          )}
         </div>
       )}
       {datasource?.type === 'masterData' && (
@@ -6402,8 +6702,9 @@ function ActionEditor({ component, onPatch }: {
 }
 
 /** Tab Validation: rule pattern/min/max/độ dài/email/url/custom. */
-function ValidationEditor({ component, onPatch }: {
+function ValidationEditor({ component, variables, onPatch }: {
   component: FormComponent;
+  variables: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const rules = component.validations ?? [];
@@ -6499,6 +6800,40 @@ function ValidationEditor({ component, onPatch }: {
       ))}
       <DsIconBtn label={tr('common.addRule')} onClick={() => setRules([...rules,
         { type: 'pattern', pattern: '' }])} icon={<PlusOutlined />} dataIcon="plus" />
+      {(() => {
+        const minRule = rules.find((rule) => rule.type === 'min');
+        const maxRule = rules.find((rule) => rule.type === 'max');
+        const minLen = rules.find((rule) => rule.type === 'minLength');
+        const maxLen = rules.find((rule) => rule.type === 'maxLength');
+        const bad = (minRule?.value !== undefined
+            && maxRule?.value !== undefined
+            && minRule.value > maxRule.value)
+          || (minLen?.value !== undefined && maxLen?.value !== undefined
+            && minLen.value > maxLen.value);
+        return bad ? (
+          <div className="builder-prop-error" role="alert">
+            {tr('formBuilder.errMinMax')}
+          </div>
+        ) : null;
+      })()}
+      {rules.some((rule) => rule.type === 'min') && (
+        <FxExprRow id="prop-fx-min" label="min (fx)"
+          hint={tr('formBuilder.propFxNumberHint')}
+          value={component.propertyExpressions?.min ?? ''}
+          variables={variables} kind="number"
+          onChange={(value) => onPatch({
+            propertyExpressions: {
+              ...component.propertyExpressions, min: value } })} />
+      )}
+      {rules.some((rule) => rule.type === 'max') && (
+        <FxExprRow id="prop-fx-max" label="max (fx)"
+          hint={tr('formBuilder.propFxNumberHint')}
+          value={component.propertyExpressions?.max ?? ''}
+          variables={variables} kind="number"
+          onChange={(value) => onPatch({
+            propertyExpressions: {
+              ...component.propertyExpressions, max: value } })} />
+      )}
     </div>
   );
 }

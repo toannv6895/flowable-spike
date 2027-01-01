@@ -213,3 +213,23 @@ describe('antd adapter: parity +14 payload semantics', () => {
     })).toEqual({ type: 'dataObject', definitionKey: 'customer' });
   });
 });
+
+describe('R48 propertyExpressions fx', () => {
+  const base = { id: 'c1', type: 'number' as const,
+    label: { vi: 'Số tiền', en: 'Amount' }, variable: 'amount' };
+  it('fx required/visible/enabled thắng giá trị tĩnh', () => {
+    const c = { ...base, required: false,
+      propertyExpressions: { required: 'hanMuc > 100',
+        visible: 'hanMuc > 0', enabled: 'hanMuc > 1000' } };
+    expect(isRequired(c, { hanMuc: 200 })).toBe(true);
+    expect(isRequired(c, { hanMuc: 50 })).toBe(false);
+    expect(isVisible(c, { hanMuc: 0 })).toBe(false);
+    expect(isDisabled(c, { hanMuc: 200 })).toBe(true);
+    expect(isDisabled(c, { hanMuc: 2000 })).toBe(false);
+  });
+  it('fx lỗi rơi về cấu hình thường', () => {
+    const c = { ...base, required: true,
+      propertyExpressions: { required: 'khongHopLe(' } };
+    expect(isRequired(c, {})).toBe(true);
+  });
+});

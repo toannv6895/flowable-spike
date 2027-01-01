@@ -40,6 +40,7 @@ import {
   variantPresetsFor,
   currentVariantId,
   applyVariantPreset,
+  migrateLegacyPatch,
   searchVariantPresets,
   instantiateBlock,
   makeCustomBlock,
@@ -982,5 +983,36 @@ describe('builder: R47 variant ở properties, palette Cơ bản gọn', () => {
     expect(found.lookup?.minChars).toBe(1);
     expect(found.datasource && 'type' in found.datasource
       ? found.datasource.type : undefined).toBe('static');
+  });
+});
+
+describe('R48 legacy variant migration', () => {
+  it('lookup cũ hiện variant Tra cứu, migrate thành select giữ cấu hình', () => {
+    const legacy = {
+      id: 'f10', type: 'lookup' as const, variable: 'branchLookup',
+      label: { vi: 'Chi nhánh (tra cứu cũ)', en: 'Branch' },
+      lookup: { minChars: 2, serverSearch: true },
+      datasource: { type: 'static' as const, options: [
+        { label: { vi: 'Hà Nội', en: 'Hanoi' }, value: 'ha-noi' }] },
+    };
+    expect(currentVariantId(legacy)).toBe('selectLookup');
+    const patch = migrateLegacyPatch(legacy);
+    expect(patch.type).toBe('select');
+    // Cấu hình/nhãn cũ giữ nguyên: patch không ghi đè lookup/datasource.
+    expect(patch.lookup).toBeUndefined();
+    expect(patch.datasource).toBeUndefined();
+    expect(patch.label).toBeUndefined();
+    const migrated = { ...legacy, ...patch };
+    expect(currentVariantId(migrated)).toBe('selectLookup');
+  });
+  it('variant cũ thiếu cấu hình được điền preset, type gốc không đổi', () => {
+    const legacy = { id: 'b1', type: 'createInstanceButton' as const,
+      label: { vi: 'Tạo', en: 'Create' } };
+    const patch = migrateLegacyPatch(legacy);
+    expect(patch.type).toBe('button');
+    expect(patch.instanceKind).toBe('process');
+    expect(migrateLegacyPatch({
+      id: 's1', type: 'select' as const,
+      label: { vi: 'Chọn', en: 'Select' } })).toEqual({});
   });
 });

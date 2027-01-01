@@ -6,6 +6,7 @@ import {
 import {
   ExpressionOptions, conditionVariables, evaluateCondition,
   evaluateExpression, expressionVariables, isEmptyValue,
+  resolveTemplateValue,
 } from './expression';
 import { validateAttachmentValue } from './attachment';
 import {
@@ -260,8 +261,17 @@ export function validateValue(
       : `${label} exceeds ${max} characters.`);
   }
   for (const rule of component.validations ?? []) {
-    if (!checkValidationRule(rule, value, values, options.expressionOptions)) {
-      errors.push(ruleMessage(rule, label, locale));
+    // R48 fx min/max: biểu thức property thắng giá trị tĩnh của rule.
+    const fxExpr = (rule.type === 'min' || rule.type === 'max')
+      ? component.propertyExpressions?.[rule.type]?.trim() : undefined;
+    const fxValue = fxExpr
+      ? resolveTemplateValue(`{{${fxExpr}}}`, values,
+        options.expressionOptions) : undefined;
+    const effective = typeof fxValue === 'number'
+      && Number.isFinite(fxValue) ? { ...rule, value: fxValue } : rule;
+    if (!checkValidationRule(effective, value, values,
+      options.expressionOptions)) {
+      errors.push(ruleMessage(effective, label, locale));
     }
   }
   return errors;

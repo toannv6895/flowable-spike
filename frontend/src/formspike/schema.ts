@@ -1550,6 +1550,12 @@ export interface FormComponent {
   defaultValue?: unknown;
   /** Biểu thức an toàn tự tính lại khi biến nguồn đổi; field read-only. */
   computed?: string;
+  /** R48 fx từng property kiểu Appsmith JS toggle / SurveyJS
+   *  visibleIf-requiredIf: biểu thức (không gồm {{}}) cho property
+   *  boolean/số; nhãn/placeholder/mặc định chứa {{expr}} ngay trong
+   *  giá trị. Runtime đánh giá qua resolveTemplateValue. */
+  propertyExpressions?: Partial<Record<
+    'required' | 'visible' | 'enabled' | 'min' | 'max', string>>;
   /** Nút: hộp xác nhận trước khi chạy action. */
   confirm?: { title?: LocalizedText; message?: LocalizedText };
   /** Nút/field: chỉ hiện khi user thuộc một trong các group này. */
