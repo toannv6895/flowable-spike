@@ -58,6 +58,7 @@ import {
   normalizeDefinitions, previewSource, thumbnailSource,
 } from './documents/logic';
 import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
+import { defaultTableSort, formatChartValue } from '../formspike/tableChart';
 import {
   headingLevelOf, resolveFieldWrapper, statusToneOf,
 } from '../formspike/fieldWrapper';
@@ -1077,6 +1078,9 @@ export function PdfViewerView(props: {
 
 export function ChartView(props: { component: FormComponent; locale: Locale }) {
   const c = props.component;
+  const cfg = c.chartConfig;
+  const seriesColor = cfg?.color && /^#[0-9a-fA-F]{6}$/.test(cfg.color)
+    ? cfg.color : DS_TOKENS.color.primary;
   const points = (c.data ?? []).map((point) => ({
     label: resolveLabel(point.label, props.locale),
     value: Number.isFinite(point.value) ? point.value : 0,
@@ -1124,13 +1128,13 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
             ))}
           {c.chartType === 'line' ? (<>
             <polyline
-              fill="none" stroke={DS_TOKENS.color.primary} strokeWidth={2}
+              fill="none" stroke={seriesColor} strokeWidth={2}
               points={points.map((point, i) => `${xCenter(i)},${y(point.value)}`)
                 .join(' ')}
             />
             {points.map((point, i) => (
               <circle key={i} cx={xCenter(i)} cy={y(point.value)} r={4}
-                fill={DS_TOKENS.color.primary}>
+                fill={seriesColor}>
                 <title>{`${point.label}: ${point.value}`}</title>
               </circle>
             ))}
@@ -1143,9 +1147,9 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
                 key={i}
                 x={xCenter(i) - barWidth / 2}
                 width={barWidth}
-                y={top} height={Math.max(1, bottom - top)} fill={DS_TOKENS.color.primary}
+                y={top} height={Math.max(1, bottom - top)} fill={seriesColor}
               >
-                <title>{`${point.label}: ${point.value}`}</title>
+                <title>{`${point.label}: ${formatChartValue(point.value, cfg)}`}</title>
               </rect>
             );
           })}
@@ -1156,13 +1160,35 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
               {truncate(point.label)}
             </text>
           ))}
-          {points.map((point, i) => (
+          {cfg?.showValues !== false && points.map((point, i) => (
             <text key={`value-${i}`} x={xCenter(i)} y={height - 8}
               textAnchor="middle" fontSize={11} fill="currentColor">
-              {point.value}
+              {formatChartValue(point.value, cfg)}
             </text>
           ))}
+          {cfg?.xLabel && (
+            <text x={(plotLeft + plotRight) / 2} y={height - 30}
+              textAnchor="middle" fontSize={11} fill="currentColor">
+              {cfg.xLabel}</text>)}
+          {cfg?.yLabel && (
+            <text x={12} y={(plotTop + plotBottom) / 2}
+              textAnchor="middle" fontSize={11} fill="currentColor"
+              transform={`rotate(-90 12 ${(plotTop + plotBottom) / 2})`}>
+              {cfg.yLabel}</text>)}
         </svg>
+      )}
+      {cfg?.legend && points.length > 0 && (
+        <div data-chart-legend="true" style={{ display: 'flex', gap: 12,
+          flexWrap: 'wrap', fontSize: 12,
+          justifyContent: cfg.legendPosition === 'right'
+            ? 'flex-end' : 'center' }}>
+          <span><i style={{ display: 'inline-block', width: 10, height: 10,
+            borderRadius: 2, background: seriesColor, marginRight: 5 }} />
+            {cfg.seriesName || resolveLabel(c.label, props.locale)}</span>
+          {points.map((point) => (
+            <span key={point.label}>{point.label}:
+              {' '}{formatChartValue(point.value, cfg)}</span>))}
+        </div>
       )}
     </Card>
     </AntdLocale>
@@ -2055,7 +2081,8 @@ function RichDataTable(props: {
   const [preference, setPreference] = useState<TablePreference>({});
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
   const [keyword, setKeyword] = useState('');
-  const [sort, setSort] = useState<{ field: string; dir: 'asc' | 'desc' } | null>(null);
+  const [sort, setSort] = useState<{ field: string; dir: 'asc' | 'desc' } | null>(
+    () => defaultTableSort(c.tableConfig, c.columns ?? []));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(clampMaxRows(c.pageSize, 5));
   const [rows, setRows] = useState<Row[]>([]);
@@ -2280,13 +2307,33 @@ function RichDataTable(props: {
       <ProTable<Row>
         headerTitle={resolveLabel(c.label, locale)}
         rowKey={tableRowKey(displayRows)}
-        columns={proColumns(visibleColumns, locale, {
-          users, rules: c.conditionalRules, columnFilters,
+        columns={[...proColumns(visibleColumns, locale, {
+          users, rules: c.conditionalRules,
+          columnFilters: c.tableConfig?.filterMode === 'none'
+            ? {} : columnFilters,
           onColumnFilter: (field, value) => {
             setColumnFilters((prev) => ({ ...prev, [field]: value }));
             setPage(1);
           },
-        })}
+        }), ...((c.tableConfig?.rowActions ?? []).length ? [{
+          title: '', key: '__rowActions', width: 140,
+          render: (_: unknown, row: Row) => (
+            <span data-row-actions="true" style={{ display: 'flex', gap: 6 }}>
+              {(c.tableConfig?.rowActions ?? []).map((action) => (
+                <Button key={action.label} size="small" type="link"
+                  onClick={() => {
+                    if (action.kind === 'navigation' && action.target) {
+                      const url = action.target.replace(/\{(\w+)\}/g,
+                        (_m, field: string) => String(row[field] ?? ''));
+                      window.location.hash = url.startsWith('#')
+                        ? url.slice(1) : url;
+                    } else if (action.kind === 'assign' && action.target) {
+                      props.onSelection?.([row]);
+                    }
+                  }}>{action.label}</Button>
+              ))}
+            </span>),
+        }] : [])]}
         dataSource={displayRows}
         loading={loading}
         search={false}
@@ -2297,7 +2344,9 @@ function RichDataTable(props: {
             ? resolveLabel(c.noDataMessage, locale)
             : tr('common.noData'),
         }}
-        pagination={c.infiniteScroll ? false : {
+        pagination={c.infiniteScroll
+          || c.tableConfig?.paginationMode === 'none'
+          || c.tableConfig?.paginationMode === 'infinite' ? false : {
           current: page, pageSize, total,
           showSizeChanger: true,
           pageSizeOptions: (c.pageSizeOptions ?? [5, 10, 20, 50]).map(String),

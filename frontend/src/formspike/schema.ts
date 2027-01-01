@@ -166,6 +166,46 @@ export interface ComponentStyle {
   borderRadius?: number;
   align?: 'left' | 'center' | 'right';
   styleClass?: StyleClass;
+  /** R57 style depth: chữ + khoảng cách từng cạnh + bóng/độ mờ. */
+  fontSize?: number;
+  fontWeight?: 400 | 500 | 600 | 700;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  marginTop?: number;
+  marginBottom?: number;
+  opacity?: number;
+  shadow?: 'none' | 'sm' | 'md';
+}
+
+/** R57 chart series/axis/legend/format (kiểu Retool/Appsmith). */
+export interface ChartConfig {
+  seriesName?: string;
+  legend?: boolean;
+  legendPosition?: 'top' | 'bottom' | 'right';
+  showValues?: boolean;
+  valueFormat?: 'number' | 'currency' | 'percent' | 'compact';
+  xLabel?: string;
+  yLabel?: string;
+  color?: string;
+}
+
+/** R57 hành động trên từng dòng bảng. */
+export interface TableRowAction {
+  label: string;
+  kind: 'navigation' | 'event' | 'assign';
+  /** navigation: mẫu URL {field}; event: tên sự kiện; assign: biến đích. */
+  target?: string;
+}
+
+/** R57 cấu hình bảng: sort/filter/pagination mặc định + row action. */
+export interface TableConfig {
+  defaultSortField?: string;
+  defaultSortDir?: 'asc' | 'desc';
+  filterMode?: 'toolbar' | 'column' | 'none';
+  paginationMode?: 'pager' | 'infinite' | 'none';
+  rowActions?: TableRowAction[];
 }
 
 export interface FormTab {
@@ -1458,6 +1498,8 @@ export interface FormComponent {
   /** chart: loại biểu đồ + dữ liệu tĩnh. */
   chartType?: 'bar' | 'line' | 'pie';
   data?: ChartPoint[];
+  chartConfig?: ChartConfig;
+  tableConfig?: TableConfig;
   /** image: URL/data URL ảnh; label là alt text. */
   src?: string;
   /** imageGallery: nhiều URL ảnh tĩnh (backend validate cùng items). */

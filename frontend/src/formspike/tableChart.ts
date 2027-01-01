@@ -1,0 +1,90 @@
+import type { ChartConfig, PageColumn, TableConfig } from './schema';
+
+// R57: logic thuần cho table/chart editor kiểu Retool/Appsmith —
+// format preset cột, format giá trị chart, sort mặc định, reset cột.
+
+export const COLUMN_FORMAT_PRESETS = [
+  { id: 'text', label: 'Văn bản' },
+  { id: 'currency', label: 'Tiền (VND)' },
+  { id: 'number', label: 'Số' },
+  { id: 'percent', label: 'Phần trăm' },
+  { id: 'date', label: 'Ngày' },
+  { id: 'datetime', label: 'Ngày giờ' },
+  { id: 'status', label: 'Trạng thái' },
+] as const;
+export type ColumnFormatPreset =
+  (typeof COLUMN_FORMAT_PRESETS)[number]['id'];
+
+/** Áp preset format vào cột, giữ tên/nhãn/width/sort/filter. */
+export function applyColumnFormatPreset(
+  column: PageColumn, preset: ColumnFormatPreset,
+): PageColumn {
+  const base = { ...column, format: undefined, badgeColors: undefined };
+  switch (preset) {
+    case 'currency':
+      return { ...base, cellType: 'currency', align: 'right', format: '0' };
+    case 'number':
+      return { ...base, cellType: 'number', align: 'right', format: '0' };
+    case 'percent':
+      return { ...base, cellType: 'number', align: 'right', format: '0.0%' };
+    case 'date':
+      return { ...base, cellType: 'localDate', format: 'DD/MM/YYYY' };
+    case 'datetime':
+      return { ...base, cellType: 'localDate', format: 'DD/MM/YYYY HH:mm' };
+    case 'status':
+      return { ...base, cellType: 'badge', align: 'center',
+        badgeColors: { APPROVED: 'green', PENDING: 'gold',
+          REJECTED: 'red', DRAFT: 'default' } };
+    default:
+      return { ...base, cellType: undefined, align: undefined };
+  }
+}
+
+/** Preset đang khớp cấu hình cột (để select hiện đúng). */
+export function columnFormatPreset(column: PageColumn): ColumnFormatPreset {
+  if (column.cellType === 'currency') return 'currency';
+  if (column.cellType === 'badge') return 'status';
+  if (column.cellType === 'localDate') {
+    return column.format?.includes('HH') ? 'datetime' : 'date';
+  }
+  if (column.cellType === 'number') {
+    return column.format?.includes('%') ? 'percent' : 'number';
+  }
+  return 'text';
+}
+
+/** Reset cột về mặc định, giữ tên + nhãn. */
+export function resetColumn(column: PageColumn): PageColumn {
+  return { name: column.name, label: column.label };
+}
+
+/** Format giá trị chart theo cấu hình series. */
+export function formatChartValue(
+  value: number, config?: ChartConfig,
+): string {
+  if (!Number.isFinite(value)) return '—';
+  switch (config?.valueFormat) {
+    case 'currency':
+      return `${new Intl.NumberFormat('vi-VN').format(value)} ₫`;
+    case 'percent':
+      return `${new Intl.NumberFormat('vi-VN',
+        { maximumFractionDigits: 1 }).format(value)}%`;
+    case 'compact':
+      return new Intl.NumberFormat('vi-VN',
+        { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+    default:
+      return new Intl.NumberFormat('vi-VN',
+        { maximumFractionDigits: 2 }).format(value);
+  }
+}
+
+/** Sort mặc định hợp lệ từ tableConfig (field phải là cột thật). */
+export function defaultTableSort(
+  config: TableConfig | undefined, columns: PageColumn[],
+): { field: string; dir: 'asc' | 'desc' } | null {
+  const field = config?.defaultSortField;
+  if (!field || !columns.some((column) => column.name === field)) {
+    return null;
+  }
+  return { field, dir: config?.defaultSortDir ?? 'asc' };
+}

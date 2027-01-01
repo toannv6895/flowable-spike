@@ -175,6 +175,10 @@ import {
   RecordBindingEditor, ValueSourceEditor,
 } from './RecordFieldEditors';
 import { KanbanCalendarEditor } from './elements/KanbanCalendarEditor';
+import {
+  applyColumnFormatPreset, COLUMN_FORMAT_PRESETS, columnFormatPreset,
+  ColumnFormatPreset, resetColumn,
+} from '../formspike/tableChart';
 import { AllocationPanelEditor } from './elements/AllocationPanelEditor';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
@@ -3024,6 +3028,54 @@ function StyleEditor({ component, onPatch }: {
           ))}
         </SelectField>
       </div>
+      {/* R57 Giao diện depth: chữ, padding từng cạnh, margin, bóng */}
+      <div data-style-depth="true">
+      <div className="grid-3">
+        <div className="field">
+          <label htmlFor="prop-font-size">Cỡ chữ</label>
+          <TextField id="prop-font-size" type="number" min={10} max={32}
+            value={style.fontSize ?? ''}
+            onChange={(e) => patchStyle({ fontSize: e.target.value
+              ? Number(e.target.value) : undefined })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-font-weight">Độ đậm</label>
+          <SelectField id="prop-font-weight" value={style.fontWeight ?? ''}
+            onChange={(e) => patchStyle({ fontWeight: e.target.value
+              ? Number(e.target.value) as ComponentStyle['fontWeight']
+              : undefined })}>
+            <option value="">—</option>
+            {[400, 500, 600, 700].map((w) => (
+              <option key={w} value={w}>{w}</option>))}
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-shadow">Bóng đổ</label>
+          <SelectField id="prop-shadow" value={style.shadow ?? ''}
+            onChange={(e) => patchStyle({ shadow: (e.target.value
+              || undefined) as ComponentStyle['shadow'] })}>
+            <option value="">—</option>
+            <option value="none">Không</option>
+            <option value="sm">Nhẹ</option>
+            <option value="md">Rõ</option>
+          </SelectField>
+        </div>
+      </div>
+      <div className="grid-2">
+        {([['paddingTop', 'Đệm trên'], ['paddingRight', 'Đệm phải'],
+          ['paddingBottom', 'Đệm dưới'], ['paddingLeft', 'Đệm trái'],
+          ['marginTop', 'Lề trên'], ['marginBottom', 'Lề dưới']] as const)
+          .map(([field, label]) => (
+          <div className="field" key={field}>
+            <label htmlFor={`prop-${field}`}>{label}</label>
+            <TextField id={`prop-${field}`} type="number" min={-24} max={64}
+              value={style[field] ?? ''}
+              onChange={(e) => patchStyle({ [field]: e.target.value
+                ? Number(e.target.value) : undefined })} />
+          </div>
+        ))}
+      </div>
+      </div>
       {component.style && (
         <Btn variant="secondary" size="sm" className="builder-mini" onClick={() => onPatch({ style: undefined })}>
           {tr('formBuilder.clearStyle')}
@@ -5529,6 +5581,107 @@ function DatatableOptionsEditor({ component, onPatch }: {
               showRefresh: e.target.checked ? undefined : false,
             })} />
       </div>
+      {/* R57 sort/filter/pagination mặc định + row action */}
+      <div data-table-config="true">
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="prop-table-sort">Sắp xếp mặc định</label>
+          <SelectField id="prop-table-sort"
+            value={component.tableConfig?.defaultSortField ?? ''}
+            onChange={(e) => onPatch({ tableConfig: {
+              ...component.tableConfig,
+              defaultSortField: e.target.value || undefined } })}>
+            <option value="">—</option>
+            {(component.columns ?? []).map((column) => (
+              <option key={column.name} value={column.name}>
+                {column.name}</option>))}
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-table-sort-dir">Chiều sắp xếp</label>
+          <SelectField id="prop-table-sort-dir"
+            value={component.tableConfig?.defaultSortDir ?? 'asc'}
+            onChange={(e) => onPatch({ tableConfig: {
+              ...component.tableConfig,
+              defaultSortDir: e.target.value as 'asc' | 'desc' } })}>
+            <option value="asc">Tăng dần</option>
+            <option value="desc">Giảm dần</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-table-filter">Lọc dữ liệu</label>
+          <SelectField id="prop-table-filter"
+            value={component.tableConfig?.filterMode ?? 'column'}
+            onChange={(e) => onPatch({ tableConfig: {
+              ...component.tableConfig,
+              filterMode: e.target.value as
+                NonNullable<FormComponent['tableConfig']>['filterMode'] } })}>
+            <option value="column">Theo cột</option>
+            <option value="toolbar">Thanh công cụ</option>
+            <option value="none">Tắt</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-table-pagination">Phân trang</label>
+          <SelectField id="prop-table-pagination"
+            value={component.tableConfig?.paginationMode ?? 'pager'}
+            onChange={(e) => onPatch({ tableConfig: {
+              ...component.tableConfig,
+              paginationMode: e.target.value as
+                NonNullable<FormComponent['tableConfig']>['paginationMode'] },
+              infiniteScroll: e.target.value === 'infinite'
+                ? true : undefined })}>
+            <option value="pager">Trang</option>
+            <option value="infinite">Cuộn vô hạn</option>
+            <option value="none">Tất cả</option>
+          </SelectField>
+        </div>
+      </div>
+      <div className="field">
+        <label>Hành động trên dòng</label>
+        {(component.tableConfig?.rowActions ?? []).map((action, index) => (
+          <div key={index} className="builder-option" style={{ marginTop: 6 }}
+            data-row-action={index}>
+            <TextField aria-label="Nhãn hành động dòng" value={action.label}
+              onChange={(e) => onPatch({ tableConfig: {
+                ...component.tableConfig,
+                rowActions: (component.tableConfig?.rowActions ?? [])
+                  .map((a, i) => i === index
+                    ? { ...a, label: e.target.value } : a) } })} />
+            <SelectField aria-label="Loại hành động dòng" value={action.kind}
+              onChange={(e) => onPatch({ tableConfig: {
+                ...component.tableConfig,
+                rowActions: (component.tableConfig?.rowActions ?? [])
+                  .map((a, i) => i === index
+                    ? { ...a, kind: e.target.value as typeof a.kind } : a) } })}>
+              <option value="navigation">Mở liên kết</option>
+              <option value="event">Phát sự kiện</option>
+              <option value="assign">Gán biến</option>
+            </SelectField>
+            <TextField aria-label="Đích hành động dòng"
+              placeholder="/ho-so/{id}" value={action.target ?? ''}
+              onChange={(e) => onPatch({ tableConfig: {
+                ...component.tableConfig,
+                rowActions: (component.tableConfig?.rowActions ?? [])
+                  .map((a, i) => i === index
+                    ? { ...a, target: e.target.value || undefined } : a) } })} />
+            <DsIconBtn label="Xoá hành động dòng" danger
+              onClick={() => onPatch({ tableConfig: {
+                ...component.tableConfig,
+                rowActions: (component.tableConfig?.rowActions ?? [])
+                  .filter((_, i) => i !== index) } })}
+              icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label="Thêm hành động dòng"
+          onClick={() => onPatch({ tableConfig: {
+            ...component.tableConfig,
+            rowActions: [...(component.tableConfig?.rowActions ?? []),
+              { label: 'Mở', kind: 'navigation' as const,
+                target: '/ho-so/{id}' }] } })}
+          icon={<PlusOutlined />} dataIcon="plus" />
+      </div>
+      </div>
       <div className="field">
         <label>{tr('formBuilder.conditionalFormatting')}</label>
         {rules.map((rule, index) => (
@@ -5591,7 +5744,17 @@ function ColumnsEditor({ component, onPatch }: {
           <option key={field} value={field} />))}
       </datalist>
       {columns.map((column, index) => (
-        <div key={index} className="builder-option" style={{ marginTop: 6 }}>
+        <div key={index} className="builder-option" style={{ marginTop: 6 }}
+          data-column-row={index}>
+          <SelectField aria-label="Định dạng cột"
+            value={columnFormatPreset(column)}
+            onChange={(event) => setColumns(columns.map((c, i) =>
+              i === index ? applyColumnFormatPreset(c,
+                event.target.value as ColumnFormatPreset) : c))}>
+            {COLUMN_FORMAT_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>{preset.label}</option>
+            ))}
+          </SelectField>
           <TextField aria-label={tr('formBuilder.columnNameField')} placeholder="field"
             list="builder-column-fields"
             value={column.name}
@@ -5696,12 +5859,9 @@ function ColumnsEditor({ component, onPatch }: {
             [next[index + 1], next[index]] = [next[index], next[index + 1]];
             setColumns(next);
           }} icon={<ArrowDownOutlined />} dataIcon="chevronDown" />
-          {(column.computed || column.format || column.width) && (
-            <Btn variant="ghost" onClick={() => setColumns(columns.map(
-              (c, i) => i === index
-                ? { ...c, computed: undefined, format: undefined,
-                    width: undefined } : c))}>Reset</Btn>
-          )}
+          <Btn variant="ghost" aria-label="Đặt lại cột"
+            onClick={() => setColumns(columns.map(
+              (c, i) => i === index ? resetColumn(c) : c))}>Reset</Btn>
           <DsIconBtn label={tr('formBuilder.deleteColumn')} danger
             onClick={() => setColumns(columns.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
         </div>
@@ -8015,7 +8175,82 @@ function ChartEditor({ component, onPatch }: {
         })}>
         <option value="bar">{tr('formBuilder.bar')}</option>
         <option value="line">{tr('formBuilder.line')}</option>
+        <option value="pie">Tròn</option>
       </SelectField>
+      {/* R57 chart series/axis/legend/format kiểu Retool/Appsmith */}
+      <div data-chart-editor="true">
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="prop-chart-series">Tên chuỗi</label>
+          <TextField id="prop-chart-series"
+            value={component.chartConfig?.seriesName ?? ''}
+            onChange={(e) => onPatch({ chartConfig: {
+              ...component.chartConfig,
+              seriesName: e.target.value || undefined } })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-chart-format">Định dạng giá trị</label>
+          <SelectField id="prop-chart-format"
+            value={component.chartConfig?.valueFormat ?? 'number'}
+            onChange={(e) => onPatch({ chartConfig: {
+              ...component.chartConfig, valueFormat: e.target.value as
+                NonNullable<FormComponent['chartConfig']>['valueFormat'] } })}>
+            <option value="number">Số</option>
+            <option value="currency">Tiền (VND)</option>
+            <option value="percent">Phần trăm</option>
+            <option value="compact">Gọn (1,5 Tr)</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-chart-xlabel">Nhãn trục X</label>
+          <TextField id="prop-chart-xlabel"
+            value={component.chartConfig?.xLabel ?? ''}
+            onChange={(e) => onPatch({ chartConfig: {
+              ...component.chartConfig,
+              xLabel: e.target.value || undefined } })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-chart-ylabel">Nhãn trục Y</label>
+          <TextField id="prop-chart-ylabel"
+            value={component.chartConfig?.yLabel ?? ''}
+            onChange={(e) => onPatch({ chartConfig: {
+              ...component.chartConfig,
+              yLabel: e.target.value || undefined } })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-chart-legend-pos">Vị trí chú giải</label>
+          <SelectField id="prop-chart-legend-pos"
+            value={component.chartConfig?.legendPosition ?? 'bottom'}
+            onChange={(e) => onPatch({ chartConfig: {
+              ...component.chartConfig, legend: true,
+              legendPosition: e.target.value as
+                NonNullable<FormComponent['chartConfig']>['legendPosition'] } })}>
+            <option value="top">Trên</option>
+            <option value="bottom">Dưới</option>
+            <option value="right">Phải</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-chart-color">Màu chuỗi</label>
+          <TextField id="prop-chart-color" type="color"
+            value={component.chartConfig?.color ?? '#0f766e'}
+            onChange={(e) => onPatch({ chartConfig: {
+              ...component.chartConfig, color: e.target.value } })} />
+        </div>
+      </div>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <CheckboxField className="builder-check" label="Hiện chú giải"
+          checked={Boolean(component.chartConfig?.legend)}
+          onChange={(e) => onPatch({ chartConfig: {
+            ...component.chartConfig,
+            legend: e.target.checked || undefined } })} />
+        <CheckboxField className="builder-check" label="Hiện giá trị"
+          checked={component.chartConfig?.showValues !== false}
+          onChange={(e) => onPatch({ chartConfig: {
+            ...component.chartConfig,
+            showValues: e.target.checked ? undefined : false } })} />
+      </div>
+      </div>
       {data.map((point, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
           <TextField aria-label={tr('formBuilder.dataPointLabelVI')} placeholder={tr('common.labelVI')}

@@ -49,7 +49,14 @@ describe('component styling', () => {
     expect(supportsStyle('createInstanceButton')).toBe(true);
     expect(supportsStyle('panel')).toBe(true);
     expect(supportsStyle('datatable')).toBe(true);
-    expect(supportsStyle('text')).toBe(false);
+    expect(supportsStyle('text')).toBe(true); // R57 style depth
+    const deep = componentCssStyle({ fontSize: 99, fontWeight: 600,
+      paddingTop: 8, paddingLeft: 12, marginBottom: 16, opacity: 2,
+      shadow: 'md' });
+    expect(deep.fontSize).toBe(32);
+    expect(deep.paddingLeft).toBe(12);
+    expect(deep.opacity).toBe(1);
+    expect(deep.boxShadow).toContain('20px');
   });
 
   it('normalize keeps variant/style on unified page components', () => {

@@ -4987,6 +4987,16 @@ export default function ReportDesigner({
                         : sampleRows ? t('reportDesigner.sampleData') : t('reportDesigner.noSource')}
                     </span>
                   )}
+                  {/* R57: copy cú pháp Jasper $F{} chỉ đọc */}
+                  {primary.expression?.kind === "FIELD" && (
+                    <button type="button" className="rd-copy-jasper"
+                      data-copy-jasper={`$F{${primary.expression.ref}}`}
+                      title="Sao chép cú pháp Jasper"
+                      onClick={() => void navigator.clipboard?.writeText(
+                        `$F{${(primary.expression as { ref: string }).ref}}`)}>
+                      {`$F{${primary.expression.ref}}`} ⧉
+                    </button>
+                  )}
                 </div>
               </div>
             )}
