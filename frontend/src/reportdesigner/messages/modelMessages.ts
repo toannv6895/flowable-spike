@@ -31,7 +31,7 @@ export const modelMessages = {
     "reportDesigner.elementTable": "Bảng",
     "reportDesigner.elementMatrix": "Ma trận",
     "reportDesigner.elementCrosstab": "Bảng chéo",
-    "reportDesigner.elementSpi": "Số tiền bằng chữ",
+    "reportDesigner.elementSpi": "Tiền chữ",
     "reportDesigner.elementChart": "Biểu đồ",
     "reportDesigner.computedColumnLabel": "Cột tính toán",
     "reportDesigner.amountWordsSuffix": " đồng",

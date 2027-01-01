@@ -2674,10 +2674,37 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
   isPage: boolean;
   onPatch: (patch: Partial<FormSchema>) => void;
 }) {
-  // R35 inspector một cột ít chữ: bỏ đoạn hướng dẫn, nút chọn thành
-  // phần đầu tiên và khối trạng thái/phiên bản/số thành phần lặp với
-  // topbar + footer canvas. Thay bằng danh sách thành phần bấm chọn
-  // ngay, lấp đáy inspector bằng việc thật thay vì khoảng trống.
+  // R60: dialog chọn nhóm thay multi-select slug thô bị cắt; chip
+  // tóm tắt + nhãn tiếng Việt, nhóm lạ đã lưu vẫn giữ. Nửa dưới
+  // inspector: tổng quan đếm thật từ schema + gợi ý chọn thành phần
+  // (không bịa số liệu, không lặp danh sách cây bên trái).
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [groupQuery, setGroupQuery] = useState('');
+  const [customGroup, setCustomGroup] = useState('');
+  const known: Record<string, string> = {
+    'mua-hang': 'Mua hàng', 'ke-toan': 'Kế toán',
+    'phe-duyet': 'Phê duyệt', 'van-hanh': 'Vận hành',
+    'quan-tri': 'Quản trị',
+  };
+  const selected = schema.allowedGroups ?? [];
+  const allGroups = [...new Set([...Object.keys(known), ...selected])];
+  const visibleGroups = allGroups.filter((g) =>
+    (known[g] ?? g).toLowerCase().includes(groupQuery.toLowerCase())
+    || g.includes(groupQuery.toLowerCase()));
+  const toggleGroup = (group: string, on: boolean) => onPatch({
+    allowedGroups: on ? [...selected, group]
+      : selected.filter((g) => g !== group),
+  });
+  const flat: FormComponent[] = [];
+  const walk = (list: FormComponent[]) => list.forEach((c) => {
+    flat.push(c); walk(c.components ?? []);
+    walk(c.detailComponents ?? []);
+    sectionListOf(c).forEach((sec) => walk(sec.components));
+  });
+  walk(schema.components ?? []);
+  const requiredCount = flat.filter((c) => c.required).length;
+  const buttonCount = flat.filter((c) =>
+    isButtonComponent(c.type)).length;
   return (
     <div className="builder-overview">
       <h4 className="builder-overview-title">
@@ -2702,30 +2729,77 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
           })} />
       </div>
       <div className="field">
-        <label htmlFor="overview-groups">
+        <label>
           {tr('formBuilder.allowedGroups')}
           <Hint text={tr('formBuilder.allowedGroupsHint')} />
         </label>
-        {/* R54: chọn nhóm từ danh sách thay text thô, nhóm lạ đã
-            lưu vẫn hiện để không mất cấu hình cũ. */}
-        <select id="overview-groups" multiple size={4}
-          aria-label={tr('formBuilder.allowedGroups')}
-          value={schema.allowedGroups ?? []}
-          onChange={(event) => onPatch({
-            allowedGroups: [...event.target.selectedOptions]
-              .map((option) => option.value),
-          })}>
-          {[...new Set(['mua-hang', 'ke-toan', 'phe-duyet',
-            'van-hanh', 'quan-tri', ...(schema.allowedGroups ?? [])])]
-            .map((group) => (
-              <option key={group} value={group}>{group}</option>
-            ))}
-        </select>
+        <div className="builder-group-summary" data-group-summary="true">
+          {selected.length === 0
+            ? <span className="muted">Mọi nhóm đều xem được</span>
+            : selected.map((g) => (
+              <span key={g} className="builder-group-chip">
+                {known[g] ?? g}
+                <button type="button" aria-label={`Bỏ nhóm ${known[g] ?? g}`}
+                  onClick={() => toggleGroup(g, false)}>×</button>
+              </span>))}
+        </div>
+        <Btn variant="secondary" size="sm" className="builder-mini"
+          onClick={() => setGroupOpen(true)}>
+          Chọn nhóm{selected.length ? ` (${selected.length})` : ''}
+        </Btn>
+        <Modal open={groupOpen} title="Nhóm được xem"
+          onCancel={() => setGroupOpen(false)}
+          onOk={() => setGroupOpen(false)} okText="Xong"
+          cancelText="Đóng" destroyOnHidden>
+          <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+            Không chọn nhóm nào nghĩa là mọi nhóm đều xem được.
+          </p>
+          <TextField aria-label="Tìm nhóm" placeholder="Tìm nhóm…"
+            value={groupQuery}
+            onChange={(e) => setGroupQuery(e.target.value)} />
+          <div className="builder-group-list">
+            {visibleGroups.map((g) => (
+              <label key={g} className="builder-group-row">
+                <input type="checkbox" checked={selected.includes(g)}
+                  onChange={(e) => toggleGroup(g, e.target.checked)} />
+                <span>{known[g] ?? g}</span>
+                <code>{g}</code>
+              </label>))}
+            {visibleGroups.length === 0
+              && <p className="muted">Không có nhóm khớp tìm kiếm.</p>}
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <TextField aria-label="Mã nhóm khác" placeholder="Mã nhóm khác, vd: kinh-doanh"
+              value={customGroup}
+              onChange={(e) => setCustomGroup(e.target.value)} />
+            <Btn variant="secondary" size="sm" className="builder-mini"
+              onClick={() => {
+                const g = customGroup.trim();
+                if (g && !selected.includes(g)) toggleGroup(g, true);
+                setCustomGroup('');
+              }}>Thêm</Btn>
+          </div>
+          {selected.length > 0 && (
+            <Btn variant="secondary" size="sm" className="builder-mini"
+              onClick={() => onPatch({ allowedGroups: [] })}>
+              Bỏ chọn tất cả (mọi nhóm)
+            </Btn>)}
+        </Modal>
       </div>
-      {/* R53: panel phải chỉ property đối tượng đang chọn như
-          Appsmith/SurveyJS — bỏ yêu thích, thẻ thống kê và danh
-          sách thành phần (trùng tab Cây bên trái). Nhóm được xem
-          sẽ chuyển dialog chia sẻ + chọn nhóm ở R54. */}
+      <div className="builder-overview-summary" data-overview-summary="true">
+        <div><strong>{flat.length}</strong><span>thành phần</span></div>
+        <div><strong>{requiredCount}</strong><span>bắt buộc</span></div>
+        <div><strong>{buttonCount}</strong><span>nút hành động</span></div>
+      </div>
+      <div className="builder-overview-tips">
+        <h5>Chỉnh sửa nhanh</h5>
+        <ul>
+          <li>Bấm một thành phần trên giấy hoặc trong tab Cây để sửa thuộc tính.</li>
+          <li>Kéo thành phần từ bảng trái thả vào vị trí bất kỳ trên giấy.</li>
+          <li>Ctrl+D nhân bản, Alt+↑/↓ di chuyển, Esc bỏ chọn.</li>
+          <li>Bấm Kiểm tra trước khi Triển khai để xem lỗi cấu hình.</li>
+        </ul>
+      </div>
     </div>
   );
 }
@@ -8005,8 +8079,7 @@ function ActionListEditor({ label, actions, componentIds, onChange,
               && textField(index, 'navigationUrl', '#/work/...')}
           </div>
           {depth < 2 && (
-            <div style={{ marginLeft: 12, borderLeft: '2px solid var(--ds-border, #ddd)',
-              paddingLeft: 8 }}>
+            <div className="builder-action-branches" data-action-branches="true">
               <ActionListEditor depth={depth + 1}
                 label={tr('formBuilder.onSuccess')}
                 actions={action.onSuccess ?? []}
@@ -8252,6 +8325,12 @@ function ChartEditor({ component, variables = [], onPatch }: {
             <option value="percent">Phần trăm</option>
             <option value="compact">Gọn (1,5 Tr)</option>
           </SelectField>
+          {component.chartConfig?.valueFormat
+            && component.chartConfig.valueFormat !== 'number' && (
+            <Btn variant="secondary" size="sm" className="builder-mini"
+              onClick={() => onPatch({ chartConfig: {
+                ...component.chartConfig, valueFormat: undefined } })}>
+              Đặt lại định dạng</Btn>)}
         </div>
         <FxTextRow id="prop-chart-xlabel" label="Nhãn trục X"
           value={component.chartConfig?.xLabel ?? ''}
@@ -8281,6 +8360,13 @@ function ChartEditor({ component, variables = [], onPatch }: {
             <option value="bottom">Dưới</option>
             <option value="right">Phải</option>
           </SelectField>
+          {component.chartConfig?.legendPosition
+            && component.chartConfig.legendPosition !== 'bottom' && (
+            <Btn variant="secondary" size="sm" className="builder-mini"
+              onClick={() => onPatch({ chartConfig: {
+                ...component.chartConfig,
+                legendPosition: undefined } })}>
+              Đặt lại vị trí</Btn>)}
         </div>
         <div className="field">
           <label htmlFor="prop-chart-color">Màu chuỗi</label>
@@ -8288,6 +8374,11 @@ function ChartEditor({ component, variables = [], onPatch }: {
             value={component.chartConfig?.color ?? '#0f766e'}
             onChange={(e) => onPatch({ chartConfig: {
               ...component.chartConfig, color: e.target.value } })} />
+          {component.chartConfig?.color && (
+            <Btn variant="secondary" size="sm" className="builder-mini"
+              onClick={() => onPatch({ chartConfig: {
+                ...component.chartConfig, color: undefined } })}>
+              Đặt lại màu</Btn>)}
         </div>
       </div>
       <div className="row" style={{ marginBottom: 8 }}>

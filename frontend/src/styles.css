@@ -7577,3 +7577,41 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
   .work-listcol .work-empty-icon{font-size:28px}
   .work-empty-detail .work-empty-icon{font-size:32px}
 }
+
+/* R60 audit fixes: dialog nhóm, inspector tổng quan, giấy gọn theo
+   nội dung (hết vùng trắng đáy), nhánh action thành công/thất bại rõ. */
+.builder-group-summary{display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 8px}
+.builder-group-chip{display:inline-flex;align-items:center;gap:4px;
+  padding:2px 6px 2px 10px;border-radius:999px;font-size:12px;font-weight:600;
+  color:var(--ds-primary);background:var(--ds-primary-tint);
+  border:1px solid var(--ds-accent-soft)}
+.builder-group-chip button{border:none;background:transparent;cursor:pointer;
+  color:inherit;font-size:14px;line-height:1;padding:0 2px}
+.builder-group-list{display:flex;flex-direction:column;margin:10px 0}
+.builder-group-row{display:flex;align-items:center;gap:8px;padding:8px 6px;
+  border-bottom:1px solid var(--ds-frame);cursor:pointer;font-size:13px}
+.builder-group-row code{margin-left:auto;color:var(--ds-text-muted);font-size:11px}
+.builder-overview-summary{display:grid;grid-template-columns:repeat(3,1fr);
+  gap:8px;margin:16px 0 4px}
+.builder-overview-summary>div{display:flex;flex-direction:column;align-items:center;
+  padding:10px 4px;border:1px solid var(--ds-frame);border-radius:10px;
+  background:var(--ds-surface-2)}
+.builder-overview-summary strong{font-size:19px;color:var(--ds-primary);
+  font-variant-numeric:tabular-nums}
+.builder-overview-summary span{font-size:11px;color:var(--ds-text-muted);
+  font-weight:600}
+.builder-overview-tips{margin-top:14px;padding:12px;border-radius:10px;
+  background:var(--ds-primary-tint);border:1px solid var(--ds-accent-soft)}
+.builder-overview-tips h5{margin:0 0 6px;font-size:12px;
+  text-transform:uppercase;letter-spacing:.04em;color:var(--ds-primary)}
+.builder-overview-tips ul{margin:0;padding-left:16px;font-size:12.5px;
+  line-height:1.65;color:var(--ds-text)}
+.builder-action-branches{margin-left:12px;padding-left:10px;
+  border-left:2px solid var(--ds-accent-soft);display:flex;
+  flex-direction:column;gap:6px}
+@media (min-width:761px){
+  .builder-paper{min-height:min(480px,calc(100dvh - 240px))}
+  .builder-canvas-stage{background-image:radial-gradient(
+    color-mix(in srgb,var(--ds-frame) 70%,transparent) 1px,transparent 1px);
+    background-size:24px 24px}
+}

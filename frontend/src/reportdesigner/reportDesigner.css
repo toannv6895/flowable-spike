@@ -2248,3 +2248,11 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-rail-btn{border-radius:9px}.rd-tile{border-radius:10px;box-shadow:var(--ds-shadow-sm)}
 .rd-tile:hover:not(:disabled){background:var(--ds-primary-tint);border-color:var(--ds-accent)}
 .rd-field{border-radius:7px}.rd-field:hover{background:var(--ds-primary-tint)}
+
+/* R60: tile palette nhãn không cắt (hàng 44, chữ 12, 2 dòng vừa),
+   gợi ý dải chi tiết trống rõ nguồn. */
+.rd-palette-grid{grid-auto-rows:44px}
+.rd-tile-label{font-size:12px;line-height:1.3}
+.rd-detail-empty-hint{display:block;max-width:420px;text-align:center;
+  color:var(--ds-text-muted);font-size:12px;line-height:1.5}
+.rd-detail-empty{gap:6px}

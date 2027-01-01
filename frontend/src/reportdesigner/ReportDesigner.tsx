@@ -3951,6 +3951,11 @@ export default function ReportDesigner({
                         <div className="rd-detail-empty">
                           <TableOutlined aria-hidden />
                           <span>{t('reportDesigner.emptyDetailBand')}</span>
+                          <small className="rd-detail-empty-hint">
+                            {t(value.dataset.sourceKey
+                              ? 'reportDesigner.emptyDetailHasSource'
+                              : 'reportDesigner.emptyDetailNoSource')}
+                          </small>
                           {!locked && (
                             <span className="rd-inline">
                               <Button size="small"
