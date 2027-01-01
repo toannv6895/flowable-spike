@@ -130,6 +130,49 @@ describe('validateWizardStep with validations', () => {
       }]);
     expect(validateWizardStep(step, { code: 'A1' }, 'vi')).toEqual([]);
   });
+
+  // Pairwise precedence Hiện/Bật/Bắt buộc x container sections:
+  // mục ẩn/tắt không được nuốt lỗi required của mục sau (regression
+  // return-thay-continue), splitter cũng validate như accordion.
+  it('hidden/disabled first section does not swallow later required', () => {
+    const requiredField = (id: string, variable: string): FormComponent => ({
+      id, type: 'text', label: variable, variable, required: true,
+    });
+    for (const type of ['tabs', 'accordion', 'splitter'] as const) {
+      const sections = [
+        { key: 's1', label: 'S1',
+          visibleWhen: { op: 'eq' as const, variable: 'show', value: 'yes' },
+          components: [requiredField('a', 'hiddenField')] },
+        { key: 's2', label: 'S2',
+          components: [requiredField('b', 'laterField')] },
+      ];
+      const component: FormComponent = type === 'tabs'
+        ? { id: 'x', type, label: 'X', tabs: sections }
+        : { id: 'x', type, label: 'X', sections };
+      const errors = validateWizardStep([component], { show: 'no' }, 'vi');
+      expect(errors.map((e) => e.variable), type).toEqual(['laterField']);
+      // Mục đầu hiện trở lại thì cả hai cùng bắt required.
+      const shown = validateWizardStep([component], { show: 'yes' }, 'vi');
+      expect(shown.map((e) => e.variable), type)
+        .toEqual(['hiddenField', 'laterField']);
+    }
+    // Section disabled (enabledWhen sai) + requiredWhen ở mục sau.
+    const wizard: FormComponent = {
+      id: 'w', type: 'wizard', label: 'W',
+      steps: [
+        { label: 'Step 1', disabled: true,
+          components: [requiredField('a', 'offField')] },
+        { label: 'Step 2', components: [{
+          id: 'b', type: 'text', label: 'condField', variable: 'condField',
+          requiredWhen: { op: 'eq' as const, variable: 'mode', value: 'strict' },
+        }] },
+      ],
+    };
+    expect(validateWizardStep([wizard], { mode: 'strict' }, 'vi')
+      .map((e) => e.variable)).toEqual(['condField']);
+    expect(validateWizardStep([wizard], { mode: 'loose' }, 'vi'))
+      .toEqual([]);
+  });
 });
 
 describe('definition round-trip keeps new fields', () => {

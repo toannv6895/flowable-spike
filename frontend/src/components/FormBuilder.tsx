@@ -94,8 +94,13 @@ import {
   insertComponentAt,
   isComplexCondition,
   localizedValue,
+  columnProblems,
+  moveColumn,
   moveComponentTo,
+  moveOutcome,
   moveSibling,
+  nextColumnName,
+  outcomeProblems,
   PALETTE,
   PALETTE_GROUPS,
   paletteGroupOf,
@@ -841,8 +846,14 @@ export function FormBuilder({
       ? findComponent(schema.components, target.parentId)
       : null;
     if (!canInsertInto(parent?.type ?? null, drag.type)) {
-      setMessage(tr('formBuilder.cannotPlaceInside', [drag.type, parent?.type ?? 'form'])
-        + tr('formBuilder.noContainerNestingInsideASubform'));
+      const dragLabel = PALETTE.find((entry) => entry.type === drag.type);
+      const parentLabel = parent
+        ? PALETTE.find((entry) => entry.type === parent.type) : undefined;
+      setMessage(tr('formBuilder.cannotPlaceInside', [
+        dragLabel ? resolveLabel(dragLabel.label, locale) : drag.type,
+        parentLabel ? resolveLabel(parentLabel.label, locale)
+          : tr('formBuilder.formName'),
+      ]) + tr('formBuilder.noContainerNestingInsideASubform'));
       return;
     }
     const next = moveComponentTo(
@@ -1857,9 +1868,28 @@ export function FormBuilder({
                       outcomes: updateOutcome(schema.outcomes, index,
                         { ignorePayload: event.target.checked || undefined }),
                     })} />
+                <DsIconBtn label={tr('common.up')} disabled={index === 0}
+                  onClick={() => applySchema({
+                    ...schema, outcomes: moveOutcome(schema.outcomes, index, -1),
+                  })} icon={<ArrowUpOutlined />} dataIcon="chevronUp" />
+                <DsIconBtn label={tr('common.down')}
+                  disabled={index === schema.outcomes.length - 1}
+                  onClick={() => applySchema({
+                    ...schema, outcomes: moveOutcome(schema.outcomes, index, 1),
+                  })} icon={<ArrowDownOutlined />} dataIcon="chevronDown" />
                 <DsIconBtn label={tr('formBuilder.deleteOutcome')} danger onClick={() => applySchema({
                     ...schema, outcomes: removeOutcome(schema.outcomes, index),
                   })} icon={<DeleteOutlined />} dataIcon="trash" />
+                {outcomeProblems(schema.outcomes)
+                  .filter((problem) => problem.index === index)
+                  .map((problem) => (
+                    <p key={problem.kind} role="alert"
+                      style={{ color: 'var(--ds-danger, #cf1322)', fontSize: 12, margin: '4px 0 0' }}>
+                      {tr(problem.kind === 'blank'
+                        ? 'formBuilder.outcomeBlank'
+                        : 'formBuilder.outcomeDuplicate')}
+                    </p>
+                  ))}
                 {/* Đơn giản: Outcome cơ bản ở trên; phần nâng cao
                     (điều kiện/quyền/xác nhận/điều hướng) ẩn tại đây
                     nhưng badge dock liệt kê chỉ-đọc, không giấu lặng. */}
@@ -4722,9 +4752,12 @@ function ColumnsEditor({ component, onPatch }: {
           </SelectField>
           <TextField aria-label={tr('formBuilder.columnWidth')} type="number" placeholder="width"
             value={column.width ?? ''}
-            onChange={(event) => setColumns(columns.map((c, i) => i === index
-              ? { ...c, width: event.target.value ? Number(event.target.value) : undefined }
-              : c))}  />
+            onChange={(event) => setColumns(columns.map((c, i) => {
+              if (i !== index) return c;
+              const width = Number(event.target.value);
+              return { ...c, width: event.target.value
+                && Number.isFinite(width) && width > 0 ? width : undefined };
+            }))}  />
           <CheckboxField className="builder-check" label={tr('formBuilder.hide')} checked={Boolean(column.hidden)} onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, hidden: event.target.checked || undefined } : c))} />
           <CheckboxField className="builder-check" label={tr('common.filter')} checked={Boolean(column.filterable)} onChange={(event) => setColumns(columns.map((c, i) => i === index
@@ -4734,12 +4767,29 @@ function ColumnsEditor({ component, onPatch }: {
           <ColumnExtraFieldsEditor column={column}
             onChange={(next) => setColumns(columns.map((c, i) => i === index
               ? next : c))} />
+          <DsIconBtn label={tr('common.up')} disabled={index === 0}
+            onClick={() => setColumns(moveColumn(columns, index, -1))}
+            icon={<ArrowUpOutlined />} dataIcon="chevronUp" />
+          <DsIconBtn label={tr('common.down')}
+            disabled={index === columns.length - 1}
+            onClick={() => setColumns(moveColumn(columns, index, 1))}
+            icon={<ArrowDownOutlined />} dataIcon="chevronDown" />
           <DsIconBtn label={tr('formBuilder.deleteColumn')} danger
             onClick={() => setColumns(columns.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
+          {columnProblems(columns)
+            .filter((problem) => problem.index === index)
+            .map((problem) => (
+              <p key={problem.kind} role="alert"
+                style={{ color: 'var(--ds-danger, #cf1322)', fontSize: 12, margin: '4px 0 0' }}>
+                {tr(problem.kind === 'blank'
+                  ? 'formBuilder.columnBlank'
+                  : 'formBuilder.columnDuplicate')}
+              </p>
+            ))}
         </div>
       ))}
       <DsIconBtn label={tr('formBuilder.addColumn')} onClick={() => setColumns([...columns, {
-          name: `column${columns.length + 1}`,
+          name: nextColumnName(columns),
           label: { vi: 'Cột mới', en: 'New column' },
         }])} icon={<PlusOutlined />} dataIcon="plus" />
     </div>

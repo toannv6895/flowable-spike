@@ -167,13 +167,16 @@ function validateComponents(
     // Container phẳng: đệ quy cùng scope giá trị.
     const sections = component.type === 'tabs' ? component.tabs
       : component.type === 'wizard' ? component.steps
-        : component.type === 'accordion' ? component.sections
+        : (component.type === 'accordion'
+          || component.type === 'splitter') ? component.sections
           : undefined;
     if (sections) {
       for (const section of sections) {
-        if (!evaluateCondition(section.visibleWhen, values, true, options)) return;
+        // Mục ẩn/tắt chỉ bỏ qua mục đó; các mục còn lại vẫn phải
+        // validate (return ở đây từng nuốt lỗi required của mục sau).
+        if (!evaluateCondition(section.visibleWhen, values, true, options)) continue;
         if (section.disabled
-          || !evaluateCondition(section.enabledWhen, values, true, options)) return;
+          || !evaluateCondition(section.enabledWhen, values, true, options)) continue;
         validateComponents(section.components, values, locale, errors, prefix,
           options, context, `${path}.components`);
       }
