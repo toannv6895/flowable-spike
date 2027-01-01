@@ -1404,6 +1404,17 @@ export interface FormComponent {
   };
   /** text: che ký tự như mật khẩu (preset password cũ). */
   secret?: boolean;
+  /** R54 text một/nhiều dòng: Văn bản dài cũ là cấu hình của Văn
+   *  bản (như SurveyJS inputType/Appsmith Input), không type riêng.
+   *  Deploy serialize text+multiline -> textarea backend nhận. */
+  textConfig?: {
+    multiline?: boolean;
+    rows?: number;
+    autoGrow?: boolean;
+    enterSubmits?: boolean;
+    showCount?: boolean;
+    maxLength?: number;
+  };
   /** number: hiển thị hậu tố % (preset phần trăm). */
   percent?: boolean;
   datasource?: Datasource | LegacyDatasource;
@@ -1733,7 +1744,9 @@ export function serializeComponentsForBackend(
 ): FormComponent[] {
   return components.map((component) => {
     const clone: FormComponent = { ...component };
-    if (clone.type === 'rating') clone.type = 'slider';
+    if (clone.type === 'text' && clone.textConfig?.multiline) {
+      clone.type = 'textarea';
+    } else if (clone.type === 'rating') clone.type = 'slider';
     else if (clone.type === 'dynamicPanel') clone.type = 'subform';
     else if (clone.type === 'calculated') {
       clone.type = 'textDisplay';
@@ -1760,6 +1773,8 @@ export function effectiveComponentType(
   const ds = component.datasource;
   const dsType = ds && 'type' in ds ? ds.type : undefined;
   switch (component.type) {
+    case 'text':
+      return component.textConfig?.multiline ? 'textarea' : 'text';
     case 'select':
       if (component.treeSelect) return 'treeSelect';
       if (component.tagbox) return 'tagbox';

@@ -325,7 +325,7 @@ export function basicPaletteItems(
 export type ElementClass = 'primitive' | 'preset' | 'composite' | 'legacy';
 export const ELEMENT_CLASS: Record<string, ElementClass> = {
   // (a) Primitive thật: hành vi/render riêng.
-  text: 'primitive', textarea: 'primitive', number: 'primitive',
+  text: 'primitive', textarea: 'preset', number: 'primitive',
   date: 'primitive', select: 'primitive', radio: 'primitive',
   checkbox: 'primitive', switch: 'primitive', file: 'primitive',
   userPicker: 'primitive', richText: 'preset',
@@ -401,7 +401,7 @@ export const PRESET_BASE_TYPE: Partial<Record<ComponentType, ComponentType>> = {
  * render/validate như cũ.
  */
 export const PALETTE_HIDDEN_TYPES: ComponentType[] = [
-  'currency', 'masked', 'dateRange', 'multiSelect', 'password',
+  'currency', 'masked', 'dateRange', 'multiSelect', 'password', 'textarea',
   'smartInput', 'person', 'groupOfPeople', 'checkboxGroup',
   'unitDuration', 'label', 'textList',
   // R47: variant khác nguồn dữ liệu/hành động/kiểu hiển thị ẩn
@@ -647,6 +647,15 @@ const TABLE_COLUMNS = [
   { name: 'name', label: { vi: 'Tên', en: 'Name' } },
 ];
 export const VARIANT_PRESETS: DataPreset[] = [
+  // text — Hiển thị một/nhiều dòng (R54 gộp Văn bản dài)
+  { id: 'textSingle', baseType: 'text', variableBase: 'text',
+    label: { vi: 'Một dòng', en: 'Single line' },
+    patch: { textConfig: undefined } },
+  { id: 'textMultiline', baseType: 'text', variableBase: 'note',
+    label: { vi: 'Nhiều dòng', en: 'Multiline' },
+    patch: { label: { vi: 'Văn bản dài', en: 'Long text' },
+      textConfig: { multiline: true, rows: 4, autoGrow: true,
+        showCount: true } } },
   // select — Nguồn dữ liệu
   { id: 'selectStatic', baseType: 'select', variableBase: 'selection',
     label: { vi: 'Danh sách cố định', en: 'Static list' },
@@ -883,6 +892,9 @@ export function currentVariantId(component: FormComponent): string {
   const ds = component.datasource;
   const dsType = ds && 'type' in ds ? ds.type : undefined;
   switch (component.type) {
+    case 'text':
+      return component.textConfig?.multiline
+        ? 'textMultiline' : 'textSingle';
     case 'select':
       if (component.treeSelect) return 'selectTree';
       if (component.tagbox) return 'selectTags';
@@ -979,6 +991,7 @@ export function applyVariantPreset(
 export const LEGACY_VARIANT_TYPES: Partial<Record<ComponentType,
   { baseType: ComponentType; presetId?: string;
     dataPresetId?: string }>> = {
+  textarea: { baseType: 'text', presetId: 'textMultiline' },
   lookup: { baseType: 'select', presetId: 'selectLookup' },
   tagbox: { baseType: 'select', presetId: 'selectTags' },
   treeSelect: { baseType: 'select', presetId: 'selectTree' },
@@ -1053,6 +1066,7 @@ export function migrateLegacyPatch(
   return patch as Partial<FormComponent>;
 }
 const VARIANT_SYNONYMS: Record<string, string> = {
+  textMultiline: 'van ban dai textarea doan dai ghi chu nhieu dong multiline',
   selectLookup: 'tra cuu lookup autocomplete tim kiem goi y',
   selectTree: 'cay tree chon cay phan cap',
   selectTags: 'the tag tagbox chon nhieu the',

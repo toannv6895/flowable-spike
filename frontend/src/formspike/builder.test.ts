@@ -50,6 +50,7 @@ import {
 } from './builder';
 import {
   effectiveComponentType, FormComponent, FormSchema,
+  serializeComponentsForBackend,
 } from './schema';
 import { validateValue } from './validation';
 
@@ -968,9 +969,9 @@ describe('builder: R47 variant ở properties, palette Cơ bản gọn', () => {
       expect(basicPaletteItems('form').map((i) => i.type))
         .not.toContain(type);
     }
-    // R49 tile Cơ bản: Form 37 -> 27, Page 39 -> 29.
-    expect(basicPaletteItems('form')).toHaveLength(27);
-    expect(basicPaletteItems('page')).toHaveLength(29);
+    // R49 tile Cơ bản 27/29; R54 gộp textarea -> 26/28.
+    expect(basicPaletteItems('form')).toHaveLength(26);
+    expect(basicPaletteItems('page')).toHaveLength(28);
   });
   it('áp variant không đổi type gốc, không ghi đè nhãn tự sửa', () => {
     const select = createComponent('select', []);
@@ -1069,10 +1070,10 @@ describe('R49 control gốc + palette gọn + migrate preset cũ', () => {
     expect(JSON.parse(JSON.stringify(calculated)).computed)
       .toBe('amount * qty');
   });
-  it('palette Cơ bản 27/29, variant hiển thị/link ẩn thành Kiểu', () => {
+  it('palette Cơ bản 26/28, variant hiển thị/link ẩn thành Kiểu', () => {
     const form = basicPaletteItems('form').map((i) => i.type);
-    expect(form).toHaveLength(27);
-    expect(basicPaletteItems('page')).toHaveLength(29);
+    expect(form).toHaveLength(26);
+    expect(basicPaletteItems('page')).toHaveLength(28);
     for (const type of ['rating', 'dynamicPanel', 'calculated']) {
       expect(form).toContain(type);
     }
@@ -1156,5 +1157,26 @@ describe('R54 deployConfigIssues chặn thiếu cấu hình', () => {
         label: { vi: 'OK', en: 'OK' },
         datasource: { type: 'dataObject', definitionKey: 'loan' } },
     ] as never)).toEqual([]);
+  });
+});
+
+describe('R54 gộp Văn bản/Văn bản dài', () => {
+  it('palette Cơ bản không còn tile textarea, tìm văn bản dài ra preset', () => {
+    expect(basicPaletteItems('form').some((i) => i.type === 'textarea'))
+      .toBe(false);
+    expect(basicPaletteItems('form')).toHaveLength(26);
+    const found = searchVariantPresets('văn bản dài');
+    expect(found.some((p) => p.id === 'textMultiline')).toBe(true);
+  });
+  it('textarea cũ migrate sang text + nhiều dòng, serialize về textarea', () => {
+    const old = { id: 't1', type: 'textarea', variable: 'note',
+      label: { vi: 'Ghi chú', en: 'Note' } } as never;
+    const patch = migrateLegacyPatch(old);
+    expect(patch.type).toBe('text');
+    expect(patch.textConfig?.multiline).toBe(true);
+    const merged = { ...(old as object), ...patch } as never;
+    expect(effectiveComponentType(merged)).toBe('textarea');
+    expect(serializeComponentsForBackend([merged])[0].type)
+      .toBe('textarea');
   });
 });

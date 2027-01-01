@@ -1244,11 +1244,33 @@ function FieldControl(props: {
   }
   switch (c.type) {
     case 'text':
+      if (c.textConfig?.multiline) {
+        return (
+          <Input.TextArea {...common}
+            rows={c.textConfig.rows ?? 4}
+            autoSize={c.textConfig.autoGrow
+              ? { minRows: c.textConfig.rows ?? 4, maxRows: 12 }
+              : false}
+            showCount={Boolean(c.textConfig.showCount)}
+            maxLength={c.textConfig.maxLength}
+            onPressEnter={c.textConfig.enterSubmits
+              ? (event) => {
+                  if (!event.shiftKey) event.preventDefault();
+                } : undefined} />
+        );
+      }
       return c.secret
         ? <Input.Password {...common} />
         : <Input {...common} />;
     case 'password': return <Input.Password {...common} />;
-    case 'textarea': return <Input.TextArea {...common} rows={3} />;
+    case 'textarea':
+      return (
+        <Input.TextArea {...common} rows={c.textConfig?.rows ?? 3}
+          autoSize={c.textConfig?.autoGrow
+            ? { minRows: c.textConfig.rows ?? 3, maxRows: 12 } : false}
+          showCount={Boolean(c.textConfig?.showCount)}
+          maxLength={c.textConfig?.maxLength} />
+      );
     case 'number': {
       const bounds = numericBounds(c);
       return c.percent

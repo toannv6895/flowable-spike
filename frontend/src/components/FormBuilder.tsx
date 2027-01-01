@@ -4636,6 +4636,46 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           )}
         </div>
       )}
+      {baseType === 'text' && component.textConfig?.multiline && (
+        <div className="field" data-text-multiline-config>
+          <label>Hiển thị nhiều dòng</label>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="prop-text-rows">Số dòng</label>
+              <TextField id="prop-text-rows" type="number" min={1} max={20}
+                value={component.textConfig.rows ?? 4}
+                onChange={(event) => onPatch({ textConfig: {
+                  ...component.textConfig,
+                  rows: Number(event.target.value) || 4 } })} />
+            </div>
+            <div className="field">
+              <label htmlFor="prop-text-max">Giới hạn ký tự</label>
+              <TextField id="prop-text-max" type="number" min={0}
+                value={component.textConfig.maxLength ?? ''}
+                onChange={(event) => onPatch({ textConfig: {
+                  ...component.textConfig,
+                  maxLength: event.target.value
+                    ? Number(event.target.value) : undefined } })} />
+            </div>
+          </div>
+          <CheckboxField className="builder-check" label="Tự giãn chiều cao"
+            checked={Boolean(component.textConfig.autoGrow)}
+            onChange={(event) => onPatch({ textConfig: {
+              ...component.textConfig,
+              autoGrow: event.target.checked || undefined } })} />
+          <CheckboxField className="builder-check" label="Đếm ký tự"
+            checked={Boolean(component.textConfig.showCount)}
+            onChange={(event) => onPatch({ textConfig: {
+              ...component.textConfig,
+              showCount: event.target.checked || undefined } })} />
+          <CheckboxField className="builder-check"
+            label="Enter gửi (Shift+Enter xuống dòng)"
+            checked={Boolean(component.textConfig.enterSubmits)}
+            onChange={(event) => onPatch({ textConfig: {
+              ...component.textConfig,
+              enterSubmits: event.target.checked || undefined } })} />
+        </div>
+      )}
       {(!display || component.type === 'progress'
         || component.type === 'documentGallery'
         || component.type === 'pdfViewer'
