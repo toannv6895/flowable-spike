@@ -1282,6 +1282,12 @@ export function FormBuilder({
   // Có snapshot + đang dirty: xem Thay đổi trước, xác nhận mới deploy.
   // Chưa từng deploy/mở từ backend: deploy thẳng như cũ.
   const requestDeploy = async () => {
+    // R59: thiếu cấu hình chặn ngay, trước modal diff — user sửa
+    // đúng trường trước, không xác nhận diff rồi mới bị chặn.
+    if (deployConfigIssues(schema.components).length > 0) {
+      await deploy();
+      return;
+    }
     if (dirty && deployedSnapshotRef.current) {
       setDiffOpen(true);
       return;
