@@ -133,3 +133,68 @@ runtime Workspace App, valueSource `system`/`custom` trên field của Page.
 - Nâng cấp version thật (gói v2) chứng minh bằng unit test
   upgrade/rollback với fake publisher; chưa có gói v2 thật trên
   catalog để test nâng cấp end-to-end trên tenant.
+
+## UI Gate / Senior QA fix — 2026-12-25 (branch marketplace-uigate-20261225)
+
+Nền `main 37f51cee`. Adopt-vs-build: giữ Ant Design/component-token
+hiện có của dự án (`Btn/Chip/TextField/SelectField/CheckboxField`,
+MIT qua stack hiện tại), học pattern catalog card + detail của
+VS Code Marketplace/Atlassian/Odoo Apps (chỉ pattern, không sao chép
+code/asset); không adopt Backstage (Apache-2.0 nhưng framework portal
+riêng, bundle/vận hành không tương xứng một màn catalog) và không
+thêm thư viện virtualization/search khi catalog còn nhỏ. Phần tự tạo
+là nghiệp vụ gói: trạng thái cài, preflight, preview token, rollback,
+audit, persona policy.
+
+- Catalog card grid + detail: toolbar tìm (bỏ dấu, phạm vi rõ) +
+  lọc loại/trạng thái + sắp xếp + tổng số + xoá lọc; card chỉ tên,
+  mô tả ngắn, version, loại/lĩnh vực, trạng thái, phụ thuộc thiếu,
+  2 số liệu, CTA theo trạng thái; metadata đếm, phụ thuộc, vai trò,
+  lịch sử cài thật ở detail. Empty/no-result/loading/error/
+  no-permission/readonly tách riêng, VI/EN, keyboard/focus/aria.
+- Preview gắn đúng gói + version + tuỳ chọn ở FE và preview token
+  SHA-256 phía server (diff + trạng thái đã cài): đổi gói/checkbox
+  hoặc trạng thái đổi giữa preview và install là chặn, xem trước lại.
+- Dependency chưa thoả chặn cả khi tắt cài kèm; minVersion bắc cầu
+  lấy max mọi cạnh; hạ cấp version chặn; rollback chỉ khi sổ hạng
+  mục có revision trước, xác nhận phạm vi, version đích ghi đúng
+  trạng thái đang chạy; bản sao không giả danh bản chính.
+- Quyền theo permission RBAC `marketplace:template:view|preview|
+  install` (role hệ thống template-admin/designer/viewer map group
+  cũ cho tenant đã seed; deny tường minh thắng cầu nối legacy).
+  Preview/install/rollback/deny ghi audit hash-chain dùng chung.
+- Claim theo (tenant, gói, hậu tố) thay vì theo version (Flyway
+  V80 — integrator renumber nếu trùng branch khác); `finish=false`
+  trả PARTIAL không báo thành công; sổ hạng mục ghi một câu upsert
+  atomic, previous chỉ đổi khi hash đổi.
+
+## Vòng sửa 2 (UI Gate retest 7,1 + Senior QA retest, 2026-12-25)
+
+- CTA card một hàm duy nhất theo trạng thái/quyền mọi locale: đã cài
+  bản mới nhất chỉ "Mở ứng dụng" (gói không vỏ ứng dụng thì không CTA
+  giả), chưa cài/có bản mới là "Xem trước để cài/nâng cấp" vào đúng
+  bước xem trước; bỏ nút Chi tiết trùng đường vào; footer card cố
+  định "N màn hình · M loại bản ghi" mọi trạng thái/locale; icon chữ
+  cái đầu theo gói; taxonomy suy từ workspace/app của gói (11 Ứng
+  dụng / 2 Dữ liệu); thứ tự đề xuất ổn định theo khoá gói.
+- Preview hiện nhãn VI/EN từ định nghĩa trong gói (không mã thô),
+  nhóm theo loại + tóm tắt số hạng mục theo hành động, không chip
+  Tạo mới lặp, header gói sticky, cảnh báo server là mã ổn định được
+  UI dịch VI/EN, detail dịch theo mẫu đã biết (mẫu lạ ẩn ở EN).
+  No-result một khung empty toàn vùng nêu từ khoá, một nút xoá lọc.
+- RBAC/audit fail-closed đường lỗi: decide lỗi không rơi xuống
+  legacy; audit không ghi được thì preview/cài/hoàn tác chặn trước
+  effect, audit chốt lỗi hạ kết quả xuống PARTIAL; IN_PROGRESS có
+  audit (outcome chuẩn hoá FAILURE/ALLOW, trạng thái gốc ở detail).
+  Group literal `designer` không canonical nên không cấp quyền;
+  designer thật là `access-modeling-write`. Tab Mẫu sẵn ẩn khi thiếu
+  `templateView`; cổng bề mặt map endpoint record-templates sang
+  permission marketplace tương ứng.
+- Rollback có xem trước diff (`POST /{key}/rollback/preview`),
+  preflight toàn bộ hạng mục trước khi ghi (conflict ⇒ BLOCKED,
+  không đổi hạng mục nào; publish lỗi giữa chừng ⇒ PARTIAL), version
+  đích là min previousVersion khi lệch revision, roll-forward bị
+  chặn/ẩn (lên bản mới dùng nâng cấp), hoàn tác chỉ bản chính.
+- Claim: reclaim xoá steps cũ; đã kiểm chứng PostgreSQL thật đua
+  hai lần cài (một INSTALLED, một IN_PROGRESS), claim tươi chặn,
+  claim stale được tiếp quản, Flyway V80 success trên DB sạch.

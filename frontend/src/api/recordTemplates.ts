@@ -33,6 +33,10 @@ export interface RecordTemplateSummary {
   menuCount?: number;
   appKey?: string | null;
   installedVersion?: number | null;
+  rollbackAvailable?: boolean;
+  rollbackVersion?: number | null;
+  personaLabels?: Record<string, string>[];
+  installedCloneSuffixes?: string[];
 }
 
 export type TemplateItemAction =
@@ -53,9 +57,12 @@ export interface TemplateInstallPreview {
     key: string;
     action: TemplateItemAction;
     detail: string;
+    /** Tên hiển thị VI/EN từ định nghĩa trong gói. */
+    labels?: Record<string, string>;
   }[];
   sampleRowCount: number;
   warnings: string[];
+  previewToken: string;
 }
 
 export interface TemplateInstallResult {
@@ -78,6 +85,7 @@ export interface TemplateInstallRequest {
   cloneSuffix?: string;
   includeSample?: boolean;
   includeDependencies?: boolean;
+  previewToken?: string;
 }
 
 async function request<T>(
@@ -169,6 +177,17 @@ export const recordTemplatesApi = {
     request<TemplateInstallResult>(
       identity,
       `/${encodeURIComponent(templateKey)}/rollback`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+
+  rollbackPreview: (
+    identity: Identity,
+    templateKey: string,
+    body: TemplateInstallRequest,
+  ) =>
+    request<TemplateInstallPreview>(
+      identity,
+      `/${encodeURIComponent(templateKey)}/rollback/preview`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
 };

@@ -46,7 +46,15 @@ public class RecordTemplateController {
     /** Tuỳ chọn cài: hậu tố nhân bản mã + có dữ liệu mẫu hay không. */
     public record InstallRequest(String cloneSuffix,
                                  Boolean includeSample,
-                                 Boolean includeDependencies) {
+                                 Boolean includeDependencies,
+                                 String previewToken) {
+
+        public InstallRequest(String cloneSuffix,
+                              Boolean includeSample,
+                              Boolean includeDependencies) {
+            this(cloneSuffix, includeSample, includeDependencies,
+                    null);
+        }
         TemplateInstallExecutor.InstallOptions options() {
             return new TemplateInstallExecutor.InstallOptions(
                     cloneSuffix, includeSample == null || includeSample,
@@ -99,7 +107,8 @@ public class RecordTemplateController {
                 request == null
                         ? new TemplateInstallExecutor.InstallOptions(
                                 null, true)
-                        : request.options());
+                        : request.options(),
+                request == null ? null : request.previewToken());
     }
 
     @PostMapping(TemplateApiPaths.ROLLBACK)
@@ -114,6 +123,24 @@ public class RecordTemplateController {
             @RequestBody(required = false) InstallRequest request) {
         ActorContext actor = actors.actor(user, tenant, groups);
         return service.rollback(actor, key,
+                request == null
+                        ? new TemplateInstallExecutor.InstallOptions(
+                                null, true)
+                        : request.options());
+    }
+
+    @PostMapping(TemplateApiPaths.ROLLBACK_PREVIEW)
+    public TemplateInstallPreview rollbackPreview(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) InstallRequest request) {
+        ActorContext actor = actors.actor(user, tenant, groups);
+        return service.rollbackPreview(actor, key,
                 request == null
                         ? new TemplateInstallExecutor.InstallOptions(
                                 null, true)
