@@ -2055,15 +2055,24 @@ export default function ReportDesigner({
           </span>
         );
       }
-      default:
+      default: {
+        // R37: placeholder {{field}} hiện dạng chip trường dữ liệu
+        // thay vì cú pháp thô trên tờ thiết kế.
+        const text = element.text ?? ELEMENT_LABEL[element.type];
+        const parts = text.split(/(\{\{[^}]+\}\})/g);
         return (
           <span className="rd-text-value" style={{
             fontWeight: style?.bold ? 700 : undefined,
             fontStyle: style?.italic ? "italic" : undefined,
           }}>
-            {element.text ?? ELEMENT_LABEL[element.type]}
+            {parts.map((part, i) => /^\{\{[^}]+\}\}$/.test(part)
+              ? <span key={i} className="rd-field-chip">
+                  {part.slice(2, -2).trim()}
+                </span>
+              : <span key={i}>{part}</span>)}
           </span>
         );
+      }
     }
   };
 
@@ -7724,6 +7733,7 @@ export default function ReportDesigner({
         { id: "layout.orientation",
           changed: value.page.orientation !== "PORTRAIT" })}
         <Segmented size="small" block disabled={locked}
+          className="rd-margin-seg"
           aria-label={t('reportDesigner.marginPreset')} value={marginPreset}
           onChange={(preset) => setMarginPreset(String(preset))}
           options={[
@@ -7733,7 +7743,7 @@ export default function ReportDesigner({
             { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
         {propRow(t('reportDesigner.fitToPage'), (
-          <Button size="small" disabled={locked}
+          <Button size="small" block disabled={locked}
             aria-label={t('reportDesigner.fitToPage')}
             onClick={() => emit(fitContentToPage(value))}>
             {t('reportDesigner.fitToPage')}

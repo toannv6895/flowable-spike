@@ -2163,3 +2163,17 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;
   word-break:normal;line-height:1.25;
 }
+
+/* UI loop R37 Report visible: segmented le 4 muc chia deu nhan
+   khong cat ("Tuy chinh"), tile palette deu hang 44px, chip truong
+   du lieu thay {{field}} tho tren to. */
+.rd-margin-seg .ant-segmented-item{flex:1 1 0;min-width:0}
+.rd-margin-seg .ant-segmented-item-label{padding:0 2px;font-size:12px;
+  white-space:nowrap;overflow:visible}
+.rd-palette-grid{grid-auto-rows:44px}
+.rd-tile{height:100%}
+.rd-field-chip{display:inline-flex;align-items:center;padding:1px 8px;
+  margin:0 2px;border-radius:999px;font-size:.92em;font-weight:600;
+  color:var(--ds-primary);
+  background:color-mix(in srgb,var(--ds-primary) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--ds-primary) 35%,transparent)}

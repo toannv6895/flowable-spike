@@ -7215,3 +7215,5 @@ body.builder-dragging{cursor:grabbing;user-select:none}
 .builder-item[data-dragging="true"]{opacity:.45}
 .builder-palette-tile{touch-action:none;cursor:grab}
 .builder-item-label{touch-action:none;cursor:grab}
+.builder-canvas-footer{line-height:1.7;overflow:hidden}
+.builder-canvas-shortcuts{margin-left:auto;padding-right:2px}
