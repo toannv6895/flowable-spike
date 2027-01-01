@@ -91,3 +91,22 @@ là lỗi `REPORT_TABLE_ENGINE` như cũ.
    hiện cảnh báo deprecated/mixed/merge-flatten ngay khi thiết kế.
    DJ+MERGE_ROWS ở local validation chuyển từ error sang warning cho
    khớp server (vẫn lưu/in được qua FLATTEN kèm cảnh báo).
+
+## 5. Q8 kiểm kê consumer + điều kiện gỡ (2027-01-01, fg2 8c2ec9d9)
+
+Kiểm kê lại trên fg2 `8c2ec9d9`: nhắc tên DynamicJasper 46 file/262 dòng,
+literal `DYNAMICJASPER` 36 file/159 dòng, import thật `ar.com.fdvs` 7 file
+(chủ yếu `DynamicJasperReportCompiler` 2.711 dòng). Consumer runtime còn
+thật: `JasperReportRenderer` (render khi resolve ra DYNAMICJASPER) và
+`ReportJrxmlService` (export JRXML). Designer không offer DJ cho bảng mới
+(chỉ hiện option khi bảng cũ đã DJ); không seed/template JSON/SQL trong
+repo khai engine DJ. Số definition DJ trên tenant thật chưa đo — vì vậy
+chưa gỡ được an toàn, verdict PARTIAL, không gỡ ồ ạt.
+
+Điều kiện gỡ đề xuất (Toàn chốt mốc, đội không tự chốt): (1) đếm
+definition `table.engine=DYNAMICJASPER` theo tenant trên tenant thật;
+(2) chặn tạo mới ở API save/publish, definition cũ vẫn render;
+(3) migrate DJ→NATIVE/FLATTEN kèm so output cho chủ báo cáo duyệt;
+(4) count = 0 và qua một vòng release cảnh báo thì gỡ một đợt
+(compiler + dependency + enum schema + allowlist + test; frontend
+phối hợp lane designer). Mốc ngày chỉ đặt sau bước (1) có số thật.
