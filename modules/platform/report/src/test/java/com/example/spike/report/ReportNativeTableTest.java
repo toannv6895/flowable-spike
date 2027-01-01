@@ -694,8 +694,15 @@ class ReportNativeTableTest {
                 assertTrue(text.contains("1260000")
                         || text.contains("1.260.000"),
                         arm + " " + format + " grand total");
-                assertFalse(text.contains("777000")
-                        || text.contains("777.000"),
+                // Visible text only: raw package XML carries
+                // shape ids/coordinates (PPTX cNvPr id
+                // 1777000727 in a full-suite run) whose digits
+                // contain the sentinel by coincidence. A real
+                // leak lands in a text node and is still caught
+                // (same oracle as ReportPagelessPerfQaTest).
+                String visible = text.replaceAll("<[^>]+>", " ");
+                assertFalse(visible.contains("777000")
+                        || visible.contains("777.000"),
                         arm + " " + format + " salary leak");
             }
         }
