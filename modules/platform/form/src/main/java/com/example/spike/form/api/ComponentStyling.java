@@ -95,6 +95,12 @@ public final class ComponentStyling {
                                 || opacity.asDouble() > 1)) {
                     problems.add("style.opacity must be between 0.2 and 1");
                 }
+                for (String field : List.of("italic", "underline")) {
+                    JsonNode flag = style.get(field);
+                    if (flag != null && !flag.isNull() && !flag.isBoolean()) {
+                        problems.add("style." + field + " must be boolean");
+                    }
+                }
                 JsonNode align = style.get(FormFields.ALIGN);
                 if (align != null && !align.isNull()
                         && (!align.isString() || !ALIGNS.contains(align.asString()))) {
@@ -112,7 +118,8 @@ public final class ComponentStyling {
                             FormFields.STYLE_CLASS, "fontSize", "fontWeight",
                             "paddingTop", "paddingRight", "paddingBottom",
                             "paddingLeft", "marginTop", "marginBottom",
-                            "opacity", "shadow").contains(entry.getKey())) {
+                            "opacity", "shadow", "italic", "underline")
+                                .contains(entry.getKey())) {
                         problems.add("style." + entry.getKey() + " is not supported");
                     }
                 });

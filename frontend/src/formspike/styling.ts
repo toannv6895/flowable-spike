@@ -91,6 +91,8 @@ export function componentCssStyle(
   if (typeof style.opacity === 'number' && Number.isFinite(style.opacity)) {
     css.opacity = Math.max(0.2, Math.min(1, style.opacity));
   }
+  if (style.italic === true) css.fontStyle = 'italic';
+  if (style.underline === true) css.textDecoration = 'underline';
   if (style.shadow === 'sm') css.boxShadow = '0 1px 4px rgba(15,60,55,.14)';
   if (style.shadow === 'md') css.boxShadow = '0 6px 20px rgba(15,60,55,.18)';
   return css;

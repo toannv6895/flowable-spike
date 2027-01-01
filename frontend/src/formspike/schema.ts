@@ -180,6 +180,9 @@ export interface ComponentStyle {
   marginBottom?: number;
   opacity?: number;
   shadow?: 'none' | 'sm' | 'md';
+  /** R75 Appli Text B/I/U. */
+  italic?: boolean;
+  underline?: boolean;
 }
 
 /** R57 chart series/axis/legend/format (kiểu Retool/Appsmith). */

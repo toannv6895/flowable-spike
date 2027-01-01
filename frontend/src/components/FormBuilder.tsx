@@ -958,6 +958,7 @@ export function FormBuilder({
     let ghostRoot: Root | null = null;
     let placeholder: HTMLDivElement | null = null;
     let chip: HTMLDivElement | null = null;
+    let snap: HTMLDivElement | null = null;
     let current: DropTarget | null = null;
     let currentValid = false;
     let lastKey = '';
@@ -1018,7 +1019,7 @@ export function FormBuilder({
 
     const cleanup = () => {
       ghostRoot?.unmount(); ghostRoot = null;
-      ghost?.remove(); placeholder?.remove(); chip?.remove();
+      ghost?.remove(); placeholder?.remove(); chip?.remove(); snap?.remove();
       sourceEl?.removeAttribute('data-dragging');
       document.body.classList.remove('builder-dragging');
       window.removeEventListener('pointermove', onMove);
@@ -1106,6 +1107,13 @@ export function FormBuilder({
         chip = document.createElement('div');
         chip.className = 'builder-drop-chip';
         document.body.appendChild(chip);
+        // R75 WPF chọn lọc: snapline căn mép/tâm + nhãn khoảng
+        // cách margin khi kéo; grid rails 12 cột đã bật khi kéo
+        // (showGrid || dragPayload). Không adorner rối.
+        snap = document.createElement('div');
+        snap.className = 'builder-snap-overlay';
+        snap.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(snap);
       }
       e.preventDefault();
       autoScroll(e.clientX, e.clientY);
@@ -1133,6 +1141,40 @@ export function FormBuilder({
             ghost.getBoundingClientRect().height))}px`
           : '30px';
         placeholder.classList.toggle('invalid', !resolved.valid);
+      }
+      if (snap && ghost) {
+        const gr = ghost.getBoundingClientRect();
+        const canvas = document.querySelector(
+          '.builder-canvas[data-drop-list]') as HTMLElement | null;
+        const cr = canvas?.getBoundingClientRect();
+        if (cr) {
+          const others = [...document.querySelectorAll<HTMLElement>(
+            '.builder-canvas > .builder-item')]
+            .filter((el) => el !== sourceEl)
+            .map((el) => el.getBoundingClientRect());
+          const vCands = [cr.left, cr.left + cr.width / 2, cr.right,
+            ...others.flatMap((r) => [r.left, r.left + r.width / 2, r.right])];
+          const hCands = [cr.top, ...others.flatMap(
+            (r) => [r.top, r.top + r.height / 2, r.bottom])];
+          const near = (vals: number[], cands: number[]) => {
+            let best: number | null = null; let bd = 7;
+            for (const v of vals) for (const c of cands) {
+              const d = Math.abs(v - c);
+              if (d < bd) { bd = d; best = c; }
+            }
+            return best;
+          };
+          const vx = near([gr.left, gr.left + gr.width / 2, gr.right], vCands);
+          const hy = near([gr.top, gr.top + gr.height / 2, gr.bottom], hCands);
+          const ml = Math.max(0, Math.round(gr.left - cr.left));
+          const mt = Math.max(0, Math.round(gr.top - cr.top));
+          snap.innerHTML =
+            (vx !== null ? `<i class="builder-snap-v" style="left:${vx}px;top:${cr.top}px;height:${cr.height}px"></i>` : '')
+            + (hy !== null ? `<i class="builder-snap-h" style="top:${hy}px;left:${cr.left}px;width:${cr.width}px"></i>` : '')
+            + `<span class="builder-snap-dist" style="left:${gr.left}px;top:${gr.bottom + 6}px">↔ ${ml}px · ↕ ${mt}px</span>`;
+          snap.dataset.snapV = vx !== null ? '1' : '';
+          snap.dataset.snapH = hy !== null ? '1' : '';
+        }
       }
       if (chip) {
         chip.textContent = resolved.valid
@@ -3041,7 +3083,57 @@ function StyleEditor({ component, onPatch }: {
     return <p className="muted" style={{ fontSize: 12 }}>{tr('formBuilder.noStyle')}</p>;
   }
   return (
-    <div>
+    <div className="builder-style-editor">
+      <h4 className="builder-style-heading">Kích thước · Neo</h4>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="prop-span">Rộng (cột/12)</label>
+          <TextField id="prop-span" type="number" min={1} max={12}
+            value={component.span ?? 12}
+            onChange={(e) => onPatch({ span: Math.max(1,
+              Math.min(12, Number(e.target.value) || 12)) })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-offset">Lệch trái (cột)</label>
+          <TextField id="prop-offset" type="number" min={0} max={11}
+            value={component.offset ?? 0}
+            onChange={(e) => onPatch({ offset: Math.max(0,
+              Math.min(11, Number(e.target.value) || 0)) || undefined })} />
+        </div>
+      </div>
+      <div className="field">
+        <label>Neo · Giãn</label>
+        <span className="builder-prop-segmented" role="group" aria-label="Neo giãn">
+          {([['left', 'Trái'], ['center', 'Giữa'], ['right', 'Phải']] as const)
+            .map(([v, l]) => (
+              <button key={v} type="button"
+                className={style.align === v ? 'active' : ''}
+                aria-pressed={style.align === v}
+                onClick={() => patchStyle({
+                  align: style.align === v ? undefined : v })}>{l}</button>
+            ))}
+          <button type="button" className={component.span === 12 ? 'active' : ''}
+            aria-pressed={component.span === 12}
+            onClick={() => onPatch({ span: 12, offset: undefined })}>Giãn hết</button>
+        </span>
+      </div>
+      <div className="field">
+        <label>Chữ B · I · U</label>
+        <span className="builder-prop-segmented" role="group" aria-label="Định dạng chữ">
+          <button type="button" aria-pressed={style.fontWeight === 700}
+            className={style.fontWeight === 700 ? 'active' : ''}
+            onClick={() => patchStyle({ fontWeight:
+              style.fontWeight === 700 ? undefined : 700 })}><strong>B</strong></button>
+          <button type="button" aria-pressed={style.italic === true}
+            className={style.italic ? 'active' : ''}
+            onClick={() => patchStyle({ italic:
+              style.italic ? undefined : true })}><em>I</em></button>
+          <button type="button" aria-pressed={style.underline === true}
+            className={style.underline ? 'active' : ''}
+            onClick={() => patchStyle({ underline:
+              style.underline ? undefined : true })}><u>U</u></button>
+        </span>
+      </div>
       {(isButtonComponent(component.type) || component.type === 'modal') && (
         <div className="grid-2">
           <div className="field">
@@ -3070,6 +3162,7 @@ function StyleEditor({ component, onPatch }: {
           </div>
         </div>
       )}
+      <h4 className="builder-style-heading">Nền · Viền · Chữ</h4>
       <div className="builder-style-colors">
         {colorField(tr('formBuilder.background'), 'background', DS_TOKENS.color.surface)}
         {colorField(tr('formBuilder.border'), 'borderColor', DS_TOKENS.color.borderSubtle)}
@@ -3078,15 +3171,18 @@ function StyleEditor({ component, onPatch }: {
       <div className="grid-3">
         <div className="field">
           <label htmlFor="prop-align">{tr('formBuilder.align')}</label>
-          <SelectField id="prop-align" value={style.align ?? ''}
-            onChange={(event) => patchStyle({
-              align: (event.target.value || undefined) as ComponentStyle['align'],
-            })}>
-            <option value="">—</option>
-            <option value="left">{tr('formBuilder.left')}</option>
-            <option value="center">{tr('formBuilder.middle')}</option>
-            <option value="right">{tr('formBuilder.right')}</option>
-          </SelectField>
+          <span className="builder-prop-segmented" role="group"
+            aria-label={tr('formBuilder.align')}>
+            {([['left', tr('formBuilder.left')],
+              ['center', tr('formBuilder.middle')],
+              ['right', tr('formBuilder.right')]] as const).map(([v, l]) => (
+              <button key={v} type="button"
+                className={style.align === v ? 'active' : ''}
+                aria-pressed={style.align === v}
+                onClick={() => patchStyle({
+                  align: style.align === v ? undefined : v })}>{l}</button>
+            ))}
+          </span>
         </div>
         <div className="field">
           <label htmlFor="prop-border-width">{tr('formBuilder.borderPx')}</label>
@@ -3121,6 +3217,7 @@ function StyleEditor({ component, onPatch }: {
         </SelectField>
       </div>
       {/* R57 Giao diện depth: chữ, padding từng cạnh, margin, bóng */}
+      <h4 className="builder-style-heading">Chữ · Độ mờ · Khoảng cách</h4>
       <div data-style-depth="true">
       <div className="grid-3">
         <div className="field">
@@ -9040,7 +9137,7 @@ function BuilderItem(props: BuilderListProps & {
         <span className="builder-span-badge">
           {offset > 0 ? `${tr('formBuilder.offset')} ${offset} · ` : ''}{resizingSpan}/12
         </span>
-      ) : isSelected && props.showGrid ? (
+      ) : isSelected ? (
         <span className="builder-span-badge">
           {offset > 0 ? `${tr('formBuilder.offset')} ${offset} · ` : ''}{span}/12
         </span>

@@ -8248,3 +8248,104 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-canvas>.builder-item:first-child
   .builder-floating-toolbar{top:-38px;bottom:auto}
 .builder-item .builder-toolbar-menu{z-index:10000}
+
+/* R75 rà wrapper panel (Robert 18:57): textbox/textblock có
+   label + control nên outline chọn ôm cả hai; control gốc đơn
+   (toggle/checkbox/radio/button/badge/rating/link) không panel:
+   slot layout giữ nguyên nhưng outline hover/chọn chuyển xuống
+   chính mock co fit-content, ôm sát control, không rộng hết
+   span trống phải như hộp bao. Nền/border wrapper trong suốt. */
+.builder-item[data-component-type="checkbox"],
+.builder-item[data-component-type="switch"],
+.builder-item[data-component-type="radio"],
+.builder-item[data-component-type="checkboxGroup"],
+.builder-item[data-component-type="button"],
+.builder-item[data-component-type="actionButton"],
+.builder-item[data-component-type="createInstanceButton"],
+.builder-item[data-component-type="userEventListenerButton"],
+.builder-item[data-component-type="expressionButton"],
+.builder-item[data-component-type="serviceButton"],
+.builder-item[data-component-type="work-action"],
+.builder-item[data-component-type="link"],
+.builder-item[data-component-type="badge"],
+.builder-item[data-component-type="rating"]{
+  outline:none!important}
+.builder-item[data-component-type="checkbox"]>.builder-mock,
+.builder-item[data-component-type="switch"]>.builder-mock,
+.builder-item[data-component-type="radio"]>.builder-mock,
+.builder-item[data-component-type="checkboxGroup"]>.builder-mock,
+.builder-item[data-component-type="link"]>.builder-mock,
+.builder-item[data-component-type="badge"]>.builder-mock,
+.builder-item[data-component-type="rating"]>.builder-mock{
+  width:fit-content;max-width:100%}
+.builder-item[data-component-type="checkbox"]:hover>.builder-mock,
+.builder-item[data-component-type="switch"]:hover>.builder-mock,
+.builder-item[data-component-type="radio"]:hover>.builder-mock,
+.builder-item[data-component-type="checkboxGroup"]:hover>.builder-mock,
+.builder-item[data-component-type="button"]:hover>.builder-mock,
+.builder-item[data-component-type="actionButton"]:hover>.builder-mock,
+.builder-item[data-component-type="createInstanceButton"]:hover>.builder-mock,
+.builder-item[data-component-type="userEventListenerButton"]:hover>.builder-mock,
+.builder-item[data-component-type="expressionButton"]:hover>.builder-mock,
+.builder-item[data-component-type="serviceButton"]:hover>.builder-mock,
+.builder-item[data-component-type="work-action"]:hover>.builder-mock,
+.builder-item[data-component-type="link"]:hover>.builder-mock,
+.builder-item[data-component-type="badge"]:hover>.builder-mock,
+.builder-item[data-component-type="rating"]:hover>.builder-mock{
+  outline:1px solid var(--ds-accent-soft);outline-offset:2px}
+.builder-item.selected[data-component-type="checkbox"]>.builder-mock,
+.builder-item.selected[data-component-type="switch"]>.builder-mock,
+.builder-item.selected[data-component-type="radio"]>.builder-mock,
+.builder-item.selected[data-component-type="checkboxGroup"]>.builder-mock,
+.builder-item.selected[data-component-type="button"]>.builder-mock,
+.builder-item.selected[data-component-type="actionButton"]>.builder-mock,
+.builder-item.selected[data-component-type="createInstanceButton"]>.builder-mock,
+.builder-item.selected[data-component-type="userEventListenerButton"]>.builder-mock,
+.builder-item.selected[data-component-type="expressionButton"]>.builder-mock,
+.builder-item.selected[data-component-type="serviceButton"]>.builder-mock,
+.builder-item.selected[data-component-type="work-action"]>.builder-mock,
+.builder-item.selected[data-component-type="link"]>.builder-mock,
+.builder-item.selected[data-component-type="badge"]>.builder-mock,
+.builder-item.selected[data-component-type="rating"]>.builder-mock{
+  outline:1.5px solid var(--ds-primary);outline-offset:2px}
+
+/* R75 WPF chọn lọc: snapline căn mép/tâm + nhãn khoảng cách
+   margin khi kéo, grid rails 12 cột bật khi kéo sẵn có; resize
+   handle cạnh pill đối xứng giữ, không adorner rối. */
+.builder-snap-overlay{position:fixed;inset:0;z-index:1180;pointer-events:none}
+.builder-snap-v{position:fixed;width:0;border-left:1.5px solid var(--ds-accent,#14b8a6)}
+.builder-snap-h{position:fixed;height:0;border-top:1.5px solid var(--ds-accent,#14b8a6)}
+.builder-snap-dist{position:fixed;font-size:11px;font-weight:600;line-height:1;
+  padding:4px 7px;border-radius:999px;color:var(--ds-surface,#fff);
+  background:var(--ds-primary,#0f766e);white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+body.builder-dragging .builder-grid-column{
+  border-left-color:color-mix(in srgb,var(--ds-primary,#0f766e) 45%,transparent);
+  border-right-color:color-mix(in srgb,var(--ds-primary,#0f766e) 45%,transparent)}
+
+/* R75 Figma right panel chọn lọc: Giao diện section divider gọn,
+   label nhỏ muted, control 2-3 cột, segmented căn lề; dimension
+   badge n/12 dưới element chọn như Figma. */
+.builder-style-heading{margin:14px 0 8px;padding-top:12px;
+  border-top:1px solid var(--ds-frame);font-size:12px;font-weight:600;
+  color:var(--ds-text)}
+.builder-style-editor>.builder-style-heading:first-of-type{
+  margin-top:4px;padding-top:0;border-top:0}
+.builder-style-editor .field>label{font-size:11px;font-weight:500;
+  color:var(--ds-text-muted);margin-bottom:3px}
+.builder-style-editor .grid-2,.builder-style-editor .grid-3{
+  display:grid;gap:8px}
+.builder-style-editor .grid-2{grid-template-columns:1fr 1fr}
+.builder-style-editor .grid-3{grid-template-columns:1fr 1fr 1fr}
+.builder-style-editor input,.builder-style-editor select{
+  min-height:30px;border-radius:6px;font-size:12.5px}
+.builder-style-editor .builder-prop-segmented{display:flex}
+.builder-style-editor .builder-prop-segmented button{flex:1;padding:3px 4px}
+.builder-item .builder-span-badge{top:calc(100% + 5px);left:50%;
+  transform:translateX(-50%);z-index:9999;font-size:10.5px;
+  font-weight:600;padding:2px 7px;background:var(--ds-primary,#0f766e);
+  font-variant-numeric:tabular-nums;pointer-events:none}
+.builder-style-editor .grid-3>.field:has(.builder-prop-segmented){
+  grid-column:1/-1}
+.builder-style-editor .builder-prop-segmented button{
+  white-space:nowrap;font-size:12px}
