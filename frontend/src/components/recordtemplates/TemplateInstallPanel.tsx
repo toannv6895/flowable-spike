@@ -11,6 +11,7 @@ import { Btn, CheckboxField, TextField } from '../../ui';
 import {
   canInstall,
   groupPreviewItems,
+  hasVietnameseDiacritics,
   installedByLabel,
   itemActionLabel,
   itemDetailText,
@@ -209,9 +210,7 @@ export function TemplateInstallPanel({
       const serverMessage = e instanceof ApiError ? e.message : '';
       setError(
         serverMessage
-          && !(locale === 'en'
-            && /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i
-              .test(serverMessage))
+          && !(locale === 'en' && hasVietnameseDiacritics(serverMessage))
           ? serverMessage
           : templateText(locale,
             mode === 'install' ? 'installFailed' : 'actionFailed'),

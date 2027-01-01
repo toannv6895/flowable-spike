@@ -67,7 +67,7 @@ export function VariableExtractorModelEditor({ identity, modelKey,
   const issues = validateVariableExtractor(c);
 
   const [sample, setSample] = useState(
-    '{\n  "customerName": "Nguyễn Văn A"\n}');
+    () => tr('variableExtractor.sampleJson'));
   const [scopeKey, setScopeKey] = useState('');
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<ExtractorPreviewResult | null>(

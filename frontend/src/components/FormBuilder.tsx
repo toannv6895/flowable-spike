@@ -2176,11 +2176,17 @@ function PageMountMenu({ identity, schema }: {
     // L04 chicken-egg: danh sách runtime ẩn app chưa có trang nào
     // nên app mới không gắn được trang đầu tiên. Nguồn chọn app là
     // Design (mọi app), runtime chỉ bổ sung trạng thái đã gắn.
+    let loadError: unknown = null;
+    const capture = <T,>(fallback: T) => (e: unknown): T => {
+      loadError ??= e;
+      return fallback;
+    };
     Promise.all([
-      designApi.listApps(identity).catch(() => []),
-      workspaceAppApi.list(identity).catch(() => null),
+      designApi.listApps(identity).catch(capture([])),
+      workspaceAppApi.list(identity).catch(capture(null)),
     ]).then(([designApps, runtime]) => {
       if (!alive) return;
+      if (loadError) toastError(describeError(loadError));
       const runtimeByKey = new Map((runtime?.apps ?? [])
         .map((app) => [app.appKey, app]));
       const next = designApps.map((app) => {

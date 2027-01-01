@@ -125,7 +125,7 @@
  "src/components/recordreports/reportLogic.ts": 11,
  "src/components/recordreports/shared.tsx": 2,
  "src/components/recordreports/strings.ts": 104,
- "src/components/recordtemplates/templateLogic.ts": 45,
+ "src/components/recordtemplates/templateLogic.ts": 37,
  "src/components/reports/logic.ts": 10,
  "src/components/saveAll.ts": 3,
  "src/components/sla-multilevel/SlaMultilevelPanel.tsx": 12,
