@@ -8212,3 +8212,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
   line-height:1.45;color:var(--ds-text-muted)}
 .builder-properties input,.builder-properties select,
 .builder-properties textarea{box-sizing:border-box}
+/* R72 toolbar element đầu canvas tự lật xuống dưới (Robert
+   18:26 bị lấp/cắt phía trên): Figma/Webflow/EComposer giữ
+   toolbar trong vùng nhìn thấy, z-index trên breadcrumb/canvas. */
+.builder-item .builder-floating-toolbar{z-index:60}
+.builder-paper>.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar,
+.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar{
+  top:calc(100% + 6px);bottom:auto}
+.builder-paper>.builder-canvas>.builder-item:first-child
+  .builder-toolbar-menu,
+.builder-canvas>.builder-item:first-child .builder-toolbar-menu{
+  top:calc(100% + 6px);bottom:auto}
