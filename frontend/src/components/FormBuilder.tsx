@@ -394,6 +394,8 @@ export function FormBuilder({
   const [customSource, setCustomSource] =
     useState<CustomBlockSource>('mock');
   const [customQuery, setCustomQuery] = useState('');
+  const [collapsedCustomSections, setCollapsedCustomSections] =
+    useState<Set<string>>(() => new Set(['workspace']));
   const [blockName, setBlockName] = useState('');
   const [blockDescription, setBlockDescription] = useState('');
   const [exposedChecked, setExposedChecked] = useState<Set<string>>(
@@ -1480,11 +1482,6 @@ export function FormBuilder({
   };
   const renderBlockTile = (block: CustomBlock) => {
     const childCount = countBlockElements(block);
-    const categoryLabel = block.category === 'mine'
-      ? tr('formBuilder.customMine')
-      : block.category === 'workspace'
-        ? tr('formBuilder.customWorkspace')
-        : tr('formBuilder.customPrebuilt');
     return (
       <div key={block.id} className="builder-block-card">
         <Btn variant="ghost"
@@ -1518,10 +1515,10 @@ export function FormBuilder({
           <span className="builder-block-tile-meta">
             {tr('formBuilder.blockElements', [childCount])}
             {' · '}{tr('formBuilder.blockVersion', [block.version])}
-            {' · '}{categoryLabel}
           </span>
           {block.description && (
-            <span className="builder-block-tile-meta">
+            <span className="builder-block-tile-meta builder-block-desc"
+              title={resolveLabel(block.description, locale)}>
               {resolveLabel(block.description, locale)}
             </span>
           )}
@@ -1587,10 +1584,10 @@ export function FormBuilder({
             {plugin.latestVersion && plugin.latestVersion > plugin.version
               ? ` · ${tr('formBuilder.pluginLatest',
                   [plugin.latestVersion])}` : ''}
-            {' · '}{tr('formBuilder.customPrebuilt')}
           </span>
           {plugin.description && (
-            <span className="builder-block-tile-meta">
+            <span className="builder-block-tile-meta builder-block-desc"
+              title={resolveLabel(plugin.description, locale)}>
               {resolveLabel(plugin.description, locale)}
             </span>
           )}
@@ -1762,7 +1759,7 @@ export function FormBuilder({
               <div className="builder-palette-group builder-palette-popular">
                 <div className="builder-palette-group-title builder-palette-section-title">
                   <span>{tr('formBuilder.popular')}</span>
-                  <span className="muted">({popularItems.length})</span>
+                  <span className="muted">{popularItems.length}</span>
                 </div>
                 <div className="builder-palette-grid">
                   {popularItems.map(renderPaletteTile)}
@@ -1773,7 +1770,7 @@ export function FormBuilder({
               <div className="builder-palette-group builder-palette-advanced">
                 <div className="builder-palette-group-title builder-palette-section-title">
                   <span>{tr('common.advanced')}</span>
-                  <span className="muted">({advancedItems.length})</span>
+                  <span className="muted">{advancedItems.length}</span>
                 </div>
                 <div className="builder-palette-grid">
                   {advancedItems.map(renderPaletteTile)}
@@ -1782,11 +1779,9 @@ export function FormBuilder({
             )}
             {!paletteQuery.trim() && paletteMode === 'custom' && (
               <div className="builder-custom-blocks">
-                <p className="muted builder-custom-hint">
-                  {tr('formBuilder.paletteCustomHint2')}
-                </p>
                 <p className="builder-custom-source"
-                  data-custom-source={customSource}>
+                  data-custom-source={customSource}
+                  title={tr('formBuilder.paletteCustomHint2')}>
                   {customSource === 'server'
                     ? tr('formBuilder.customServerSource')
                     : tr('formBuilder.customMockSource')}
@@ -1807,23 +1802,40 @@ export function FormBuilder({
                         || (block.description
                           && resolveLabel(block.description, locale)
                             .toLowerCase().includes(query))));
+                    const collapsed = !query
+                      && collapsedCustomSections.has(category);
+                    const total = blocks.length + (category === 'prebuilt'
+                      ? PLUGIN_CATALOG.filter((plugin) => !query
+                        || resolveLabel(plugin.name, locale)
+                          .toLowerCase().includes(query)).length : 0);
                     return (
                       <div key={category}
                         className="builder-custom-section"
                         data-custom-category={category}>
-                        <div className="builder-palette-group-title builder-palette-section-title">
+                        <Btn variant="ghost"
+                          className="builder-palette-group-title"
+                          aria-expanded={!collapsed}
+                          onClick={() => setCollapsedCustomSections((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(category)) next.delete(category);
+                            else next.add(category);
+                            return next;
+                          })}>
+                          {collapsed ? <RightOutlined /> : <DownOutlined />}
                           <span>{category === 'mine'
                             ? tr('formBuilder.customMine')
                             : category === 'workspace'
                               ? tr('formBuilder.customWorkspace')
                               : tr('formBuilder.customPrebuilt')}</span>
-                          <span className="muted">({blocks.length})</span>
-                        </div>
-                        {blocks.length === 0 && category !== 'prebuilt'
-                          ? <p className="muted">
+                          <span className="muted">{total}</span>
+                        </Btn>
+                        {!collapsed && (blocks.length === 0
+                          && category !== 'prebuilt'
+                          ? <p className="muted builder-custom-empty-line">
                               {tr('formBuilder.customEmpty')}</p>
-                          : blocks.map(renderBlockTile)}
-                        {category === 'prebuilt' && PLUGIN_CATALOG
+                          : blocks.map(renderBlockTile))}
+                        {!collapsed && category === 'prebuilt'
+                          && PLUGIN_CATALOG
                           .filter((plugin) => !query
                             || resolveLabel(plugin.name, locale)
                               .toLowerCase().includes(query))
@@ -1835,7 +1847,7 @@ export function FormBuilder({
                   <p className="builder-block-error" role="alert">
                     {blockError}</p>
                 )}
-                <div className="builder-save-block">
+                <details className="builder-save-block"><summary>{tr('formBuilder.saveAsBlock')}</summary>
                   <TextField aria-label={tr('formBuilder.blockName')}
                     placeholder={tr('formBuilder.blockNamePlaceholder')}
                     value={blockName}
@@ -1876,7 +1888,7 @@ export function FormBuilder({
                       {tr('formBuilder.saveAsBlockHint')}
                     </p>
                   )}
-                </div>
+                </details>
               </div>
             )}
             {(paletteQuery.trim() || paletteMode === 'basic')
@@ -1905,9 +1917,9 @@ export function FormBuilder({
                       else next.add(group.id);
                       return next;
                     })}>
-                    <span>{resolveLabel(group.label, locale)}</span>
-                    <span className="muted">({items.length})</span>
                     {collapsed ? <RightOutlined /> : <DownOutlined />}
+                    <span>{resolveLabel(group.label, locale)}</span>
+                    <span className="muted">{items.length}</span>
                   </Btn>
                   {!collapsed && (
                     <div className="builder-palette-grid">
@@ -2718,16 +2730,6 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
     allowedGroups: on ? [...selected, group]
       : selected.filter((g) => g !== group),
   });
-  const flat: FormComponent[] = [];
-  const walk = (list: FormComponent[]) => list.forEach((c) => {
-    flat.push(c); walk(c.components ?? []);
-    walk(c.detailComponents ?? []);
-    sectionListOf(c).forEach((sec) => walk(sec.components));
-  });
-  walk(schema.components ?? []);
-  const requiredCount = flat.filter((c) => c.required).length;
-  const buttonCount = flat.filter((c) =>
-    isButtonComponent(c.type)).length;
   return (
     <div className="builder-overview">
       <h4 className="builder-overview-title">
@@ -2808,20 +2810,6 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
               Bỏ chọn tất cả
             </Btn>)}
         </Modal>
-      </div>
-      <div className="builder-overview-summary" data-overview-summary="true">
-        <div><strong>{flat.length}</strong><span>thành phần</span></div>
-        <div><strong>{requiredCount}</strong><span>bắt buộc</span></div>
-        <div><strong>{buttonCount}</strong><span>nút hành động</span></div>
-      </div>
-      <div className="builder-overview-tips">
-        <h5>Chỉnh sửa nhanh</h5>
-        <ul>
-          <li>Bấm thành phần để sửa thuộc tính.</li>
-          <li>Kéo từ bảng trái thả vào giấy.</li>
-          <li>Ctrl+D nhân bản, Alt+↑/↓ di chuyển, Esc bỏ chọn.</li>
-          <li>Kiểm tra trước khi Triển khai.</li>
-        </ul>
       </div>
     </div>
   );
@@ -5706,38 +5694,6 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
         variables={variables} kind="boolean"
         onChange={(value) => patchFx('enabled', value)} />
       </div>)}
-      {/* R43 thẻ tóm tắt cuối inspector: đáy panel khi chọn element
-          có thông tin thật từ schema (loại/độ rộng/biến/bắt buộc)
-          thay khoảng trống, ít chữ dạng chip. */}
-      <div className="builder-selected-summary" style={{ order: 17 }}
-        aria-label={tr('formBuilder.selectedSummary')}>
-        <span className="builder-selected-summary-title">
-          {tr('formBuilder.selectedSummary')}
-        </span>
-        <span className="builder-selected-chips">
-          <span className="builder-overview-item-type">
-            {shortPaletteLabel(
-              PALETTE.find((item) => item.type === component.type)
-                ?? { type: component.type,
-                  label: { vi: component.type, en: component.type } },
-              locale)}
-          </span>
-          <span className="builder-overview-item-type">
-            {component.span ?? 12}/12
-            {component.offset ? ` · +${component.offset}` : ''}
-          </span>
-          {component.variable && (
-            <span className="builder-overview-item-type">
-              {component.variable}
-            </span>
-          )}
-          {component.required && (
-            <span className="builder-overview-item-type">
-              {tr('common.required')}
-            </span>
-          )}
-        </span>
-      </div>
       </div>
     </div>
   );
@@ -8622,7 +8578,7 @@ function ConditionEditor({ title, hint, condition, variables, onChange }: {
   };
   return (
     <div className="field builder-logic" data-logic-editor={title}>
-      <span className="builder-check-row"><CheckboxField className="builder-check" label={title} checked={Boolean(group)} onChange={(event) => onChange(event.target.checked
+      <span className="builder-check-row builder-condition-head"><CheckboxField className="builder-check" label={title} checked={Boolean(group)} onChange={(event) => onChange(event.target.checked
             ? buildLogicGroup({ joiner: 'and', rows: [
               { variable: variables[0] ?? '', op: 'eq', value: '' }] })
             : undefined)} /> {hint && <Hint text={hint} />}</span>

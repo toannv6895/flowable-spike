@@ -1765,7 +1765,7 @@ const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
   checkbox:'o tich tick o chon hop kiem',
   switch:'cong tac bat tat toggle',
   radio:'chon mot nut chon radio',
-  datatable:'bang table luoi grid',
+  datatable:'bang table luoi grid datagrid data grid bang du lieu',
   gridData:'bang table luoi grid',
   queryTable:'bang table truy van',
   chart:'bieu do do thi',

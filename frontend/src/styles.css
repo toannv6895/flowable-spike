@@ -8046,3 +8046,136 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-floating-toolbar{left:0;right:auto;top:-32px}
 .builder-item::before{left:-13px}
 .builder-drop-placeholder{background:color-mix(in srgb,var(--ds-primary) 6%,transparent)}
+
+/* R69 palette trái + Custom/plugin polish: học app có sẵn trước —
+   Webflow (Elements/Layouts nhóm rõ, tab underline căn trái),
+   EComposer (tile icon+tên gọn, ghost rõ), Appsmith (widget nhóm
+   thu gọn, search synonyms), SurveyJS (toolbox nhóm + search),
+   Retool (component list gọn, menu phụ). Chốt: tab/mode underline
+   căn trái bỏ pill canh giữa, nhóm chevron trái + đếm muted,
+   tile 3 cột phẳng, Custom section thu gọn, thumbnail thấp,
+   mô tả 1 dòng, form lưu block thu gọn. */
+.builder-palette{padding:10px 12px 24px}
+.builder-left-tabs{display:flex;gap:18px;margin:0 0 10px;padding:0;
+  border-bottom:1px solid var(--ds-frame)}
+.ds-btn.builder-left-tab{flex:0 0 auto;min-height:32px;height:32px;
+  padding:5px 2px;border-radius:0;background:transparent;
+  color:var(--ds-text-muted);font-weight:500;
+  box-shadow:inset 0 -2px 0 transparent}
+.ds-btn.builder-left-tab.active{background:transparent;
+  color:var(--ds-primary);font-weight:600;
+  box-shadow:inset 0 -2px 0 var(--ds-primary)}
+.builder-palette-mode{display:flex;gap:16px;margin:2px 0 8px;padding:0;
+  background:transparent;border-bottom:1px solid var(--ds-frame);
+  border-radius:0}
+.builder-palette-mode button.builder-palette-mode-btn{flex:0 0 auto;
+  min-height:30px;padding:4px 2px;border-radius:0;background:transparent;
+  color:var(--ds-text-muted);font-size:12.5px;font-weight:500;
+  box-shadow:inset 0 -2px 0 transparent}
+.builder-palette-mode button.builder-palette-mode-btn.active{
+  background:transparent;color:var(--ds-primary);font-weight:600;
+  box-shadow:inset 0 -2px 0 var(--ds-primary)}
+.builder-palette-group{border-top:0;padding-top:2px;margin:0 0 6px}
+.ds-btn.builder-palette-group-title,.builder-palette-section-title{
+  display:flex;align-items:center;gap:5px;width:100%;min-height:28px;
+  padding:4px 2px;font-size:12.5px;font-weight:600;letter-spacing:0;
+  text-transform:none;color:var(--ds-text)}
+.builder-palette-group-title .muted,.builder-palette-section-title .muted{
+  margin-left:auto;font-size:11px;font-weight:400;
+  color:var(--ds-text-muted);font-variant-numeric:tabular-nums}
+.builder-palette-group-title .anticon{font-size:10px;
+  color:var(--ds-text-muted)}
+.builder-palette-grid{grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:4px;padding-bottom:4px}
+.ds-btn.builder-palette-tile{height:52px;min-height:52px;padding:5px 2px;
+  border:1px solid transparent;border-radius:8px;background:transparent}
+.ds-btn.builder-palette-tile:hover{background:var(--ds-primary-tint);
+  border-color:transparent}
+.builder-palette-tile-icon{font-size:17px;color:var(--ds-primary)}
+.builder-palette-tile-label{font-size:11px;line-height:14px;font-weight:500;
+  white-space:normal;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical}
+.builder-custom-blocks{gap:6px;padding:2px 0}
+.builder-custom-source{align-self:flex-start;margin:0;padding:2px 8px;
+  border:0;border-radius:999px;background:var(--ds-primary-tint);
+  font-size:11px;color:var(--ds-primary)}
+.builder-custom-section{margin-top:2px;gap:6px}
+.builder-custom-empty-line{margin:0;padding:2px 2px 6px;font-size:12px}
+.builder-block-tile{gap:3px;padding:8px;border-radius:10px}
+.builder-block-thumb{height:54px;border-radius:7px}
+.builder-block-tile-name{font-size:12.5px;font-weight:600;line-height:1.35}
+.builder-block-tile-meta{font-size:11px;line-height:1.4;
+  color:var(--ds-text-muted)}
+.builder-block-desc{display:-webkit-box;-webkit-line-clamp:1;
+  -webkit-box-orient:vertical;overflow:hidden}
+.builder-plugin-badge{display:inline-block;padding:0 6px;border-radius:999px;
+  background:var(--ds-primary-tint);color:var(--ds-primary);
+  font-size:10px;font-weight:600}
+.builder-save-block{margin-top:8px;padding-top:8px;
+  border-top:1px solid var(--ds-frame)}
+.builder-save-block>summary{cursor:pointer;font-size:12.5px;
+  font-weight:600;color:var(--ds-primary);padding:4px 2px}
+.builder-save-block[open]{display:flex;flex-direction:column;gap:8px}
+.builder-block-share{gap:6px}
+/* R69b: CSS grid cũ đè flex mode -> chỉ hiện một nút full-width.
+   Chốt flex căn trái, nút vừa chữ. */
+.builder-palette .builder-palette-mode{display:flex!important;
+  grid-template-columns:none!important;gap:16px}
+.builder-palette .builder-palette-mode button.builder-palette-mode-btn{
+  width:auto!important;flex:0 0 auto}
+.builder-palette .builder-palette-mode{border:0;border-bottom:1px solid var(--ds-frame)}
+.builder-palette .ds-btn.builder-palette-group-title{justify-content:flex-start;text-align:left}
+
+/* R69b điều kiện + toggle thẳng cột + panel scroll sticky:
+   SurveyJS magic-wand popup điều kiện, Appsmith JS toggle cạnh
+   property, Retool Hidden expression. Chốt: hàng Hiện/Bật/Bắt
+   buộc khi nhãn trái toggle phải thẳng một cột, editor mở toàn
+   chiều ngang không thụt; bỏ tóm tắt thành phần dưới thừa;
+   panel phải scroll riêng, header/search/tab sticky, scrollbar mảnh. */
+.builder-properties{overflow-y:auto;scrollbar-width:thin;
+  max-height:calc(100vh - 24px)}
+.builder-properties::-webkit-scrollbar{width:6px}
+.builder-properties::-webkit-scrollbar-thumb{
+  background:var(--ds-border-mid);border-radius:999px}
+.builder-properties>h3{position:sticky;top:-14px;z-index:6;
+  padding:14px 0 6px;margin:-14px 0 0;background:var(--ds-surface)}
+.builder-properties>.ds-field:has(>.builder-palette-search),
+.builder-properties>.builder-palette-search{position:sticky;top:24px;
+  z-index:6;background:var(--ds-surface);padding-bottom:8px}
+.builder-prop-head{position:sticky;top:68px;z-index:5;
+  background:var(--ds-surface);padding:6px 0 4px;margin-bottom:0}
+.builder-properties .builder-prop-tabs{position:sticky;top:116px;
+  z-index:5;background:var(--ds-surface)}
+.builder-properties .builder-check-row{display:flex;width:100%;
+  align-items:center;justify-content:space-between;gap:8px}
+.builder-properties .builder-check{flex:1;min-width:0}
+.builder-properties .ds-checkbox{width:100%}
+.builder-logic{margin:0 0 10px}
+.builder-condition-head{min-height:32px}
+.builder-logic .builder-logic-row{display:grid;
+  grid-template-columns:18px minmax(0,1fr) 76px minmax(0,1fr) 28px;
+  gap:6px;align-items:center;margin:6px 0 0}
+.builder-logic .builder-logic-row input,
+.builder-logic .builder-logic-row select{min-width:0;width:100%}
+
+/* R69c mép phải đồng nhất: gutter fx/reset cố định 52px dành sẵn
+   mọi hàng, input/select/segmented/switch cùng mép phải kể cả
+   hàng không fx (Appsmith JS toggle gutter cố định). */
+.builder-properties{--prop-gutter:52px}
+.builder-properties .field>input,.builder-properties .field>select,
+.builder-properties .field>textarea,
+.builder-properties .builder-prop-segmented,
+.builder-properties .builder-overview .field>input,
+.builder-properties .builder-overview .field>textarea{
+  width:calc(100% - var(--prop-gutter))!important;box-sizing:border-box}
+.builder-properties .builder-prop-fx-row{gap:4px}
+.builder-properties .builder-prop-fx-row>*:first-child{flex:1;min-width:0}
+.builder-properties .builder-prop-gutter{flex:0 0 48px;width:48px;
+  justify-content:flex-end}
+.builder-properties .builder-check-row{padding-right:var(--prop-gutter);
+  box-sizing:border-box}
+.builder-properties .builder-logic .builder-logic-row{
+  padding-right:var(--prop-gutter);box-sizing:border-box}
+/* R69d tablet breakpoint thấy rõ trong canvas hẹp */
+.builder-paper.device-tablet{width:min(640px,100%)!important;max-width:640px!important;margin-inline:auto}
+.builder-preview-frame.device-tablet{max-width:640px;margin-inline:auto}
