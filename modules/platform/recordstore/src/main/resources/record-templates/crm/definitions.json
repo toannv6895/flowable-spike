@@ -476,7 +476,7 @@
           },
           {
             "id": "oppQualify",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận nhu cầu",
               "en": "Qualify"
@@ -507,7 +507,7 @@
           },
           {
             "id": "oppWin",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Thắng",
               "en": "Win"
@@ -548,7 +548,7 @@
           },
           {
             "id": "oppReopen",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Mở lại",
               "en": "Reopen"
@@ -883,7 +883,7 @@
           },
           {
             "id": "actComplete",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Hoàn thành",
               "en": "Complete"
@@ -1095,7 +1095,7 @@
           },
           {
             "id": "custNote",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Ghi chú",
               "en": "Note"
@@ -1107,6 +1107,12 @@
               "typeKey": "crm_customer",
               "recordIdVariable": "recordId",
               "field": "note"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
@@ -1324,7 +1330,7 @@
           },
           {
             "id": "oppLossReason",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Lý do thua",
               "en": "Loss reason"
@@ -1336,11 +1342,17 @@
               "typeKey": "crm_opportunity",
               "recordIdVariable": "recordId",
               "field": "lossReason"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
             "id": "oppQualifyForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận nhu cầu",
               "en": "Qualify"
@@ -1363,7 +1375,7 @@
           },
           {
             "id": "oppWinForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Thắng",
               "en": "Win"
@@ -1542,7 +1554,7 @@
           },
           {
             "id": "actCompleteForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Hoàn thành",
               "en": "Complete"

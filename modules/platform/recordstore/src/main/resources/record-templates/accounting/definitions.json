@@ -177,7 +177,7 @@
               "typeKey": "acct_payment"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -218,7 +218,7 @@
               "typeKey": "acct_payment"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "default"
           },
           {
@@ -691,7 +691,7 @@
               "recordIdVariable": "recordId",
               "typeKey": "acct_account"
             },
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -895,7 +895,7 @@
               "typeKey": "acct_receipt"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -936,7 +936,7 @@
               "typeKey": "acct_receipt"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "default"
           },
           {
@@ -1506,7 +1506,7 @@
           },
           {
             "id": "journalPost",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ",
               "en": "Post"
@@ -1547,7 +1547,7 @@
           },
           {
             "id": "journalReverse",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đảo bút toán",
               "en": "Reverse"
@@ -1940,7 +1940,7 @@
           },
           {
             "id": "stockAdjust",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Điều chỉnh tồn",
               "en": "Adjust stock"
@@ -2153,7 +2153,7 @@
           },
           {
             "id": "journalFormTotalDebit",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng Nợ",
               "en": "Total debit"
@@ -2170,11 +2170,12 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "journalFormTotalCredit",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng Có",
               "en": "Total credit"
@@ -2191,7 +2192,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "journalFormLines",
@@ -2282,7 +2284,7 @@
           },
           {
             "id": "journalFormPost",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ",
               "en": "Post"

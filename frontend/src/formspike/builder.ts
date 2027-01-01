@@ -1057,7 +1057,16 @@ export function migrateLegacyPatch(
   }
   const preset = VARIANT_PRESETS.find(
     (entry) => entry.id === legacy.presetId);
+  // R93: nút cũ mang actionKey/recordBinding (template seed) đã có
+  // hành động thật — không gắn thêm script mẫu của preset.
+  const hasRealAction = Boolean(
+    (component as { actionKey?: string }).actionKey
+    || component.recordBinding || component.action
+    || component.actions?.length || component.expression);
   for (const [key, value] of Object.entries(preset?.patch ?? {})) {
+    if (hasRealAction && (key === 'action' || key === 'expression')) {
+      continue;
+    }
     if (key === 'label' || key === 'type') continue;
     if ((component as unknown as Record<string, unknown>)[key] === undefined
       && value !== undefined) {

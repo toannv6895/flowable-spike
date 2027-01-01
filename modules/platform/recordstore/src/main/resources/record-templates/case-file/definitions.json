@@ -177,7 +177,7 @@
               "typeKey": "case_file"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -218,7 +218,7 @@
               "typeKey": "case_file"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "default"
           },
           {
@@ -691,7 +691,7 @@
               "recordIdVariable": "recordId",
               "typeKey": "case_item"
             },
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -895,7 +895,7 @@
               "typeKey": "case_receipt"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -936,7 +936,7 @@
               "typeKey": "case_receipt"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "default"
           },
           {

@@ -1454,7 +1454,7 @@
           },
           {
             "id": "leadContactBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đã liên hệ",
               "en": "Mark contacted"
@@ -1481,7 +1481,7 @@
           },
           {
             "id": "leadQualifyBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đủ điều kiện",
               "en": "Qualify"
@@ -1508,7 +1508,7 @@
           },
           {
             "id": "leadConvertBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Chuyển thành khách + cơ hội",
               "en": "Convert"
@@ -1575,7 +1575,7 @@
           },
           {
             "id": "leadDisqualifyBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Loại bỏ",
               "en": "Disqualify"
@@ -1970,7 +1970,7 @@
           },
           {
             "id": "oppQualifyBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận nhu cầu",
               "en": "Qualify"
@@ -2001,7 +2001,7 @@
           },
           {
             "id": "oppProposeBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Báo giá",
               "en": "Proposal"
@@ -2032,7 +2032,7 @@
           },
           {
             "id": "oppNegotiateBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đàm phán",
               "en": "Negotiate"
@@ -2063,7 +2063,7 @@
           },
           {
             "id": "oppWinBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Thắng",
               "en": "Win"
@@ -2104,7 +2104,7 @@
           },
           {
             "id": "oppLoseBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Thua",
               "en": "Lose"
@@ -2145,7 +2145,7 @@
           },
           {
             "id": "oppFollowupBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo việc chăm sóc",
               "en": "Follow-up"
@@ -2481,7 +2481,7 @@
           },
           {
             "id": "quoteSubmitBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi duyệt",
               "en": "Submit"
@@ -2508,7 +2508,7 @@
           },
           {
             "id": "quoteApproveBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt",
               "en": "Approve"
@@ -2535,7 +2535,7 @@
           },
           {
             "id": "quoteSendBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi khách",
               "en": "Send"
@@ -2562,7 +2562,7 @@
           },
           {
             "id": "quoteAcceptBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Khách chấp nhận",
               "en": "Accepted"
@@ -2589,7 +2589,7 @@
           },
           {
             "id": "quoteNewVersionBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Phiên bản mới",
               "en": "New version"
@@ -2943,7 +2943,7 @@
           },
           {
             "id": "contractSubmitBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi duyệt",
               "en": "Submit"
@@ -2970,7 +2970,7 @@
           },
           {
             "id": "contractApproveBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt",
               "en": "Approve"
@@ -2997,7 +2997,7 @@
           },
           {
             "id": "contractActivateBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Kích hoạt",
               "en": "Activate"
@@ -3024,7 +3024,7 @@
           },
           {
             "id": "contractReminderBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo nhắc gia hạn",
               "en": "Renewal reminder"
@@ -3047,7 +3047,7 @@
           },
           {
             "id": "contractTerminateBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Chấm dứt",
               "en": "Terminate"
@@ -3422,7 +3422,7 @@
           },
           {
             "id": "orderConfirmBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận đơn",
               "en": "Confirm"
@@ -3449,7 +3449,7 @@
           },
           {
             "id": "orderDeliverBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Bắt đầu giao",
               "en": "Deliver"
@@ -3476,7 +3476,7 @@
           },
           {
             "id": "orderDeliveredBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đã giao",
               "en": "Delivered"
@@ -3503,7 +3503,7 @@
           },
           {
             "id": "orderInvoiceBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xuất hoá đơn",
               "en": "Invoice"
@@ -3788,7 +3788,7 @@
           },
           {
             "id": "activityStartBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Bắt đầu",
               "en": "Start"
@@ -3815,7 +3815,7 @@
           },
           {
             "id": "activityCompleteBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Hoàn thành",
               "en": "Complete"
@@ -3856,7 +3856,7 @@
           },
           {
             "id": "activityCancelBtn",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ",
               "en": "Cancel"
@@ -4397,7 +4397,7 @@
           },
           {
             "id": "custAddress",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Địa chỉ",
               "en": "Address"
@@ -4409,6 +4409,12 @@
               "typeKey": "crmpro_customer",
               "recordIdVariable": "recordId",
               "field": "address"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
@@ -4462,7 +4468,7 @@
           },
           {
             "id": "custBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -4494,7 +4500,7 @@
           },
           {
             "id": "custTeam",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Đội",
               "en": "Team"
@@ -4576,7 +4582,7 @@
           },
           {
             "id": "custNote",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Ghi chú",
               "en": "Note"
@@ -4588,6 +4594,12 @@
               "typeKey": "crmpro_customer",
               "recordIdVariable": "recordId",
               "field": "note"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
@@ -4646,7 +4658,7 @@
           },
           {
             "id": "contactCustomer",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Khách hàng",
               "en": "Customer"
@@ -4862,7 +4874,7 @@
           },
           {
             "id": "contactBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -4910,7 +4922,7 @@
           },
           {
             "id": "contactNote",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Ghi chú",
               "en": "Note"
@@ -4922,6 +4934,12 @@
               "typeKey": "crmpro_contact",
               "recordIdVariable": "recordId",
               "field": "note"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           }
         ]
@@ -5260,7 +5278,7 @@
           },
           {
             "id": "leadValue",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Giá trị dự kiến",
               "en": "Estimated value"
@@ -5277,11 +5295,12 @@
               "code": "VND",
               "decimals": 0,
               "min": "0"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "leadSlaWindow",
-            "type": "dateRange",
+            "type": "date",
             "label": {
               "vi": "Khoảng SLA chăm sóc",
               "en": "Care SLA window"
@@ -5291,7 +5310,8 @@
             "dateRange": {
               "fromVariable": "lastContactOn",
               "toVariable": "nextFollowUpOn"
-            }
+            },
+            "dataPreset": "dateRange"
           },
           {
             "id": "leadSlaDue",
@@ -5311,7 +5331,7 @@
           },
           {
             "id": "leadBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -5343,7 +5363,7 @@
           },
           {
             "id": "leadTeam",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Đội",
               "en": "Team"
@@ -5390,7 +5410,7 @@
           },
           {
             "id": "leadNote",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Ghi chú",
               "en": "Note"
@@ -5402,11 +5422,17 @@
               "typeKey": "crmpro_lead",
               "recordIdVariable": "recordId",
               "field": "note"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
             "id": "leadConvertForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Chuyển thành khách + cơ hội",
               "en": "Convert"
@@ -5531,7 +5557,7 @@
           },
           {
             "id": "oppCustomer",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Khách hàng",
               "en": "Customer"
@@ -5563,7 +5589,7 @@
           },
           {
             "id": "oppContact",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Liên hệ",
               "en": "Contact"
@@ -5595,7 +5621,7 @@
           },
           {
             "id": "oppAmount",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Giá trị",
               "en": "Amount"
@@ -5612,7 +5638,8 @@
               "code": "VND",
               "decimals": 0,
               "min": "0"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "oppProbability",
@@ -5650,7 +5677,7 @@
           },
           {
             "id": "oppWeighted",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Giá trị trọng số",
               "en": "Weighted amount"
@@ -5667,7 +5694,8 @@
               "code": "VND",
               "decimals": 0
             },
-            "disabled": true
+            "disabled": true,
+            "dataPreset": "currency"
           },
           {
             "id": "oppForecast",
@@ -5800,7 +5828,7 @@
           },
           {
             "id": "oppBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -5832,7 +5860,7 @@
           },
           {
             "id": "oppTeam",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Đội",
               "en": "Team"
@@ -5879,7 +5907,7 @@
           },
           {
             "id": "oppLossReason",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Lý do thua",
               "en": "Loss reason"
@@ -5891,11 +5919,17 @@
               "typeKey": "crmpro_opportunity",
               "recordIdVariable": "recordId",
               "field": "lossReason"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
             "id": "oppQualifyForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận nhu cầu",
               "en": "Qualify"
@@ -5910,7 +5944,7 @@
           },
           {
             "id": "oppWinForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Thắng",
               "en": "Win"
@@ -5925,7 +5959,7 @@
           },
           {
             "id": "oppLoseForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Thua",
               "en": "Lose"
@@ -6017,7 +6051,7 @@
           },
           {
             "id": "quoteCustomer",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Khách hàng",
               "en": "Customer"
@@ -6049,7 +6083,7 @@
           },
           {
             "id": "quoteContact",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Liên hệ",
               "en": "Contact"
@@ -6079,7 +6113,7 @@
           },
           {
             "id": "quoteOpp",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Cơ hội",
               "en": "Opportunity"
@@ -6268,7 +6302,7 @@
           },
           {
             "id": "quoteSubtotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tạm tính",
               "en": "Subtotal"
@@ -6285,7 +6319,8 @@
               "code": "VND",
               "decimals": 0
             },
-            "disabled": true
+            "disabled": true,
+            "dataPreset": "currency"
           },
           {
             "id": "quoteDiscount",
@@ -6305,7 +6340,7 @@
           },
           {
             "id": "quoteTax",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng thuế",
               "en": "Total tax"
@@ -6322,11 +6357,12 @@
               "code": "VND",
               "decimals": 0
             },
-            "disabled": true
+            "disabled": true,
+            "dataPreset": "currency"
           },
           {
             "id": "quoteTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng cộng",
               "en": "Total"
@@ -6343,11 +6379,12 @@
               "code": "VND",
               "decimals": 0
             },
-            "disabled": true
+            "disabled": true,
+            "dataPreset": "currency"
           },
           {
             "id": "quoteTerms",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Điều khoản thanh toán",
               "en": "Payment terms"
@@ -6359,11 +6396,17 @@
               "typeKey": "crmpro_quote",
               "recordIdVariable": "recordId",
               "field": "paymentTerms"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
             "id": "quoteBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -6411,7 +6454,7 @@
           },
           {
             "id": "quoteSubmitForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi duyệt",
               "en": "Submit"
@@ -6426,7 +6469,7 @@
           },
           {
             "id": "quoteApproveForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt",
               "en": "Approve"
@@ -6441,7 +6484,7 @@
           },
           {
             "id": "quoteSendForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi khách",
               "en": "Send"
@@ -6456,7 +6499,7 @@
           },
           {
             "id": "quoteAcceptForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Khách chấp nhận",
               "en": "Accepted"
@@ -6471,7 +6514,7 @@
           },
           {
             "id": "quoteNewVersionForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Phiên bản mới",
               "en": "New version"
@@ -6594,7 +6637,7 @@
           },
           {
             "id": "contractCustomer",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Khách hàng",
               "en": "Customer"
@@ -6626,7 +6669,7 @@
           },
           {
             "id": "contractContact",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Liên hệ",
               "en": "Contact"
@@ -6656,7 +6699,7 @@
           },
           {
             "id": "contractQuote",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Báo giá",
               "en": "Quote"
@@ -6735,7 +6778,7 @@
           },
           {
             "id": "contractValue",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Giá trị",
               "en": "Value"
@@ -6752,7 +6795,8 @@
               "code": "VND",
               "decimals": 0,
               "min": "0"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "contractSigned",
@@ -6772,7 +6816,7 @@
           },
           {
             "id": "contractPeriod",
-            "type": "dateRange",
+            "type": "date",
             "label": {
               "vi": "Thời hạn hợp đồng",
               "en": "Contract period"
@@ -6782,7 +6826,8 @@
             "dateRange": {
               "fromVariable": "startOn",
               "toVariable": "endOn"
-            }
+            },
+            "dataPreset": "dateRange"
           },
           {
             "id": "contractStart",
@@ -6850,7 +6895,7 @@
           },
           {
             "id": "contractTerms",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Điều khoản thanh toán",
               "en": "Payment terms"
@@ -6862,6 +6907,12 @@
               "typeKey": "crmpro_contract",
               "recordIdVariable": "recordId",
               "field": "paymentTerms"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
@@ -6885,7 +6936,7 @@
           },
           {
             "id": "contractBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -6933,7 +6984,7 @@
           },
           {
             "id": "contractSubmitForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi duyệt",
               "en": "Submit"
@@ -6948,7 +6999,7 @@
           },
           {
             "id": "contractApproveForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt",
               "en": "Approve"
@@ -6963,7 +7014,7 @@
           },
           {
             "id": "contractActivateForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Kích hoạt",
               "en": "Activate"
@@ -6978,7 +7029,7 @@
           },
           {
             "id": "contractReminderForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo nhắc gia hạn",
               "en": "Renewal reminder"
@@ -7074,7 +7125,7 @@
           },
           {
             "id": "orderCustomer",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Khách hàng",
               "en": "Customer"
@@ -7106,7 +7157,7 @@
           },
           {
             "id": "orderContract",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Hợp đồng",
               "en": "Contract"
@@ -7137,7 +7188,7 @@
           },
           {
             "id": "orderQuote",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Báo giá",
               "en": "Quote"
@@ -7273,7 +7324,7 @@
           },
           {
             "id": "orderTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng cộng",
               "en": "Total"
@@ -7290,11 +7341,12 @@
               "code": "VND",
               "decimals": 0
             },
-            "disabled": true
+            "disabled": true,
+            "dataPreset": "currency"
           },
           {
             "id": "orderBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -7342,7 +7394,7 @@
           },
           {
             "id": "orderConfirmForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận đơn",
               "en": "Confirm"
@@ -7357,7 +7409,7 @@
           },
           {
             "id": "orderDeliveredForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đã giao",
               "en": "Delivered"
@@ -7372,7 +7424,7 @@
           },
           {
             "id": "orderInvoiceForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xuất hoá đơn",
               "en": "Invoice"
@@ -7564,7 +7616,7 @@
           },
           {
             "id": "actCustomer",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Khách hàng",
               "en": "Customer"
@@ -7595,7 +7647,7 @@
           },
           {
             "id": "actContact",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Liên hệ",
               "en": "Contact"
@@ -7625,7 +7677,7 @@
           },
           {
             "id": "actOpp",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Cơ hội",
               "en": "Opportunity"
@@ -7656,7 +7708,7 @@
           },
           {
             "id": "actContract",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Hợp đồng",
               "en": "Contract"
@@ -7736,7 +7788,7 @@
           },
           {
             "id": "actOutcome",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Kết quả",
               "en": "Outcome"
@@ -7748,6 +7800,12 @@
               "typeKey": "crmpro_activity",
               "recordIdVariable": "recordId",
               "field": "outcome"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
@@ -7772,7 +7830,7 @@
           },
           {
             "id": "actBranch",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Chi nhánh",
               "en": "Branch"
@@ -7820,7 +7878,7 @@
           },
           {
             "id": "actNote",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Ghi chú",
               "en": "Note"
@@ -7832,11 +7890,17 @@
               "typeKey": "crmpro_activity",
               "recordIdVariable": "recordId",
               "field": "note"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
             "id": "actStartForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Bắt đầu",
               "en": "Start"
@@ -7851,7 +7915,7 @@
           },
           {
             "id": "actCompleteForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Hoàn thành",
               "en": "Complete"
@@ -7876,7 +7940,7 @@
           },
           {
             "id": "actCancelForm",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ",
               "en": "Cancel"

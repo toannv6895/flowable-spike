@@ -1051,6 +1051,15 @@ describe('R48 legacy variant migration', () => {
       id: 's1', type: 'select' as const,
       label: { vi: 'Chọn', en: 'Select' } })).toEqual({});
   });
+  it('R93 actionButton có actionKey migrate button không gắn script mẫu', () => {
+    const legacy = { id: 'b2', type: 'actionButton' as const,
+      label: { vi: 'Duyệt', en: 'Approve' },
+      actionKey: 'approve_document' } as never;
+    const patch = migrateLegacyPatch(legacy);
+    expect(patch.type).toBe('button');
+    expect(patch.action).toBeUndefined();
+    expect(patch.expression).toBeUndefined();
+  });
 });
 
 

@@ -258,7 +258,7 @@
           },
           {
             "id": "hrEmployeePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Cấp phép",
               "en": "Grant leave"
@@ -523,7 +523,7 @@
           },
           {
             "id": "hrContractPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Kích hoạt",
               "en": "Activate"
@@ -752,7 +752,7 @@
           },
           {
             "id": "hrCandidatePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Trúng tuyển",
               "en": "Hire"
@@ -986,7 +986,7 @@
           },
           {
             "id": "hrAttendancePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Khoá bảng công",
               "en": "Lock"
@@ -1223,7 +1223,7 @@
           },
           {
             "id": "hrRequestPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt",
               "en": "Approve"
@@ -1254,7 +1254,7 @@
           },
           {
             "id": "hrRequestPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ",
               "en": "Cancel"
@@ -1494,7 +1494,7 @@
           },
           {
             "id": "hrPayrollPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tính lương",
               "en": "Calculate"
@@ -1525,7 +1525,7 @@
           },
           {
             "id": "hrPayrollPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt",
               "en": "Approve"
@@ -1556,7 +1556,7 @@
           },
           {
             "id": "hrPayrollPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ kế toán",
               "en": "Post"
@@ -1587,7 +1587,7 @@
           },
           {
             "id": "hrPayrollPageAction3",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Khoá kỳ",
               "en": "Lock"
@@ -2034,7 +2034,7 @@
           },
           {
             "id": "hrInsurancePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi khai báo mẫu",
               "en": "Submit"
@@ -2246,7 +2246,7 @@
           },
           {
             "id": "hrTaxPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận",
               "en": "Confirm"
@@ -2529,7 +2529,7 @@
           },
           {
             "id": "hrEmployeeForm_orgUnit",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Đơn vị",
               "en": "Unit"
@@ -2560,7 +2560,7 @@
           },
           {
             "id": "hrEmployeeForm_positionCode",
-            "type": "lookup",
+            "type": "select",
             "label": {
               "vi": "Vị trí",
               "en": "Position"
@@ -2591,7 +2591,7 @@
           },
           {
             "id": "hrEmployeeForm_baseSalary",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Lương cơ bản",
               "en": "Base salary"
@@ -2603,11 +2603,12 @@
               "typeKey": "hr_employee",
               "recordIdVariable": "recordId",
               "field": "baseSalary"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrEmployeeForm_insuranceSalary",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Lương đóng bảo hiểm",
               "en": "Insurance salary"
@@ -2619,7 +2620,8 @@
               "typeKey": "hr_employee",
               "recordIdVariable": "recordId",
               "field": "insuranceSalary"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrEmployeeForm_startDate",
@@ -2798,7 +2800,7 @@
           },
           {
             "id": "hrRequestForm_amount",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Số tiền",
               "en": "Amount"
@@ -2810,7 +2812,8 @@
               "typeKey": "hr_request",
               "recordIdVariable": "recordId",
               "field": "amount"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrRequestForm_fromDate",
@@ -2846,7 +2849,7 @@
           },
           {
             "id": "hrRequestForm_reason",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Lý do",
               "en": "Reason"
@@ -2858,6 +2861,12 @@
               "typeKey": "hr_request",
               "recordIdVariable": "recordId",
               "field": "reason"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {
@@ -2970,7 +2979,7 @@
           },
           {
             "id": "hrPayslipForm_baseSalary",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Lương cơ bản",
               "en": "Base salary"
@@ -2982,11 +2991,12 @@
               "typeKey": "hr_payslip",
               "recordIdVariable": "recordId",
               "field": "baseSalary"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrPayslipForm_overtimePay",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tiền tăng ca",
               "en": "Overtime pay"
@@ -2998,11 +3008,12 @@
               "typeKey": "hr_payslip",
               "recordIdVariable": "recordId",
               "field": "overtimePay"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrPayslipForm_allowance",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Phụ cấp",
               "en": "Allowance"
@@ -3014,11 +3025,12 @@
               "typeKey": "hr_payslip",
               "recordIdVariable": "recordId",
               "field": "allowance"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrPayslipForm_insuranceEmployee",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Bảo hiểm NLĐ",
               "en": "Insurance"
@@ -3030,11 +3042,12 @@
               "typeKey": "hr_payslip",
               "recordIdVariable": "recordId",
               "field": "insuranceEmployee"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrPayslipForm_taxWithheld",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Thuế khấu trừ",
               "en": "Tax"
@@ -3046,11 +3059,12 @@
               "typeKey": "hr_payslip",
               "recordIdVariable": "recordId",
               "field": "taxWithheld"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "hrPayslipForm_netPay",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Thực lĩnh",
               "en": "Net pay"
@@ -3063,7 +3077,8 @@
               "recordIdVariable": "recordId",
               "field": "netPay"
             },
-            "disabled": true
+            "disabled": true,
+            "dataPreset": "currency"
           },
           {
             "id": "hrPayslipFormHistory",
