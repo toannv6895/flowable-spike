@@ -337,8 +337,9 @@ class ReportGroupMergeMultilevelTest {
         ReportGroupMerge.annotateRows(def, rows, false);
         List<String> codes = rows.stream()
                 .map(r -> String.valueOf(r.get("itemCode"))).toList();
-        assertEquals(List.of("XX-01", "XX-02", "GA-01", "MI-01", "TH-01",
-                "TH-02", "XM-01", "XM-02", "XM-09"), codes);
+        // vi-VN collation (C2): Anh Duong before Co phan.
+        assertEquals(List.of("XX-01", "XX-02", "GA-01", "TH-01",
+                "TH-02", "XM-01", "XM-02", "MI-01", "XM-09"), codes);
         java.util.function.Function<Integer, Map<?, ?>> mergeAt =
                 i -> (Map<?, ?>) rows.get(i).get("__merge");
         // S7: null customer rows merge into one placeholder
@@ -349,8 +350,8 @@ class ReportGroupMergeMultilevelTest {
         assertEquals(Boolean.FALSE,
                 nullCustomer.get("continuation"));
         // Ánh Dương: Thép segment then Xi măng continuation.
-        Map<?, ?> first = (Map<?, ?>) mergeAt.apply(4).get("customer");
-        Map<?, ?> second = (Map<?, ?>) mergeAt.apply(6).get("customer");
+        Map<?, ?> first = (Map<?, ?>) mergeAt.apply(3).get("customer");
+        Map<?, ?> second = (Map<?, ?>) mergeAt.apply(5).get("customer");
         assertEquals(2, first.get("rowSpan"));
         assertEquals(Boolean.FALSE, first.get("continuation"));
         assertEquals(2, second.get("rowSpan"));
