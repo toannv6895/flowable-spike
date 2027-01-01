@@ -12,7 +12,10 @@ import { IconBtn, InlineError, toastSuccess } from '../ui';
 import { usePublishEditorVersion } from '../editorVersion';
 import { useSaveAllRegistration } from '../saveAll';
 import { modelTypesApi } from './api';
-import { ModelType1, ModelView, defaultContent } from './logic';
+import {
+  ModelType1, ModelView, VariableExtractorContent, defaultContent,
+  normalizeVariableExtractorContent,
+} from './logic';
 
 // Khung editor dùng chung 4 type, theo pattern DocumentModelEditor:
 // load content verbatim (404 -> seed mặc định), save-all registration,
@@ -38,6 +41,15 @@ export function useModelEditor<T extends { key: string; name: string }>(
   modelName: string, saveTabId?: string,
   onDirtyChange?: (dirty: boolean) => void,
 ): EditorState<T> {
+  // QA D7: variable-extractor content chuẩn hoá cả hai shape
+  // variableProperties + bỏ transformExpression khi tắt
+  // transform, ngay ở load/save để content gửi đi luôn sạch.
+  const normalize = useCallback((content: T): T => (
+    type === 'variableExtractor'
+      ? normalizeVariableExtractorContent(
+        content as unknown as VariableExtractorContent,
+      ) as unknown as T
+      : content), [type]);
   const [view, setView] = useState<ModelView<T> | null>(null);
   const [content, setContentState] = useState<T>(
     () => defaultContent(type, modelKey, modelName) as unknown as T);
@@ -59,7 +71,8 @@ export function useModelEditor<T extends { key: string; name: string }>(
     try {
       const loaded = await modelTypesApi.get<T>(identity, type, modelKey);
       setView(loaded);
-      setContentState({ ...loaded.content, key: modelKey });
+      setContentState(normalize(
+        { ...loaded.content, key: modelKey }));
       markDirty(false);
     } catch {
       // Chưa có definition gốc: seed mặc định, lưu sẽ tạo version 1.
@@ -69,7 +82,7 @@ export function useModelEditor<T extends { key: string; name: string }>(
     } finally {
       setLoading(false);
     }
-  }, [identity, type, modelKey, modelName, markDirty]);
+  }, [identity, type, modelKey, modelName, markDirty, normalize]);
 
   useEffect(() => { void reload(); }, [reload]);
 
@@ -89,14 +102,15 @@ export function useModelEditor<T extends { key: string; name: string }>(
       const saved = await modelTypesApi.deploy<T>(
         identity, type, modelKey,
         {
-          ...content, key: modelKey,
+          ...normalize(content), key: modelKey,
           name: content.name.trim() || modelKey,
           // Decision service PUT is version-checked server-side.
           ...(type === 'decisionService'
             ? { expectedVersion: view?.version ?? 0 } : {}),
         } as T);
       setView(saved);
-      setContentState({ ...saved.content, key: modelKey });
+      setContentState(normalize(
+        { ...saved.content, key: modelKey }));
       markDirty(false);
       toastSuccess(tr('modelTypes.saveV', [saved.version]));
     } catch (e) {
@@ -105,7 +119,7 @@ export function useModelEditor<T extends { key: string; name: string }>(
     } finally {
       setSaving(false);
     }
-  }, [identity, type, modelKey, content, markDirty, view]);
+  }, [identity, type, modelKey, content, markDirty, view, normalize]);
 
   useSaveAllRegistration(saveTabId, modelName, dirty, save);
 

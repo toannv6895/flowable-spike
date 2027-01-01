@@ -192,7 +192,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 47 module, 277 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 47 module).
+Tổng: 47 module, 279 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 47 module).
 
 ```mermaid
 flowchart LR
@@ -406,6 +406,7 @@ flowchart LR
   search --> assignment
   search --> content
   search --> engineshared
+  search --> expression
   search --> form
   search --> identity
   search --> kernel
@@ -463,6 +464,7 @@ flowchart LR
   design --> query
   design --> recordstore
   design --> report
+  design --> search
   design --> security
   design --> serviceregistry
   design --> sla
@@ -564,14 +566,14 @@ flowchart LR
 | `recordstore` | `audit`, `datasource`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |
 | `report` | `audit`, `kernel`, `recordmodel`, `recordstore`, `web` |
 | `schedule` | `kernel`, `security` |
-| `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
+| `search` | `assignment`, `content`, `engineshared`, `expression`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `audit`, `datasource`, `engineshared`, `identity`, `kernel`, `org`, `web` |
 | `serviceregistry` | `datasource`, `engineshared`, `kernel`, `secrets`, `security`, `sla`, `web` |
 | `sla` | `assignment`, `audit`, `engineshared`, `kernel`, `notification`, `org`, `web` |
 | `web` | `kernel` |
 | `businessapimodel` | `action`, `bpmn`, `cmmn`, `design`, `kernel` |
-| `design` | `action`, `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `dmn`, `engineshared`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `notification`, `page`, `query`, `recordstore`, `report`, `security`, `serviceregistry`, `sla`, `web` |
+| `design` | `action`, `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `dmn`, `engineshared`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `notification`, `page`, `query`, `recordstore`, `report`, `search`, `security`, `serviceregistry`, `sla`, `web` |
 | `governance` | `audit`, `design`, `engineshared`, `kernel`, `secrets`, `web` |
 | `hub` | `audit`, `content`, `dataobject`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `search`, `secrets`, `security`, `sla`, `web` |
 | `inspect` | `audit`, `bpmn`, `cmmn`, `design`, `engineshared`, `kernel`, `testmodel`, `web` |

@@ -4,7 +4,7 @@ import { t as tr } from '../../i18n';
 
 export type ModelType1 = 'action' | 'query' | 'security' | 'sequence'
   | 'dashboardComponent' | 'notification' | 'decisionService'
-  | 'user' | 'businessApi' | 'test';
+  | 'user' | 'businessApi' | 'test' | 'variableExtractor';
 
 export interface ActionContent {
   key: string; name: string; botKey: string;
@@ -157,7 +157,7 @@ export function defaultContent(
 ): ActionContent | QueryContent | SecurityContent | SequenceContent
   | DashboardComponentContent | NotificationContent
   | DecisionServiceContent | UserContent | BusinessApiContent
-  | TestContent {
+  | TestContent | VariableExtractorContent {
   switch (type) {
     case 'action':
       return {
@@ -270,6 +270,17 @@ export function defaultContent(
             type: 'startInstance', targetScopeKey: 'loanCase',
             targetScopeType: 'cmmn',
           },
+        }],
+      };
+    case 'variableExtractor':
+      return {
+        key, name, extends: 'work',
+        variableProperties: [
+          { name: 'customerName', type: 'string', analyzer: 'standard' },
+        ],
+        variableExtractors: [{
+          filter: { name: 'customerName' },
+          to: 'customerName', type: 'string',
         }],
       };
     case 'test':
@@ -575,4 +586,129 @@ export function textToInitialValues(
       try { value = JSON.parse(raw); } catch { /* keep string */ }
       return variable ? [{ variable, value }] : [];
     });
+}
+
+// --- Variable extractor (docs shape, plan 2026-12-27) ---
+// Hai chế độ: có `path` -> biến ảo tên `to`; không `path` -> trường
+// tùy chỉnh `to` phải khai báo trong variableProperties.
+
+export const EXTRACTOR_EXTENDS = [
+  'tasks', 'case-instances', 'process-instances', 'work',
+] as const;
+export type ExtractorExtends = typeof EXTRACTOR_EXTENDS[number];
+
+export const EXTRACTOR_FIELD_TYPES = [
+  'string', 'integer', 'long', 'double', 'boolean', 'date',
+] as const;
+
+export const EXTRACTOR_ANALYZERS = [
+  'keyword', 'whitespace', 'standard',
+] as const;
+
+export interface VariableProperty {
+  name: string;
+  type: string;
+  analyzer?: string;
+  [extra: string]: unknown;
+}
+
+export interface VariableExtractorEntry {
+  filter: {
+    name: string;
+    scopeDefinitionKey?: string | null;
+    [extra: string]: unknown;
+  };
+  path?: string;
+  to: string;
+  type: string;
+  transform?: boolean;
+  transformExpression?: string;
+  [extra: string]: unknown;
+}
+
+export interface VariableExtractorContent {
+  key: string; name: string; description?: string; version?: number;
+  extends: ExtractorExtends | string;
+  variableProperties: VariableProperty[];
+  variableExtractors: VariableExtractorEntry[];
+  [extra: string]: unknown;
+}
+
+export interface ExtractorPreviewResult {
+  // Shape thật của BE preview (QA D3):
+  // {variables, customFields: {field: {value, analyzer}}, warnings}
+  variables?: Record<string, unknown>;
+  customFields?: Record<string, {
+    value: unknown; analyzer?: string;
+  }>;
+  warnings?: string[];
+  [extra: string]: unknown;
+}
+
+/**
+ * Chuẩn hoá content khi load (QA D7): variableProperties nhận cả
+ * hai shape — mảng [{name,type,analyzer}] (FE) và object-map
+ * {field:{type,analyzer}} (docs/BE) — về mảng; entry tắt
+ * transform thì bỏ transformExpression khỏi content gửi đi
+ * (BE chặn expression khi transform=false).
+ */
+export function normalizeVariableExtractorContent(
+  raw: VariableExtractorContent,
+): VariableExtractorContent {
+  const properties = raw.variableProperties as unknown;
+  let variableProperties: VariableProperty[] = [];
+  if (Array.isArray(properties)) {
+    variableProperties = properties.map((property) => ({
+      ...(property as VariableProperty),
+    }));
+  } else if (properties && typeof properties === 'object') {
+    variableProperties = Object.entries(
+      properties as Record<string, Record<string, unknown>>,
+    ).map(([name, spec]) => ({
+      ...(spec ?? {}),
+      name,
+      type: typeof spec?.type === 'string' ? spec.type : 'string',
+      analyzer: typeof spec?.analyzer === 'string'
+        ? spec.analyzer : undefined,
+    }));
+  }
+  const variableExtractors = (raw.variableExtractors ?? [])
+    .map((entry) => {
+      const next = { ...entry };
+      if (!next.transform) {
+        delete next.transformExpression;
+      }
+      return next;
+    });
+  return { ...raw, variableProperties, variableExtractors };
+}
+
+/** Mã lỗi validation client nhẹ; server vẫn là nguồn sự thật. */
+export type ExtractorIssue =
+  | 'fieldRequired' | 'variableRequired' | 'toRequired'
+  | 'toNotDeclared';
+
+export function validateVariableExtractor(
+  rawContent: VariableExtractorContent,
+): ExtractorIssue[] {
+  const content = normalizeVariableExtractorContent(rawContent);
+  const issues: ExtractorIssue[] = [];
+  const fields = (content.variableProperties ?? [])
+    .map((property) => property.name?.trim() ?? '');
+  if (fields.some((field) => !field)) {
+    issues.push('fieldRequired');
+  }
+  for (const entry of content.variableExtractors ?? []) {
+    if (!entry.filter?.name?.trim()
+      && !issues.includes('variableRequired')) {
+      issues.push('variableRequired');
+    }
+    if (!entry.to?.trim()) {
+      if (!issues.includes('toRequired')) issues.push('toRequired');
+    } else if (!entry.path?.trim() && !fields.includes(entry.to.trim())
+      && !issues.includes('toNotDeclared')) {
+      issues.push('toNotDeclared');
+    }
+  }
+  return issues;
 }

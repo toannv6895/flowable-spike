@@ -11,7 +11,9 @@ import {
   Pager, toastError, toastSuccess, toastWarning, RefreshBtn,
 } from '../ui';
 import { PAGE_SIZE, clampPage, pageSlice } from '../pagination';
-import { HubIdentity, HubIndexStatus, hubApi } from './api';
+import {
+  HubIdentity, HubIndexStatus, HubVariableExtractor, hubApi,
+} from './api';
 import { AuditSearchPanel } from '../audit/AuditSearchPanel';
 import {
   formatDateTime, groupLabel, statusLabel, typeLabel,
@@ -19,6 +21,16 @@ import {
 import { HubEmpty, HubError, MetaRow, confirmWithReason } from './shared';
 
 // Indexes / Identity (read-only) / Audit của Hub.
+
+const EXTRACTOR_EXTENDS_LABEL: Record<string, string> = {
+  tasks: 'variableExtractor.extendsTasks',
+  'case-instances': 'variableExtractor.extendsCaseInstances',
+  'process-instances': 'variableExtractor.extendsProcessInstances',
+  work: 'variableExtractor.extendsWork',
+};
+const extractorExtendsLabel = (value: string) =>
+  EXTRACTOR_EXTENDS_LABEL[value]
+    ? tr(EXTRACTOR_EXTENDS_LABEL[value] as never) : value;
 
 export function IndexesPanel({ identity }: { identity: Identity }) {
   const [status, setStatus] = useState<HubIndexStatus | null>(null);
@@ -28,6 +40,18 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
   const { permissions } = usePermissions(identity);
   const canRebuild = can(permissions, 'hubIndexRebuild');
   const [nonce, setNonce] = useState(0);
+  // null = chưa tải xong; 'unavailable' = quyền Hub không đọc được
+  // danh sách qua Design (chưa có endpoint Hub riêng).
+  const [extractors, setExtractors] = useState<
+    HubVariableExtractor[] | 'unavailable' | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    hubApi.variableExtractors(identity)
+      .then((loaded) => { if (!cancelled) setExtractors(loaded); })
+      .catch(() => { if (!cancelled) setExtractors('unavailable'); });
+    return () => { cancelled = true; };
+  }, [identity, nonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,6 +173,44 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
           {status.lastRebuild.error && (
             <MetaRow label={tr('common.error')}>{status.lastRebuild.error}</MetaRow>
           )}
+        </div>
+      )}
+      <h4>{tr('hub.variableExtractors')}</h4>
+      {status && (
+        <p>
+          <Tag color={status.extractorStale ? 'orange' : 'green'}>
+            {tr(status.extractorStale
+              ? 'hub.extractorStale' : 'hub.extractorUpToDate')}
+          </Tag>
+        </p>
+      )}
+      {extractors === 'unavailable' && (
+        <p className="muted">
+          {tr('hub.extractorsUnavailable')}{' '}
+          <a href="#/design">{tr('hub.openDesign')}</a>
+        </p>
+      )}
+      {Array.isArray(extractors) && extractors.length === 0 && (
+        <p className="muted">{tr('hub.noVariableExtractors')}</p>
+      )}
+      {Array.isArray(extractors) && extractors.length > 0 && (
+        <div className="hub-list">
+          {extractors.map((extractor) => (
+            <div key={extractor.key} className="hub-row" data-row="true">
+              <div className="hub-row-main hub-row-static">
+                <strong>{extractor.name}</strong>
+                <span className="muted">{extractor.key}</span>
+              </div>
+              {extractor.extends && (
+                <span className="hub-chip">
+                  {extractorExtendsLabel(extractor.extends)}
+                </span>
+              )}
+              <span className="muted">
+                {tr('hub.extractorRules', [extractor.ruleCount])}
+              </span>
+            </div>
+          ))}
         </div>
       )}
       {status && Object.keys(status.byStatus ?? {}).length > 0 && (

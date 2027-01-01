@@ -5,7 +5,8 @@ import {
   UserContent, PERMISSION_KEYS, componentRenderKind, defaultContent,
   formatSequenceValue, initialValuesToText, mappingsToText,
   actionDisplayName, normalizeMappings, normalizeWorkActions,
-  sortParamsToText,
+  sortParamsToText, normalizeVariableExtractorContent,
+  validateVariableExtractor,
   textToInitialValues, textToMappings, textToSortParams,
 } from './logic';
 
@@ -169,5 +170,52 @@ describe('actionDisplayName (ui-3)', () => {
     const seed = { key: 'createLoanCaseAction', name: 'Create Loan Case' };
     expect(actionDisplayName(seed, 'vi')).toBe('Tạo hồ sơ vay');
     expect(actionDisplayName(seed, 'en')).toBe('Create Loan Case');
+  });
+});
+
+describe('variable extractor QA fix 2026-12-27 (D3/D7)', () => {
+  it('normalize object-map variableProperties thành mảng', () => {
+    const content = normalizeVariableExtractorContent({
+      key: 'k1', name: 'K', extends: 'work',
+      variableProperties: {
+        region: { type: 'string', analyzer: 'standard' },
+        amount: { type: 'double' },
+      } as never,
+      variableExtractors: [{
+        filter: { name: 'regionName' }, to: 'region',
+        type: 'string',
+      }],
+    });
+    expect(content.variableProperties).toEqual([
+      { name: 'region', type: 'string', analyzer: 'standard' },
+      { name: 'amount', type: 'double', analyzer: undefined },
+    ]);
+    expect(validateVariableExtractor(content)).toEqual([]);
+  });
+
+  it('normalize mảng giữ nguyên + tắt transform xoá expression', () => {
+    const content = normalizeVariableExtractorContent({
+      key: 'k1', name: 'K', extends: 'work',
+      variableProperties: [
+        { name: 'region', type: 'string', analyzer: 'keyword' },
+      ],
+      variableExtractors: [
+        {
+          filter: { name: 'v' }, path: '/a', to: 't',
+          type: 'string', transform: false,
+          transformExpression: 'upper(value)',
+        },
+        {
+          filter: { name: 'v' }, path: '/b', to: 'u',
+          type: 'string', transform: true,
+          transformExpression: 'upper(value)',
+        },
+      ],
+    });
+    expect(content.variableProperties).toHaveLength(1);
+    expect(content.variableExtractors[0])
+      .not.toHaveProperty('transformExpression');
+    expect(content.variableExtractors[1].transformExpression)
+      .toBe('upper(value)');
   });
 });

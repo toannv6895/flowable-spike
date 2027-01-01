@@ -151,7 +151,8 @@ class SearchRebuildSafetyTest {
             });
             when(jobs.save(any())).thenAnswer(inv -> inv.getArgument(0));
             when(jobs.completeQueued(anyString(), anyString(),
-                    anyString(), anyString(), anyString(), any()))
+                    anyString(), anyString(), anyString(), any(),
+                    any()))
                     .thenReturn(0);
             when(dirty.findByTenantIdOrderByChangedAtAsc(anyString()))
                     .thenReturn(List.of());

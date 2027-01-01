@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.example.spike.search.application.ExtractorDefinition;
 import com.example.spike.search.application.SearchIndexPort;
 import com.example.spike.search.api.SearchConstants;
 import com.example.spike.search.domain.SearchIndexItem;
@@ -190,7 +191,10 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
     public Optional<SearchIndexItem> find(String tenantId, String type,
                                           String itemId) {
         return items.findByTenantIdAndItemTypeAndItemId(tenantId, type,
-                itemId).map(this::toItem);
+                itemId).map(entity -> toItem(entity,
+                        extractedOf(tenantId, List.of(entity))
+                                .getOrDefault(itemRefKey(entity),
+                                        Extracted.empty())));
     }
 
     @Override
@@ -249,7 +253,129 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
         TypedQuery<WorkIndexItemEntity> query = entityManager
                 .createQuery(jpql.toString(), WorkIndexItemEntity.class);
         params.forEach(query::setParameter);
-        return query.getResultList().stream().map(this::toItem).toList();
+        List<WorkIndexItemEntity> entities = query.getResultList();
+        Map<String, Extracted> extracted =
+                extractedOf(criteria.tenantId(), entities);
+        return entities.stream()
+                .map(entity -> toItem(entity, extracted.getOrDefault(
+                        itemRefKey(entity), Extracted.empty())))
+                .toList();
+    }
+
+    private String itemRefKey(WorkIndexItemEntity entity) {
+        return entity.getItemType() + "\n" + entity.getItemId();
+    }
+
+    /** Custom fields + virtual provenance read from EAV rows. */
+    private record Extracted(
+            Map<String, SearchIndexItem.CustomField> customFields,
+            Map<String, SearchIndexItem.Provenance>
+                    virtualProvenance) {
+
+        static Extracted empty() {
+            return new Extracted(Map.of(), Map.of());
+        }
+    }
+
+    /**
+     * Extracted rows for a batch of items, one query per chunk:
+     * custom-field rows (field_name &lt;&gt; '') plus virtual rows
+     * stamped with an extractor key (QA D1 provenance). Legacy
+     * variable rows (field_name = '', extractor_key null) carry
+     * no provenance and are not read here.
+     */
+    private Map<String, Extracted> extractedOf(
+            String tenantId, List<WorkIndexItemEntity> entities) {
+        Map<String, Extracted> result = new LinkedHashMap<>();
+        if (entities.isEmpty()) {
+            return result;
+        }
+        List<String> ids = entities.stream()
+                .map(WorkIndexItemEntity::getItemId).distinct()
+                .toList();
+        for (int from = 0; from < ids.size(); from += 500) {
+            List<String> chunk = ids.subList(from,
+                    Math.min(from + 500, ids.size()));
+            List<WorkIndexVariableEntity> rows = entityManager
+                    .createQuery("select v from "
+                            + "WorkIndexVariableEntity v"
+                            + " where v.tenantId = :tenant"
+                            + " and (v.fieldName <> ''"
+                            + " or v.extractorKey is not null)"
+                            + " and v.itemId in :ids",
+                            WorkIndexVariableEntity.class)
+                    .setParameter("tenant", tenantId)
+                    .setParameter("ids", chunk)
+                    .getResultList();
+            for (WorkIndexVariableEntity row : rows) {
+                Extracted extracted = result.computeIfAbsent(
+                        row.getItemType() + "\n" + row.getItemId(),
+                        key -> new Extracted(new LinkedHashMap<>(),
+                                new LinkedHashMap<>()));
+                if (row.getFieldName() != null
+                        && !row.getFieldName().isEmpty()) {
+                    extracted.customFields().put(row.getFieldName(),
+                            new SearchIndexItem.CustomField(
+                                    row.getFieldName(),
+                                    typedValue(row),
+                                    row.getAnalyzer(),
+                                    row.getExtractorKey(),
+                                    row.getExtractorVersion() == null
+                                            ? 0 : row
+                                                    .getExtractorVersion()));
+                } else if (row.getExtractorKey() != null) {
+                    extracted.virtualProvenance().put(
+                            row.getVariableName(),
+                            new SearchIndexItem.Provenance(
+                                    row.getExtractorKey(),
+                                    row.getExtractorVersion() == null
+                                            ? 0 : row
+                                                    .getExtractorVersion()));
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Extracted rows of one item via the repository (scrub). */
+    private Extracted extractedOfItem(String tenantId, String type,
+                                      String itemId) {
+        Map<String, SearchIndexItem.CustomField> custom =
+                new LinkedHashMap<>();
+        Map<String, SearchIndexItem.Provenance> provenance =
+                new LinkedHashMap<>();
+        for (WorkIndexVariableEntity row : variables
+                .findByTenantIdAndItemTypeAndItemId(tenantId, type,
+                        itemId)) {
+            if (row.getFieldName() != null
+                    && !row.getFieldName().isEmpty()) {
+                custom.put(row.getFieldName(),
+                        new SearchIndexItem.CustomField(
+                                row.getFieldName(), typedValue(row),
+                                row.getAnalyzer(),
+                                row.getExtractorKey(),
+                                row.getExtractorVersion() == null ? 0
+                                        : row.getExtractorVersion()));
+            } else if (row.getExtractorKey() != null) {
+                provenance.put(row.getVariableName(),
+                        new SearchIndexItem.Provenance(
+                                row.getExtractorKey(),
+                                row.getExtractorVersion() == null ? 0
+                                        : row.getExtractorVersion()));
+            }
+        }
+        return new Extracted(custom, provenance);
+    }
+
+    private Object typedValue(WorkIndexVariableEntity row) {
+        return switch (row.getValueType() == null ? "string"
+                : row.getValueType()) {
+            case "boolean" -> row.getBooleanValue();
+            case "long" -> row.getLongValue();
+            case "double" -> row.getDoubleValue();
+            case "date" -> row.getDateValue();
+            default -> row.getTextValue();
+        };
     }
 
     @Override
@@ -261,32 +387,93 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
     private void replaceVariables(SearchIndexItem item) {
         variables.deleteByItem(item.tenantId(), item.type(), item.id());
         item.variables().forEach((name, value) -> {
-            WorkIndexVariableEntity row = new WorkIndexVariableEntity();
-            row.setId(UUID.randomUUID().toString());
-            row.setTenantId(item.tenantId());
-            row.setItemType(item.type());
-            row.setItemId(item.id());
-            row.setVariableName(name);
-            if (value instanceof Boolean bool) {
-                row.setValueType("boolean");
-                row.setBooleanValue(bool);
-                row.setTextValue(String.valueOf(bool));
-            } else if (value instanceof Number number) {
-                boolean integral = value instanceof Long
-                        || value instanceof Integer
-                        || value instanceof Short
-                        || value instanceof Byte;
-                row.setValueType(integral ? "long" : "double");
-                row.setLongValue(number.longValue());
-                row.setDoubleValue(number.doubleValue());
-                row.setTextValue(String.valueOf(value));
-            } else {
-                row.setValueType("string");
-                row.setTextValue(value == null ? null
-                        : String.valueOf(value));
+            WorkIndexVariableEntity row = variableRow(item, name);
+            row.setFieldName("");
+            // QA D1 provenance stamp: model virtual variables
+            // carry their definition key/version on the
+            // field_name = '' row; legacy variables stay null so
+            // a model scrub can never delete them.
+            SearchIndexItem.Provenance provenance =
+                    item.virtualProvenance().get(name);
+            if (provenance != null) {
+                row.setExtractorKey(provenance.extractorKey());
+                row.setExtractorVersion(
+                        provenance.extractorVersion());
             }
+            fillTypedValue(row, value);
             variables.save(row);
         });
+        // Custom fields (B6, D4): same EAV table, told apart by
+        // field_name = declared field, stamped with analyzer +
+        // extractor provenance for typed query and precise scrub.
+        item.customFields().forEach((field, custom) -> {
+            WorkIndexVariableEntity row = variableRow(item, field);
+            row.setFieldName(field);
+            row.setAnalyzer(custom.analyzer());
+            row.setExtractorKey(custom.extractorKey());
+            row.setExtractorVersion(custom.extractorVersion());
+            fillTypedValue(row, custom.value());
+            variables.save(row);
+        });
+    }
+
+    private WorkIndexVariableEntity variableRow(SearchIndexItem item,
+                                                String name) {
+        WorkIndexVariableEntity row = new WorkIndexVariableEntity();
+        row.setId(UUID.randomUUID().toString());
+        row.setTenantId(item.tenantId());
+        row.setItemType(item.type());
+        row.setItemId(item.id());
+        row.setVariableName(name);
+        return row;
+    }
+
+    private void fillTypedValue(WorkIndexVariableEntity row,
+                                Object value) {
+        if (value instanceof Boolean bool) {
+            row.setValueType("boolean");
+            row.setBooleanValue(bool);
+            row.setTextValue(String.valueOf(bool));
+        } else if (value instanceof Instant instant) {
+            row.setValueType("date");
+            row.setDateValue(instant);
+            row.setTextValue(instant.toString());
+        } else if (value instanceof Number number) {
+            boolean integral = value instanceof Long
+                    || value instanceof Integer
+                    || value instanceof Short
+                    || value instanceof Byte;
+            // QA D9: BigInteger/BigDecimal beyond long range keep
+            // exact text + double approximation, never a wrapped
+            // long_value.
+            Long exactLong = null;
+            if (integral) {
+                exactLong = number.longValue();
+            } else if (number instanceof java.math.BigInteger big) {
+                try {
+                    exactLong = big.longValueExact();
+                    integral = true;
+                } catch (ArithmeticException overflow) {
+                    exactLong = null;
+                }
+            } else if (number instanceof java.math.BigDecimal dec
+                    && dec.stripTrailingZeros().scale() <= 0) {
+                try {
+                    exactLong = dec.longValueExact();
+                    integral = true;
+                } catch (ArithmeticException overflow) {
+                    exactLong = null;
+                }
+            }
+            row.setValueType(integral ? "long" : "double");
+            row.setLongValue(exactLong);
+            row.setDoubleValue(number.doubleValue());
+            row.setTextValue(String.valueOf(value));
+        } else {
+            row.setValueType("string");
+            row.setTextValue(value == null ? null
+                    : String.valueOf(value));
+        }
     }
 
     private void replaceParticipants(SearchIndexItem item) {
@@ -332,6 +519,12 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
                 .toList();
     }
 
+    /**
+     * Legacy scrub: only legacy variable rows (field_name = '',
+     * extractor_key null) are removed. A model virtual variable
+     * or custom field of the same name is another mode/owner and
+     * survives (QA D1 cross-mode rule).
+     */
     @Override
     @Transactional
     public ScrubResult scrubVariables(
@@ -351,16 +544,32 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
                 continue;
             }
             WorkIndexItemEntity entity = found.get();
+            Extracted extracted = extractedOfItem(tenantId,
+                    ref.type(), ref.itemId());
+            // Names a model definition produced are not legacy's
+            // to scrub, even when the legacy target name matches.
+            Set<String> legacyRemoved = new LinkedHashSet<>(
+                    removedNames);
+            legacyRemoved.removeAll(
+                    extracted.virtualProvenance().keySet());
             Map<String, Object> kept = new LinkedHashMap<>(
                     variablesMap(entity.getVariablesJson()));
             long before = kept.size();
-            kept.keySet().removeAll(removedNames);
-            int tableRows = variables.deleteByItemAndNames(tenantId,
-                    ref.type(), ref.itemId(), removedNames);
-            if (kept.size() == before && tableRows == 0) {
+            kept.keySet().removeAll(legacyRemoved);
+            List<WorkIndexVariableEntity> rows = variables
+                    .findByTenantIdAndItemTypeAndItemId(tenantId,
+                            ref.type(), ref.itemId()).stream()
+                    .filter(row -> (row.getFieldName() == null
+                                    || row.getFieldName().isEmpty())
+                            && row.getExtractorKey() == null
+                            && legacyRemoved.contains(
+                                    row.getVariableName()))
+                    .toList();
+            if (kept.size() == before && rows.isEmpty()) {
                 continue;
             }
-            SearchIndexItem scrubbed = toItem(entity)
+            variables.deleteAll(rows);
+            SearchIndexItem scrubbed = toItem(entity, extracted)
                     .withVariables(kept, null);
             entity.setVariablesJson(json(kept));
             entity.setSearchText(searchTextOf.apply(scrubbed));
@@ -370,9 +579,159 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
             items.save(entity);
             itemsChanged++;
             variablesRemoved += Math.max(before - kept.size(),
-                    tableRows);
+                    rows.size());
         }
         return new ScrubResult(itemsChanged, variablesRemoved);
+    }
+
+    /**
+     * QA D1 scrub: candidate items come only from rows this
+     * definition stamped (extractor_key = scope key), split by
+     * mode; each candidate must also lie inside the scope
+     * (extended type incl. inheriting tasks, scope definition
+     * keys against own/parent definition). Legacy rows
+     * (extractor_key null) and other definitions' same-named
+     * targets are never deleted. No tenant-wide variables_json
+     * name scan.
+     */
+    @Override
+    @Transactional
+    public ScrubResult scrubExtractor(
+            String tenantId, ScrubScope scope,
+            java.util.function.Function<SearchIndexItem, String>
+                    searchTextOf) {
+        if (scope.extractorKey() == null
+                || scope.removedVariableTargets().isEmpty()
+                        && scope.removedCustomTargets().isEmpty()) {
+            return new ScrubResult(0, 0);
+        }
+        Map<ItemRef, List<WorkIndexVariableEntity>> stamped =
+                new LinkedHashMap<>();
+        for (WorkIndexVariableEntity row : variables
+                .findByTenantIdAndExtractorKey(tenantId,
+                        scope.extractorKey())) {
+            boolean customRow = row.getFieldName() != null
+                    && !row.getFieldName().isEmpty();
+            boolean removed = customRow
+                    ? scope.removedCustomTargets()
+                            .contains(row.getFieldName())
+                    : scope.removedVariableTargets()
+                            .contains(row.getVariableName());
+            if (removed) {
+                stamped.computeIfAbsent(new ItemRef(
+                                row.getItemType(), row.getItemId()),
+                        key -> new ArrayList<>()).add(row);
+            }
+        }
+        long itemsChanged = 0;
+        long removed = 0;
+        for (Map.Entry<ItemRef, List<WorkIndexVariableEntity>> entry
+                : stamped.entrySet()) {
+            ItemRef ref = entry.getKey();
+            var found = items.findByTenantIdAndItemTypeAndItemId(
+                    tenantId, ref.type(), ref.itemId());
+            if (found.isEmpty()) {
+                continue;
+            }
+            WorkIndexItemEntity entity = found.get();
+            if (!inScrubScope(tenantId, entity, scope)) {
+                continue;
+            }
+            Extracted extracted = extractedOfItem(tenantId,
+                    ref.type(), ref.itemId());
+            Map<String, Object> kept = new LinkedHashMap<>(
+                    variablesMap(entity.getVariablesJson()));
+            Map<String, SearchIndexItem.CustomField> custom =
+                    new LinkedHashMap<>(extracted.customFields());
+            Map<String, SearchIndexItem.Provenance> provenance =
+                    new LinkedHashMap<>(
+                            extracted.virtualProvenance());
+            long before = kept.size() + custom.size();
+            for (WorkIndexVariableEntity row : entry.getValue()) {
+                boolean customRow = row.getFieldName() != null
+                        && !row.getFieldName().isEmpty();
+                if (customRow) {
+                    SearchIndexItem.CustomField field =
+                            custom.get(row.getFieldName());
+                    if (field != null && scope.extractorKey()
+                            .equals(field.extractorKey())) {
+                        custom.remove(row.getFieldName());
+                    }
+                } else {
+                    SearchIndexItem.Provenance stamp =
+                            provenance.get(row.getVariableName());
+                    if (stamp != null && scope.extractorKey()
+                            .equals(stamp.extractorKey())) {
+                        kept.remove(row.getVariableName());
+                        provenance.remove(row.getVariableName());
+                    }
+                }
+            }
+            variables.deleteAll(entry.getValue());
+            SearchIndexItem scrubbed = toItem(entity, extracted)
+                    .withExtracted(kept, custom, provenance, null);
+            entity.setVariablesJson(json(kept));
+            entity.setSearchText(searchTextOf.apply(scrubbed));
+            entity.setIndexedAt(scrubbed.indexedAt());
+            items.save(entity);
+            itemsChanged++;
+            removed += before - kept.size() - custom.size();
+        }
+        return new ScrubResult(itemsChanged, removed);
+    }
+
+    /**
+     * Scope gate for scrub candidates (QA D1): extended type
+     * (tasks inherit case/process definitions via scopeType) and
+     * scope definition keys against own/parent definition key.
+     * A task whose parent row is missing cannot be proven
+     * unrelated; its stamped row already proves this definition
+     * produced the target, so it stays in scope.
+     */
+    private boolean inScrubScope(String tenantId,
+                                 WorkIndexItemEntity entity,
+                                 ScrubScope scope) {
+        boolean direct = switch (scope.extendsType() == null
+                ? "" : scope.extendsType()) {
+            case ExtractorDefinition.EXTENDS_TASKS ->
+                    SearchConstants.TYPE_TASK.equals(
+                            entity.getItemType());
+            case ExtractorDefinition.EXTENDS_CASE_INSTANCES ->
+                    SearchConstants.TYPE_CASE.equals(
+                            entity.getItemType());
+            case ExtractorDefinition.EXTENDS_PROCESS_INSTANCES ->
+                    SearchConstants.TYPE_PROCESS.equals(
+                            entity.getItemType());
+            case ExtractorDefinition.EXTENDS_WORK -> true;
+            default -> false;
+        };
+        boolean inheritedTask = SearchConstants.TYPE_TASK
+                .equals(entity.getItemType())
+                && (ExtractorDefinition.EXTENDS_CASE_INSTANCES
+                            .equals(scope.extendsType())
+                            && "cmmn".equals(entity.getScopeType())
+                        || ExtractorDefinition
+                                    .EXTENDS_PROCESS_INSTANCES
+                                    .equals(scope.extendsType())
+                            && "bpmn".equals(entity.getScopeType()));
+        if (!direct && !inheritedTask) {
+            return false;
+        }
+        if (scope.scopeDefinitionKeys().isEmpty()
+                || scope.scopeDefinitionKeys()
+                        .contains(entity.getDefinitionKey())) {
+            return true;
+        }
+        if (SearchConstants.TYPE_TASK.equals(entity.getItemType())
+                && entity.getParentId() != null) {
+            List<WorkIndexItemEntity> parents = items
+                    .findByTenantIdAndItemId(tenantId,
+                            entity.getParentId());
+            return parents.isEmpty() || parents.stream().anyMatch(
+                    parent -> scope.scopeDefinitionKeys()
+                            .contains(parent.getDefinitionKey()));
+        }
+        return false;
     }
 
     @Override
@@ -382,7 +741,8 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
                 participants.deleteOrphans(tenantId));
     }
 
-    private SearchIndexItem toItem(WorkIndexItemEntity e) {
+    private SearchIndexItem toItem(WorkIndexItemEntity e,
+                                   Extracted extracted) {
         return new SearchIndexItem(e.getTenantId(), e.getItemType(),
                 e.getItemId(), e.getDefinitionKey(),
                 e.getDefinitionName(), e.getName(), e.getBusinessKey(),
@@ -394,7 +754,10 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
                 stringList(e.getParticipantsJson()),
                 stringList(e.getWatchersJson()),
                 new LinkedHashSet<>(stringList(e.getPolicyKeysJson())),
-                variablesMap(e.getVariablesJson()), e.getSearchText(),
+                variablesMap(e.getVariablesJson()),
+                extracted.customFields(),
+                extracted.virtualProvenance(), Map.of(),
+                e.getSearchText(),
                 e.getStartTime(), e.getEndTime(), e.getDueDate(),
                 e.isCompleted(), e.isDeleted(), e.getIndexedAt());
     }
@@ -433,7 +796,10 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
                 JsonNode value = entry.getValue();
                 Object converted = value.isNull() ? null
                         : value.isBoolean() ? value.asBoolean()
-                        : value.isIntegralNumber() ? value.asLong()
+                        : value.isIntegralNumber()
+                                ? value.canConvertToLong()
+                                        ? value.asLong()
+                                        : value.decimalValue()
                         : value.isNumber() ? value.asDouble()
                         : value.asText();
                 result.put(entry.getKey(), converted);

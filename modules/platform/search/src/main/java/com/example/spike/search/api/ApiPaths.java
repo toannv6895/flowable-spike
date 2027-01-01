@@ -14,6 +14,13 @@ public final class ApiPaths {
             "/api/search/variable-extractors";
     public static final String EXTRACTOR =
             EXTRACTORS + "/{type}/{definitionKey}";
+    /** Variable-extractor models (B2); legacy EXTRACTORS unchanged. */
+    public static final String EXTRACTOR_MODELS =
+            "/api/platform-api/variable-extractor-models";
+    public static final String EXTRACTOR_MODEL =
+            EXTRACTOR_MODELS + "/{key}";
+    public static final String EXTRACTOR_MODEL_PREVIEW =
+            EXTRACTOR_MODEL + "/preview";
     public static final String REPORTS = "/api/reports";
     public static final String REPORT = REPORTS + "/{key}";
 

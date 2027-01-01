@@ -1,7 +1,8 @@
 import { Identity } from '../../api/types';
 import { requestJson } from '../../formspike/api';
 import {
-  ModelType1, ModelView, WorkAction, normalizeWorkActions,
+  ExtractorPreviewResult, ModelType1, ModelView, WorkAction,
+  normalizeWorkActions,
 } from './logic';
 
 // Authoring + runtime client cho 4 model type đợt 1. PUT body = content
@@ -19,6 +20,7 @@ const PATHS: Record<ModelType1, string> = {
   user: '/api/platform-api/user-models',
   businessApi: '/api/platform-api/business-api-models',
   test: '/api/platform-api/test-models',
+  variableExtractor: '/api/platform-api/variable-extractor-models',
 };
 
 export const modelTypesApi = {
@@ -122,6 +124,17 @@ export const modelTypesApi = {
     requestJson<Record<string, unknown>>(identity,
       `/api/platform-api/test-models/${encodeURIComponent(key)}/run`,
       { method: 'POST', body: JSON.stringify({}) }),
+
+  // Preview không ghi chỉ mục; gửi kèm definition hiện tại để
+  // xem thử cả bản chưa lưu.
+  variableExtractorPreview: (identity: Identity, key: string, body: {
+    variables: Record<string, unknown>;
+    definitionKey?: string; itemType?: string;
+    definition?: Record<string, unknown>;
+  }) => requestJson<ExtractorPreviewResult>(
+    identity,
+    `/api/platform-api/variable-extractor-models/${encodeURIComponent(key)}/preview`,
+    { method: 'POST', body: JSON.stringify(body) }),
 
   sequenceNext: (identity: Identity, key: string, count = 1) =>
     requestJson<{ formattedValue?: string; formattedValues?: string[] }>(

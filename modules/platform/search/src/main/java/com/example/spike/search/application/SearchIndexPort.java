@@ -110,6 +110,48 @@ public interface SearchIndexPort {
                                        SearchIndexItem, String> searchTextOf);
 
     /**
+     * Model-extractor scrub scope (QA D1): one definition, the
+     * item types it extends, its filter scope keys (empty =
+     * unscoped) and the removed targets split by mode — virtual
+     * variables and custom fields never scrub each other.
+     */
+    record ScrubScope(String extendsType,
+                      Set<String> scopeDefinitionKeys,
+                      String extractorKey,
+                      Set<String> removedVariableTargets,
+                      Set<String> removedCustomTargets) {
+
+        public ScrubScope {
+            scopeDefinitionKeys = scopeDefinitionKeys == null
+                    ? Set.of() : Set.copyOf(scopeDefinitionKeys);
+            removedVariableTargets = removedVariableTargets == null
+                    ? Set.of() : Set.copyOf(removedVariableTargets);
+            removedCustomTargets = removedCustomTargets == null
+                    ? Set.of() : Set.copyOf(removedCustomTargets);
+        }
+    }
+
+    /**
+     * Model-extractor scrub (B6, QA D1): remove exactly the rows
+     * this definition stamped — virtual rows (field_name = '')
+     * whose extractor_key matches and whose name is a removed
+     * variable target, custom rows stamped likewise for removed
+     * custom targets — limited to items inside the scope
+     * (extended type incl. inheriting tasks + scope definition
+     * keys). Legacy rows (extractor_key null) and other
+     * definitions' same-named targets are never touched.
+     * {@code variables_json}/{@code search_text} are rewritten in
+     * the same transaction and {@code indexedAt} bumped.
+     */
+    default ScrubResult scrubExtractor(
+            String tenantId, ScrubScope scope,
+            java.util.function.Function<SearchIndexItem, String>
+                    searchTextOf) {
+        throw new UnsupportedOperationException(
+                "scrubExtractor is not supported by this adapter");
+    }
+
+    /**
      * Delete variable/participant rows whose item row no longer
      * exists for the tenant. Item rows themselves are never purged
      * here: completed/deleted retention is a policy decision.

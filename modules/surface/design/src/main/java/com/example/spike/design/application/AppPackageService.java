@@ -20,6 +20,7 @@ import com.example.spike.design.api.VersionedModelDeployContribution;
 import com.example.spike.notification.api.NotificationDefinitions;
 import com.example.spike.content.api.ContentDefinitions;
 import com.example.spike.query.api.QueryDefinitions;
+import com.example.spike.search.api.VariableExtractorDefinitions;
 import com.example.spike.content.api.ContentTemplates;
 import com.example.spike.datadictionary.api.DataDictionaryService;
 import com.example.spike.datadictionary.api.DataDictionaryDefinition;
@@ -131,6 +132,12 @@ public class AppPackageService implements AppPackages {
             ModelTypes.REPORT,
             ModelTypes.DMN, ModelTypes.DECISION_SERVICE, ModelTypes.BPMN,
             ModelTypes.CMMN,
+            // Variable extractor after bpmn/cmmn (PLAN-20261227 D9):
+            // its scope keys reference those definitions. Deploys go
+            // through the search.api port with the per-model reindex
+            // suppressed; execute() flushes one batched scoped
+            // reindex per extractor at the end.
+            ModelTypes.VARIABLE_EXTRACTOR,
             // Đợt 3: businessApi/test last (they reference
             // bpmn/cmmn/action and the tested models); user with them
             // (nothing deploys against it at package time).
@@ -158,6 +165,7 @@ public class AppPackageService implements AppPackages {
     private final ContentDefinitions contentDefinitions;
     private final ContentTemplates templateDefinitions;
     private final ActionDefinitions actionDefinitions;
+    private final VariableExtractorDefinitions variableExtractors;
     private final QueryDefinitions queryDefinitions;
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequenceDefinitions;
@@ -194,6 +202,8 @@ public class AppPackageService implements AppPackages {
                              ContentDefinitions contentDefinitions,
                              ContentTemplates templateDefinitions,
                              ActionDefinitions actionDefinitions,
+                             VariableExtractorDefinitions
+                                     variableExtractors,
                              QueryDefinitions queryDefinitions,
                              SecurityPolicyService securityPolicies,
                              SequenceService sequenceDefinitions,
@@ -225,6 +235,7 @@ public class AppPackageService implements AppPackages {
         this.contentDefinitions = contentDefinitions;
         this.templateDefinitions = templateDefinitions;
         this.actionDefinitions = actionDefinitions;
+        this.variableExtractors = variableExtractors;
         this.queryDefinitions = queryDefinitions;
         this.securityPolicies = securityPolicies;
         this.sequenceDefinitions = sequenceDefinitions;
@@ -430,8 +441,16 @@ public class AppPackageService implements AppPackages {
     public Integer deployModelSnapshot(String tenantId, String type,
                                        String refKey, JsonNode snapshot,
                                        String actor) {
-        return deploySnapshotContent(tenant(tenantId), type, refKey,
-                snapshot.deepCopy(), actor, false).deployedVersion();
+        String tenant = tenant(tenantId);
+        try {
+            return deploySnapshotContent(tenant, type, refKey,
+                    snapshot.deepCopy(), actor, false)
+                    .deployedVersion();
+        } finally {
+            // Single-model restore of an extractor suppressed its
+            // reindex like a package deploy; flush it here.
+            variableExtractors.flushPendingReindex(tenant);
+        }
     }
 
     /** Snapshots in the latest DEPLOYED package, keyed type/refKey. */
@@ -1068,6 +1087,23 @@ public class AppPackageService implements AppPackages {
                                         String action, Integer sourceVersion,
                                         List<Prepared> prepared,
                                         String actor, JsonNode workspaceApp) {
+        try {
+            return executeInternal(tenant, app, action, sourceVersion,
+                    prepared, actor, workspaceApp);
+        } finally {
+            // B9: extractor deploys above suppressed their per-model
+            // reindex (scrub already ran synchronously per model);
+            // schedule the batched scoped reindex once, whatever the
+            // outcome (deploy, rollback, compensation, abort), still
+            // before the package response returns.
+            variableExtractors.flushPendingReindex(tenant);
+        }
+    }
+
+    private Map<String, Object> executeInternal(
+            String tenant, DesignAppEntity app, String action,
+            Integer sourceVersion, List<Prepared> prepared,
+            String actor, JsonNode workspaceApp) {
         Baseline baseline = baseline(tenant, app);
         ArrayNode entries = objectMapper.createArrayNode();
         prepared.forEach(p -> entries.add(p.entry()));
@@ -1315,6 +1351,9 @@ public class AppPackageService implements AppPackages {
             case ModelTypes.ACTION -> new Snapshot(
                     actionDefinitions.modelSnapshot(tenant, refKey),
                     actionDefinitions.modelVersion(tenant, refKey));
+            case ModelTypes.VARIABLE_EXTRACTOR -> new Snapshot(
+                    variableExtractors.modelSnapshot(tenant, refKey),
+                    variableExtractors.modelVersion(tenant, refKey));
             case ModelTypes.QUERY -> new Snapshot(
                     queryDefinitions.modelSnapshot(tenant, refKey),
                     queryDefinitions.modelVersion(tenant, refKey));
@@ -1483,6 +1522,9 @@ public class AppPackageService implements AppPackages {
                             snapshot.deepCopy()), null);
             case ModelTypes.ACTION -> new DeployOutcome(
                     actionDefinitions.deployModel(tenant, refKey,
+                            snapshot.deepCopy()), null);
+            case ModelTypes.VARIABLE_EXTRACTOR -> new DeployOutcome(
+                    variableExtractors.deployModel(tenant, refKey,
                             snapshot.deepCopy()), null);
             case ModelTypes.QUERY -> new DeployOutcome(
                     queryDefinitions.deployModel(tenant, refKey,

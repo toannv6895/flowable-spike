@@ -1,7 +1,10 @@
 package com.example.spike.query.application;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -20,6 +23,14 @@ import org.springframework.stereotype.Component;
  * longValue/doubleValue). Anything else (range, aggregations, geo,
  * script...) fails 422 {@code QUERY_CLAUSE_UNSUPPORTED} instead of
  * silently matching everything.
+ *
+ * <p>Model-extractor custom fields (B8, PLAN-20261227) are addressed
+ * as {@code variables.<field>} and join the nested-variables rows;
+ * the row carries them under {@code customFields} ({value,analyzer}
+ * map or scalar) plus an optional {@code analyzers}
+ * map. {@code match} on a custom field follows its analyzer:
+ * keyword = exact whole value, whitespace = lowercase tokens,
+ * standard = diacritic-folded tokens (all query tokens present).
  */
 @Component
 public class BoolQueryEvaluator {
@@ -219,8 +230,8 @@ public class BoolQueryEvaluator {
                 if (!valuesEqual(actual, query)) {
                     return false;
                 }
-            } else if (!String.valueOf(actual).toLowerCase()
-                    .contains(query.asText("").toLowerCase())) {
+            } else if (!matchText(row, field.getKey(),
+                    String.valueOf(actual), query.asText(""))) {
                 return false;
             }
         }
@@ -256,16 +267,60 @@ public class BoolQueryEvaluator {
     }
 
     private int compareValues(Object actual, JsonNode bound) {
-        try {
-            double a = actual instanceof Number number
-                    ? number.doubleValue()
-                    : Double.parseDouble(String.valueOf(actual));
-            double b = bound.isNumber() ? bound.asDouble()
-                    : Double.parseDouble(bound.asText());
-            return Double.compare(a, b);
-        } catch (NumberFormatException e) {
-            return String.valueOf(actual).compareTo(bound.asText(""));
+        // QA D9: integral vs integral compares exactly (longs
+        // beyond 2^53 collapse in double); BigDecimal covers
+        // JSON integers beyond long range on either side.
+        java.math.BigDecimal a = decimalOf(actual);
+        java.math.BigDecimal b = bound.isNumber()
+                ? bound.decimalValue()
+                : decimalOf(bound.asText(""));
+        if (a != null && b != null) {
+            return a.compareTo(b);
         }
+        return String.valueOf(actual).compareTo(bound.asText(""));
+    }
+
+    /** Exact decimal view of a numeric value, else null. */
+    private static java.math.BigDecimal decimalOf(Object value) {
+        if (value instanceof java.math.BigDecimal decimal) {
+            return decimal;
+        }
+        if (value instanceof java.math.BigInteger big) {
+            return new java.math.BigDecimal(big);
+        }
+        if (value instanceof Number number) {
+            try {
+                return new java.math.BigDecimal(number.toString());
+            } catch (NumberFormatException e) {
+                return null; // NaN/Infinity
+            }
+        }
+        if (value instanceof String text) {
+            try {
+                return new java.math.BigDecimal(text.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Exact integral view of a numeric value for the synthetic
+     * longValue/integerValue fields (QA D9), else null: fractional
+     * or non-finite numbers have no integral value. The result
+     * keeps full precision beyond long range instead of wrapping.
+     */
+    private static java.math.BigDecimal integralValue(Object value) {
+        if (!(value instanceof Number)) {
+            return null; // A numeric string is text-typed, not long.
+        }
+        java.math.BigDecimal decimal = decimalOf(value);
+        if (decimal == null
+                || decimal.stripTrailingZeros().scale() > 0) {
+            return null;
+        }
+        return decimal;
     }
 
     /**
@@ -274,12 +329,22 @@ public class BoolQueryEvaluator {
      * typed value fields; any entry may satisfy it.
      */
     private boolean evalNested(JsonNode body, Map<String, Object> row) {
-        Object variables = row.get("variables");
-        if (!(variables instanceof Map<?, ?> map) || map.isEmpty()) {
+        Map<String, Object> entries = new LinkedHashMap<>();
+        if (row.get("variables") instanceof Map<?, ?> map) {
+            map.forEach((name, value) ->
+                    entries.put(String.valueOf(name), value));
+        }
+        // Custom fields join the nested rows under their field
+        // name (B8). Cross-mode collision (QA D4): a virtual
+        // variable of the same name from another definition wins,
+        // so custom fields only fill absent names.
+        customFields(row).forEach((field, custom) ->
+                entries.putIfAbsent(field, customValue(custom)));
+        if (entries.isEmpty()) {
             return false;
         }
         JsonNode inner = body.get("query");
-        for (Map.Entry<?, ?> entry : map.entrySet()) {
+        for (Map.Entry<String, Object> entry : entries.entrySet()) {
             Map<String, Object> synthetic = new java.util.LinkedHashMap<>();
             String name = String.valueOf(entry.getKey());
             Object value = entry.getValue();
@@ -290,12 +355,19 @@ public class BoolQueryEvaluator {
                     value == null ? null : String.valueOf(value));
             synthetic.put("variables.booleanValue",
                     value instanceof Boolean ? value : null);
-            synthetic.put("variables.longValue",
-                    value instanceof Number number
-                            ? number.longValue() : null);
-            synthetic.put("variables.integerValue",
-                    value instanceof Number number
-                            ? number.longValue() : null);
+            // QA D9: exact integral value, never longValue() —
+            // a BigDecimal/BigInteger beyond long range wrapped
+            // to a plausible wrong long and matched term/range
+            // bounds it should not. The exact BigDecimal rides
+            // in the synthetic row; term/range comparison is
+            // already exact-decimal (decimalOf/compareValues),
+            // so beyond-long values still match their true
+            // bound. Non-integral numbers have no long/integer
+            // value (null), like a double-typed variable in the
+            // real index.
+            java.math.BigDecimal integral = integralValue(value);
+            synthetic.put("variables.longValue", integral);
+            synthetic.put("variables.integerValue", integral);
             synthetic.put("variables.doubleValue",
                     value instanceof Number number
                             ? number.doubleValue() : null);
@@ -320,9 +392,14 @@ public class BoolQueryEvaluator {
         if (row.containsKey(field)) {
             return row.get(field);
         }
-        if (field.startsWith("variables.")
-                && row.get("variables") instanceof Map<?, ?> variables) {
-            return variables.get(field.substring("variables.".length()));
+        if (field.startsWith("variables.")) {
+            String name = field.substring("variables.".length());
+            if (row.get("variables") instanceof Map<?, ?> variables
+                    && variables.containsKey(name)) {
+                return variables.get(name);
+            }
+            Object custom = customFields(row).get(name);
+            return custom == null ? null : customValue(custom);
         }
         return switch (field) {
             case "definitionKey" -> first(row, "caseDefinitionKey",
@@ -346,6 +423,91 @@ public class BoolQueryEvaluator {
         return null;
     }
 
+    /** Row custom fields by field name; empty when the row has none. */
+    private static Map<String, Object> customFields(
+            Map<String, Object> row) {
+        if (!(row.get("customFields") instanceof Map<?, ?> map)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        map.forEach((field, value) ->
+                result.put(String.valueOf(field), value));
+        return result;
+    }
+
+    private static Object customValue(Object custom) {
+        if (custom instanceof Map<?, ?> map) {
+            return map.get("value");
+        }
+        return custom;
+    }
+
+    private static String analyzerOf(Map<String, Object> row,
+                                     String field) {
+        if (!field.startsWith("variables.")) {
+            return null;
+        }
+        String name = field.substring("variables.".length());
+        // QA D4: when a virtual variable wins the name, the
+        // custom field's analyzer must not apply to its value.
+        if (row.get("variables") instanceof Map<?, ?> variables
+                && variables.containsKey(name)) {
+            return null;
+        }
+        Object custom = customFields(row).get(name);
+        if (custom instanceof Map<?, ?> map
+                && map.get("analyzer") != null) {
+            return String.valueOf(map.get("analyzer"));
+        }
+        if (row.get("analyzers") instanceof Map<?, ?> analyzers
+                && analyzers.get(name) != null) {
+            return String.valueOf(analyzers.get(name));
+        }
+        return custom == null ? null : "keyword";
+    }
+
+    /**
+     * Analyzer-aware match (B8): keyword exact, whitespace/standard
+     * token containment (every query token present). Non-custom
+     * fields keep the legacy substring behaviour.
+     */
+    private boolean matchText(Map<String, Object> row, String field,
+                              String actual, String query) {
+        String analyzer = analyzerOf(row, field);
+        if (analyzer == null) {
+            return actual.toLowerCase(Locale.ROOT)
+                    .contains(query.toLowerCase(Locale.ROOT));
+        }
+        return switch (analyzer) {
+            case "whitespace" -> tokens(actual, false)
+                    .containsAll(tokens(query, false));
+            case "standard" -> tokens(actual, true)
+                    .containsAll(tokens(query, true));
+            default -> actual.equals(query);
+        };
+    }
+
+    /** Mirrors SearchText analyzer tokens (D6); keep in sync. */
+    private static List<String> tokens(String value, boolean fold) {
+        String text = fold ? foldDiacritics(value) : value;
+        text = text.toLowerCase(Locale.ROOT);
+        List<String> result = new ArrayList<>();
+        String[] parts = fold ? text.split("[^\\p{L}\\p{N}]+")
+                : text.trim().split("\\s+");
+        for (String part : parts) {
+            if (!part.isBlank()) {
+                result.add(part);
+            }
+        }
+        return result;
+    }
+
+    private static String foldDiacritics(String value) {
+        String replaced = value.replace('đ', 'd').replace('Đ', 'D');
+        return Normalizer.normalize(replaced, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+    }
+
     private boolean valuesEqual(Object actual, JsonNode expected) {
         if (actual == null || expected == null || expected.isNull()) {
             return actual == null && (expected == null
@@ -361,20 +523,20 @@ public class BoolQueryEvaluator {
                     || String.valueOf(actual)
                             .equalsIgnoreCase(expected.asText());
         }
-        if (expected.isNumber() && actual instanceof Number number) {
-            return number.doubleValue() == expected.asDouble();
+        if (expected.isNumber() && actual instanceof Number) {
+            // QA D9: exact integral/decimal equality, no double.
+            java.math.BigDecimal a = decimalOf(actual);
+            return a != null
+                    && a.compareTo(expected.decimalValue()) == 0;
         }
         String actualText = String.valueOf(actual);
         String expectedText = expected.asText();
         if (actualText.equals(expectedText)) {
             return true;
         }
-        try {
-            return Double.parseDouble(actualText)
-                    == Double.parseDouble(expectedText);
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        java.math.BigDecimal a = decimalOf(actualText);
+        java.math.BigDecimal b = decimalOf(expectedText);
+        return a != null && b != null && a.compareTo(b) == 0;
     }
 
     private boolean isEmptyValue(Object value) {

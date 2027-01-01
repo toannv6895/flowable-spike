@@ -1,6 +1,8 @@
 package com.example.spike.search.application;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.search.api.SearchItems;
@@ -44,7 +46,22 @@ public class SearchItemsAdapter implements SearchItems {
                         item.state(), item.status(), item.assignee(),
                         item.owner(), item.startedBy(),
                         item.scopeType(), item.variables(),
-                        item.startTime(), item.endTime()))
+                        item.startTime(), item.endTime(),
+                        customFields(item), item.analyzers()))
                 .toList();
+    }
+
+    /** Custom fields as api-surface {value, analyzer} maps (B8). */
+    private static Map<String, Map<String, Object>> customFields(
+            SearchIndexItem item) {
+        Map<String, Map<String, Object>> result =
+                new LinkedHashMap<>();
+        item.customFields().forEach((field, value) -> {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("value", value.value());
+            entry.put("analyzer", value.analyzer());
+            result.put(field, entry);
+        });
+        return result;
     }
 }

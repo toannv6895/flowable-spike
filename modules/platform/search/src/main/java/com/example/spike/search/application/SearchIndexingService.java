@@ -25,6 +25,8 @@ import com.example.spike.search.infrastructure.persistence.SearchIndexDirtyEntit
 import com.example.spike.search.infrastructure.persistence.SearchIndexDirtyRepository;
 import com.example.spike.search.infrastructure.persistence.SearchRebuildJobEntity;
 import com.example.spike.search.infrastructure.persistence.SearchRebuildJobRepository;
+import com.example.spike.search.infrastructure.persistence.VariableExtractorDefinitionEntity;
+import com.example.spike.search.infrastructure.persistence.VariableExtractorDefinitionRepository;
 import com.example.spike.security.api.AbacModels.ResourceContext;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRepositoryService;
@@ -90,6 +92,13 @@ public class SearchIndexingService implements SearchIndexing,
     private final SearchIndexPort index;
     private final ContentQuery contentItems;
     private final VariableExtractorService extractor;
+    /** Model extractor definitions (B5); null in legacy tests. */
+    private final VariableExtractorDefinitionRepository
+            extractorDefinitions;
+    private final tools.jackson.databind.ObjectMapper
+            extractorMapper = new tools.jackson.databind.ObjectMapper();
+    /** Transform engine for model extractors; null in legacy tests. */
+    private final ExtractorTransform extractorTransform;
     private final AbacAccess abacResources;
     private final EngineDefinitionReader modelingDefinitions;
     private final SearchRebuildJobRepository jobs;
@@ -140,6 +149,10 @@ public class SearchIndexingService implements SearchIndexing,
         }
     }
 
+    /**
+     * Legacy constructor without model extractor definitions
+     * (existing tests); production uses the @Autowired one.
+     */
     public SearchIndexingService(SearchIndexPort index,
                                  ContentQuery contentItems,
                                  VariableExtractorService extractor,
@@ -155,9 +168,37 @@ public class SearchIndexingService implements SearchIndexing,
                                  CmmnRepositoryService cmmnRepositoryService,
                                  CmmnHistoryService cmmnHistoryService,
                                  CmmnTaskService cmmnTaskService) {
+        this(index, contentItems, extractor, null, null, abacResources,
+                modelingDefinitions, jobs, dirty, runtimeService,
+                repositoryService, historyService, taskService,
+                cmmnRuntimeService, cmmnRepositoryService,
+                cmmnHistoryService, cmmnTaskService);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SearchIndexingService(SearchIndexPort index,
+                                 ContentQuery contentItems,
+                                 VariableExtractorService extractor,
+                                 VariableExtractorDefinitionRepository
+                                         extractorDefinitions,
+                                 ExtractorTransform extractorTransform,
+                                 AbacAccess abacResources,
+                                 EngineDefinitionReader modelingDefinitions,
+                                 SearchRebuildJobRepository jobs,
+                                 SearchIndexDirtyRepository dirty,
+                                 RuntimeService runtimeService,
+                                 RepositoryService repositoryService,
+                                 HistoryService historyService,
+                                 TaskService taskService,
+                                 CmmnRuntimeService cmmnRuntimeService,
+                                 CmmnRepositoryService cmmnRepositoryService,
+                                 CmmnHistoryService cmmnHistoryService,
+                                 CmmnTaskService cmmnTaskService) {
         this.index = index;
         this.contentItems = contentItems;
         this.extractor = extractor;
+        this.extractorDefinitions = extractorDefinitions;
+        this.extractorTransform = extractorTransform;
         this.abacResources = abacResources;
         this.modelingDefinitions = modelingDefinitions;
         this.jobs = jobs;
@@ -425,13 +466,18 @@ public class SearchIndexingService implements SearchIndexing,
             job.setPurgedCount(purged);
             checkpoint(job, SearchConstants.PHASE_DRAIN_DIRTY);
             drainDirty(job, tenant);
-            // A full rebuild applied the current extractors to every
-            // row, so deferred extractor reindexes are superseded.
+            // A full rebuild applied the current extractors to
+            // every row it scanned, so deferred extractor
+            // reindexes queued BEFORE it started are superseded
+            // (QA D2). Jobs queued during the rebuild carry a
+            // newer definition change and replay on claim release
+            // (see finish/replayQueuedExtractorJobs).
             jobs.completeQueued(tenant,
                     SearchConstants.JOB_KIND_EXTRACTOR,
                     SearchConstants.JOB_QUEUED,
                     SearchConstants.JOB_COMPLETED,
-                    "superseded-by-rebuild", Instant.now());
+                    "superseded-by-rebuild", Instant.now(),
+                    startedAt);
             return finish(job, SearchConstants.JOB_COMPLETED, null);
         } catch (RuntimeException e) {
             log.error("Search index rebuild failed for tenant {}: {}",
@@ -496,25 +542,282 @@ public class SearchIndexingService implements SearchIndexing,
                                                      String type,
                                                      String definitionKey) {
         String tenant = effectiveTenant(tenantId);
+        return reindexCandidates(tenant, type, definitionKey,
+                () -> extractor.scopeCandidates(tenant, type,
+                        definitionKey), REPLAY_LEGACY);
+    }
+
+    /**
+     * Model-extractor lifecycle scope (B7, D8): what a deploy or
+     * delete of one definition touches. {@code scopeDefinitionKeys}
+     * are the filter scope keys of the old+new definition (empty =
+     * unscoped, every item of the extended type); removed targets
+     * are the virtual-variable / custom-field names the new version
+     * no longer produces (all of them on delete), computed by the
+     * definition service diff.
+     *
+     * <p>Integration point (BE-A): after deploy/delete commits,
+     * call {@link #reindexExtractorScope(String,
+     * ExtractorReindexScope)} — it scrubs removed targets
+     * synchronously first, then scoped-reindexes under the tenant
+     * claim (queued + extractorStale when a rebuild holds it).
+     */
+    public record ExtractorReindexScope(
+            String extendsType, String extractorKey,
+            Set<String> scopeDefinitionKeys,
+            Set<String> removedVariableTargets,
+            Set<String> removedCustomTargets) {
+
+        public ExtractorReindexScope {
+            scopeDefinitionKeys = scopeDefinitionKeys == null
+                    ? Set.of() : Set.copyOf(scopeDefinitionKeys);
+            removedVariableTargets = removedVariableTargets == null
+                    ? Set.of() : Set.copyOf(removedVariableTargets);
+            removedCustomTargets = removedCustomTargets == null
+                    ? Set.of() : Set.copyOf(removedCustomTargets);
+        }
+    }
+
+    /**
+     * Deploy/delete lifecycle (B7): synchronous scrub of removed
+     * targets, then scoped reindex so widened/changed extractors
+     * take effect. Scrub runs even when the reindex defers behind
+     * a rebuild claim — a revoked target must not stay findable.
+     */
+    public Map<String, Object> reindexExtractorScope(
+            String tenantId, ExtractorReindexScope scope) {
+        String tenant = effectiveTenant(tenantId);
+        SearchIndexPort.ScrubResult scrub =
+                scrubExtractorTargets(tenant, scope);
+        Map<String, Object> view = reindexCandidates(tenant,
+                scope.extendsType(), scope.extractorKey(),
+                () -> modelScopeCandidates(tenant, scope),
+                REPLAY_MODEL);
+        view.put("scrubbedItems", scrub.itemsChanged());
+        view.put("scrubbedVariables", scrub.variablesRemoved());
+        return view;
+    }
+
+    /**
+     * Schedule the scoped reindex after a definition deploy/delete
+     * (B7, D8): the caller already scrubbed removed targets
+     * synchronously inside its transaction, so this runs the
+     * reindex after that transaction commits, on the after-commit
+     * executor (never synchronously in afterCommit — pool
+     * self-deadlock, prod-blocker 2026-12-23). Under a held rebuild
+     * claim the reindex defers as a queued job (extractorStale).
+     * The removed-target sets are cleared: scrub is done and
+     * committed with the definition change.
+     */
+    public void scheduleExtractorReindex(String tenantId,
+                                        ExtractorReindexScope scope) {
+        String tenant = effectiveTenant(tenantId);
+        ExtractorReindexScope reindexOnly = new ExtractorReindexScope(
+                scope.extendsType(), scope.extractorKey(),
+                scope.scopeDefinitionKeys(), Set.of(), Set.of());
+        Runnable reindex = () -> {
+            try {
+                reindexExtractorScope(tenant, reindexOnly);
+            } catch (RuntimeException e) {
+                log.error("Extractor reindex failed for tenant {} "
+                        + "{}/{}: {}", tenant, scope.extendsType(),
+                        scope.extractorKey(), e.getMessage(), e);
+            }
+        };
+        if (TransactionSynchronizationManager
+                .isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            afterCommitExecutor.execute(reindex);
+                        }
+                    });
+        } else {
+            afterCommitExecutor.execute(reindex);
+        }
+    }
+
+    /**
+     * Remove the scope's revoked targets from serving rows:
+     * variables_json equivalent (item variables), custom fields
+     * and search_text together, indexedAt bumped so pre-scrub
+     * snapshots lose the upsert guard. Delegates to the adapter's
+     * transactional scrubExtractor (B6) when available.
+     */
+    public SearchIndexPort.ScrubResult scrubExtractorTargets(
+            String tenantId, ExtractorReindexScope scope) {
+        String tenant = effectiveTenant(tenantId);
+        if (scope.removedVariableTargets().isEmpty()
+                && scope.removedCustomTargets().isEmpty()) {
+            return new SearchIndexPort.ScrubResult(0, 0);
+        }
+        // Prefer the adapter's transactional scrub (B6, QA D1):
+        // separated virtual/custom targets, scope-limited, only
+        // rows stamped with this extractor key. Fall back to
+        // item-level scrub for adapters without it (test fakes),
+        // with the same provenance rule.
+        if (scope.extractorKey() != null) {
+            try {
+                return index.scrubExtractor(tenant,
+                        new SearchIndexPort.ScrubScope(
+                                scope.extendsType(),
+                                scope.scopeDefinitionKeys(),
+                                scope.extractorKey(),
+                                scope.removedVariableTargets(),
+                                scope.removedCustomTargets()),
+                        SearchText::of);
+            } catch (UnsupportedOperationException unsupported) {
+                // Fall through to the item-level scrub below.
+            }
+        }
+        long itemsChanged = 0;
+        long removed = 0;
+        for (SearchIndexItem item
+                : modelScopeCandidates(tenant, scope)) {
+            Map<String, Object> variables =
+                    new LinkedHashMap<>(item.variables());
+            Map<String, SearchIndexItem.Provenance> provenance =
+                    new LinkedHashMap<>(item.virtualProvenance());
+            long before = variables.size();
+            // Only virtual variables this definition produced.
+            variables.keySet().removeIf(name ->
+                    scope.removedVariableTargets().contains(name)
+                            && provenance.get(name) != null
+                            && scope.extractorKey() != null
+                            && scope.extractorKey().equals(
+                                    provenance.get(name)
+                                            .extractorKey()));
+            provenance.keySet().retainAll(variables.keySet());
+            Map<String, SearchIndexItem.CustomField> custom =
+                    new LinkedHashMap<>(item.customFields());
+            long customBefore = custom.size();
+            custom.values().removeIf(field ->
+                    scope.removedCustomTargets()
+                                    .contains(field.name())
+                            && scope.extractorKey() != null
+                            && scope.extractorKey().equals(
+                                    field.extractorKey()));
+            long delta = before - variables.size()
+                    + customBefore - custom.size();
+            if (delta == 0) {
+                continue;
+            }
+            SearchIndexItem draft = item.withExtracted(variables,
+                    custom, provenance, null);
+            index.upsert(item.withExtracted(variables, custom,
+                    provenance, SearchText.of(draft)));
+            itemsChanged++;
+            removed += delta;
+        }
+        return new SearchIndexPort.ScrubResult(itemsChanged, removed);
+    }
+
+    /**
+     * Rows a model definition touches: items of the extended type
+     * (tasks inherit case/process definitions), narrowed by filter
+     * scope keys against own/parent definition key. A task whose
+     * parent is not indexed cannot be proven unrelated and is
+     * included (over-scrub/over-reindex is the safe direction,
+     * same rule as the legacy ExtractorScope).
+     */
+    private List<SearchIndexItem> modelScopeCandidates(
+            String tenant, ExtractorReindexScope scope) {
+        List<SearchIndexItem> tenantItems = index.query(
+                new SearchIndexPort.Criteria(tenant, null, null, null,
+                        null, null, null, null, null, true));
+        Map<String, SearchIndexItem> byId = new LinkedHashMap<>();
+        tenantItems.forEach(item -> byId.put(item.id(), item));
+        List<SearchIndexItem> result = new ArrayList<>();
+        for (SearchIndexItem item : tenantItems) {
+            boolean direct = switch (scope.extendsType()) {
+                case ExtractorDefinition.EXTENDS_TASKS ->
+                        SearchConstants.TYPE_TASK.equals(item.type());
+                case ExtractorDefinition.EXTENDS_CASE_INSTANCES ->
+                        SearchConstants.TYPE_CASE.equals(item.type());
+                case ExtractorDefinition.EXTENDS_PROCESS_INSTANCES ->
+                        SearchConstants.TYPE_PROCESS
+                                .equals(item.type());
+                case ExtractorDefinition.EXTENDS_WORK -> true;
+                default -> false;
+            };
+            boolean inheritedTask = SearchConstants.TYPE_TASK
+                    .equals(item.type())
+                    && (ExtractorDefinition.EXTENDS_CASE_INSTANCES
+                                    .equals(scope.extendsType())
+                            && "cmmn".equals(item.scopeType())
+                        || ExtractorDefinition
+                                    .EXTENDS_PROCESS_INSTANCES
+                                    .equals(scope.extendsType())
+                            && "bpmn".equals(item.scopeType()));
+            if (!direct && !inheritedTask) {
+                continue;
+            }
+            if (scope.scopeDefinitionKeys().isEmpty()
+                    || scope.scopeDefinitionKeys()
+                            .contains(item.definitionKey())) {
+                result.add(item);
+                continue;
+            }
+            if (SearchConstants.TYPE_TASK.equals(item.type())) {
+                SearchIndexItem parent = item.parentId() == null
+                        ? null : byId.get(item.parentId());
+                if (parent == null || scope.scopeDefinitionKeys()
+                        .contains(parent.definitionKey())) {
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Queued-job replay kinds, encoded in the job phase. */
+    private static final String REPLAY_MODEL = "model";
+    private static final String REPLAY_LEGACY = "legacy";
+    private static final String PHASE_DEFERRED_PREFIX = "deferred:";
+    /** Tenants with a replay loop running in this JVM. */
+    private final java.util.Set<String> replayingTenants =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private Map<String, Object> reindexCandidates(
+            String tenant, String scopeType, String scopeKey,
+            java.util.function.Supplier<List<SearchIndexItem>>
+                    candidatesSupplier,
+            String replayKind) {
         SearchRebuildJobEntity job;
         try {
             job = claim(tenant, SearchConstants.JOB_KIND_EXTRACTOR,
-                    type, definitionKey);
+                    scopeType, scopeKey);
         } catch (SearchException conflict) {
+            // QA D2: the queued row carries enough to replay
+            // (kind in phase, scope type/key in their columns);
+            // finish() of the claim holder replays it. Model
+            // replay reindexes unscoped for the extended type —
+            // wider than the original scope keys, always correct
+            // because rows rewrite from current definitions.
             SearchRebuildJobEntity queued = newJob(tenant,
-                    SearchConstants.JOB_KIND_EXTRACTOR, type,
-                    definitionKey);
+                    SearchConstants.JOB_KIND_EXTRACTOR, scopeType,
+                    scopeKey);
             queued.setStatus(SearchConstants.JOB_QUEUED);
-            queued.setPhase("deferred-claim-held");
+            queued.setPhase(PHASE_DEFERRED_PREFIX + replayKind);
             jobs.save(queued);
             Map<String, Object> view = jobView(queued);
             view.put("deferred", true);
             return view;
         }
+        return runReindex(job, tenant, scopeType, scopeKey,
+                candidatesSupplier);
+    }
+
+    private Map<String, Object> runReindex(
+            SearchRebuildJobEntity job, String tenant,
+            String scopeType, String scopeKey,
+            java.util.function.Supplier<List<SearchIndexItem>>
+                    candidatesSupplier) {
         try {
             checkpoint(job, SearchConstants.PHASE_REINDEX);
-            List<SearchIndexItem> candidates = extractor
-                    .scopeCandidates(tenant, type, definitionKey);
+            List<SearchIndexItem> candidates =
+                    candidatesSupplier.get();
             long refreshed = 0;
             long removed = 0;
             int done = 0;
@@ -544,10 +847,150 @@ public class SearchIndexingService implements SearchIndexing,
             return view;
         } catch (RuntimeException e) {
             log.error("Extractor reindex failed for tenant {} {}/{}: {}",
-                    tenant, type, definitionKey, e.getMessage(), e);
+                    tenant, scopeType, scopeKey, e.getMessage(), e);
             return finish(job, SearchConstants.JOB_FAILED,
                     e.getMessage());
         }
+    }
+
+    /**
+     * QA D2 replay: when a claim holder finishes, queued
+     * extractor reindexes run instead of sitting stale forever.
+     * Each queued job is claimed atomically (conditional update:
+     * still queued + no claim holder); losing that race means
+     * another holder/replay owns the tenant and will replay on
+     * its own finish.
+     *
+     * <p>QA D2a: the drain loops until the queue is empty — no
+     * pass cap. A finish trigger landing mid-drain is swallowed
+     * by {@link #replayingTenants}, so a capped loop stranded
+     * every job past the cap; each pass consumes exactly one
+     * queued job (it leaves QUEUED via finish), so the loop
+     * only stays alive while real queued work keeps arriving.
+     * After releasing the tenant marker the queue is re-checked:
+     * a job queued between the empty check and the marker
+     * release (its trigger swallowed the same way) re-enters
+     * the drain instead of stranding.
+     *
+     * <p>QA D2b: stale claim holders are reclaimed before
+     * claiming, with the same heartbeat cutoff as
+     * {@link #claim} — a holder killed mid-job (heartbeat
+     * expired, finish never runs) must not block claimQueued
+     * forever. A live holder's heartbeat is fresh, so reclaim
+     * is a no-op and claimQueued still loses to it.
+     */
+    void replayQueuedExtractorJobs(String tenant) {
+        while (true) {
+            if (!replayingTenants.add(tenant)) {
+                return; // A drain is running; it re-checks at exit.
+            }
+            boolean claimHeldElsewhere = false;
+            boolean failed = false;
+            try {
+                reclaimStale(tenant);
+                while (true) {
+                    List<SearchRebuildJobEntity> queued = jobs
+                            .findByTenantIdAndKindAndStatusOrderByStartedAtAsc(
+                                    tenant,
+                                    SearchConstants.JOB_KIND_EXTRACTOR,
+                                    SearchConstants.JOB_QUEUED);
+                    if (queued == null || queued.isEmpty()) {
+                        break;
+                    }
+                    SearchRebuildJobEntity next = queued.get(0);
+                    // Capture before claimQueued/setPhase overwrite
+                    // the deferred phase that encodes the kind.
+                    boolean model = isModelReplay(next);
+                    int claimed = jobs.claimQueued(next.getId(),
+                            tenant, SearchConstants.JOB_QUEUED,
+                            SearchConstants.JOB_RUNNING,
+                            SearchConstants.PHASE_REINDEX,
+                            Instant.now());
+                    if (claimed == 0) {
+                        // Live claim held elsewhere; its finish
+                        // replays. (A stale holder was reclaimed
+                        // above, so this is not a dead holder.)
+                        claimHeldElsewhere = true;
+                        break;
+                    }
+                    next.setStatus(SearchConstants.JOB_RUNNING);
+                    next.setClaimKey(tenant);
+                    next.setPhase(SearchConstants.PHASE_REINDEX);
+                    String scopeType = next.getScopeType();
+                    String scopeKey = next.getScopeDefinitionKey();
+                    runReindex(next, tenant, scopeType, scopeKey,
+                            () -> model
+                                    ? modelScopeCandidates(tenant,
+                                            new ExtractorReindexScope(
+                                                    scopeType, scopeKey,
+                                                    Set.of(), Set.of(),
+                                                    Set.of()))
+                                    : extractor.scopeCandidates(tenant,
+                                            scopeType, scopeKey));
+                }
+            } catch (RuntimeException e) {
+                failed = true;
+                log.error("Queued extractor replay failed for"
+                        + " tenant {}: {}", tenant, e.getMessage(), e);
+            } finally {
+                replayingTenants.remove(tenant);
+            }
+            if (claimHeldElsewhere || failed) {
+                return;
+            }
+            // QA D2a race close: a trigger swallowed while this
+            // drain held the marker may have queued work after
+            // the empty check. Re-drain if so; if another drain
+            // grabbed the marker first, the add at loop top
+            // returns and that drain owns the re-check. On a
+            // failed drain we return above instead of spinning
+            // on a persistent error — the next finish/trigger
+            // (or stale reclaim) retries.
+            try {
+                List<SearchRebuildJobEntity> remaining = jobs
+                        .findByTenantIdAndKindAndStatusOrderByStartedAtAsc(
+                                tenant,
+                                SearchConstants.JOB_KIND_EXTRACTOR,
+                                SearchConstants.JOB_QUEUED);
+                if (remaining == null || remaining.isEmpty()) {
+                    return;
+                }
+            } catch (RuntimeException e) {
+                log.error("Queued extractor replay re-check failed"
+                        + " for tenant {}: {}", tenant,
+                        e.getMessage(), e);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Reclaim claim holders whose heartbeat expired (process
+     * killed mid-job): mark failed and free the claim, with the
+     * one shared cutoff. Used by {@link #claim} and by queued
+     * replay (QA D2b).
+     */
+    private void reclaimStale(String tenant) {
+        Instant now = Instant.now();
+        jobs.reclaimStale(tenant, SearchConstants.JOB_RUNNING,
+                SearchConstants.JOB_FAILED,
+                now.minus(Duration.ofMinutes(
+                        SearchConstants.REBUILD_STALE_HEARTBEAT_MINUTES)),
+                now, "reclaimed: heartbeat expired, rebuild process"
+                        + " presumed killed; serving index untouched");
+    }
+
+    private boolean isModelReplay(SearchRebuildJobEntity job) {
+        String phase = job.getPhase();
+        if (phase != null
+                && phase.startsWith(PHASE_DEFERRED_PREFIX)) {
+            return REPLAY_MODEL.equals(
+                    phase.substring(PHASE_DEFERRED_PREFIX.length()));
+        }
+        // Pre-fix queued rows ("deferred-claim-held"): model jobs
+        // carry an extends type, legacy jobs an item type.
+        return ExtractorDefinition.EXTENDS_TYPES.contains(
+                job.getScopeType());
     }
 
     /**
@@ -561,12 +1004,7 @@ public class SearchIndexingService implements SearchIndexing,
                                          String scopeType,
                                          String scopeKey) {
         Instant now = Instant.now();
-        jobs.reclaimStale(tenant, SearchConstants.JOB_RUNNING,
-                SearchConstants.JOB_FAILED,
-                now.minus(Duration.ofMinutes(
-                        SearchConstants.REBUILD_STALE_HEARTBEAT_MINUTES)),
-                now, "reclaimed: heartbeat expired, rebuild process"
-                        + " presumed killed; serving index untouched");
+        reclaimStale(tenant);
         SearchRebuildJobEntity job = newJob(tenant, kind, scopeType,
                 scopeKey);
         job.setStatus(SearchConstants.JOB_RUNNING);
@@ -613,12 +1051,21 @@ public class SearchIndexingService implements SearchIndexing,
 
     private Map<String, Object> finish(SearchRebuildJobEntity job,
                                        String status, String error) {
+        boolean heldClaim = job.getClaimKey() != null;
         job.setStatus(status);
         job.setErrorMessage(error);
         job.setFinishedAt(Instant.now());
         job.setHeartbeatAt(Instant.now());
         job.setClaimKey(null);
         jobs.save(job);
+        if (heldClaim) {
+            // QA D2: claim released — replay queued extractor
+            // reindexes on the executor (never inline: finish may
+            // run inside a request/rebuild call stack).
+            String tenant = job.getTenantId();
+            afterCommitExecutor.execute(
+                    () -> replayQueuedExtractorJobs(tenant));
+        }
         return jobView(job);
     }
 
@@ -1338,13 +1785,22 @@ public class SearchIndexingService implements SearchIndexing,
                                   boolean deleted,
                                   String extractorParentType,
                                   String extractorParentKey) {
-        Map<String, Object> extracted = extractorParentType != null
-                || SearchConstants.TYPE_TASK.equals(type)
-                ? extractor.extractForTask(tenant, definitionKey,
-                        extractorParentType, extractorParentKey,
-                        variables)
-                : extractor.extract(tenant, type, definitionKey,
-                        variables);
+        Map<String, Object> extracted = new LinkedHashMap<>(
+                extractorParentType != null
+                        || SearchConstants.TYPE_TASK.equals(type)
+                        ? extractor.extractForTask(tenant,
+                                definitionKey, extractorParentType,
+                                extractorParentKey, variables)
+                        : extractor.extract(tenant, type,
+                                definitionKey, variables));
+        // Model extractor overlay (B5, D7): legacy allowlist first,
+        // model virtual variables win on the same target; custom
+        // fields ride along with analyzer + provenance. Extraction
+        // failures are warnings, never indexing failures.
+        ExtractorEngine.Result model = modelExtraction(tenant, type,
+                definitionKey, extractorParentKey,
+                extractorParentType, variables);
+        extracted.putAll(model.variables());
         String assignee = resource.assignee() != null
                 ? resource.assignee()
                 : text(variables, "assignee", "caseAssignee");
@@ -1357,6 +1813,8 @@ public class SearchIndexingService implements SearchIndexing,
                 parentId, scopeType, resource.candidateUsers(),
                 resource.candidateGroups(), resource.participants(),
                 resource.watchers(), resource.policyKeys(), extracted,
+                model.customFields(), model.variableProvenance(),
+                model.analyzers(),
                 null, start, end, due, completed, deleted,
                 Instant.now());
         return new SearchIndexItem(item.tenantId(), item.type(),
@@ -1367,6 +1825,8 @@ public class SearchIndexingService implements SearchIndexing,
                 item.scopeType(), item.candidateUsers(),
                 item.candidateGroups(), item.participants(),
                 item.watchers(), item.policyKeys(), item.variables(),
+                item.customFields(), item.virtualProvenance(),
+                item.analyzers(),
                 searchText(item) + taskDocumentNames(item),
                 item.startTime(), item.endTime(),
                 item.dueDate(), item.completed(), item.deleted(),
@@ -1399,6 +1859,68 @@ public class SearchIndexingService implements SearchIndexing,
 
     static String searchText(SearchIndexItem item) {
         return SearchText.of(item);
+    }
+
+    /**
+     * Latest non-deleted model definitions of the tenant, parsed
+     * for the engine. A stored definition that no longer parses is
+     * skipped with a warning (deploy-time validation is B0/B2;
+     * indexing must not fail on it). No cache: deploy/delete must
+     * take effect on the very next reindex (D8); the table is
+     * tenant-indexed and small.
+     */
+    private ExtractorEngine.Result modelExtraction(
+            String tenant, String type, String definitionKey,
+            String parentDefinitionKey, String parentType,
+            Map<String, Object> variables) {
+        if (extractorDefinitions == null || variables == null
+                || variables.isEmpty()) {
+            return ExtractorEngine.Result.empty();
+        }
+        try {
+            Map<String, VariableExtractorDefinitionEntity> latest =
+                    new LinkedHashMap<>();
+            for (VariableExtractorDefinitionEntity entity
+                    : extractorDefinitions
+                            .findByTenantIdOrderByNameAsc(tenant)) {
+                latest.merge(entity.getExtractorKey(), entity,
+                        (a, b) -> a.getVersion() >= b.getVersion()
+                                ? a : b);
+            }
+            List<ExtractorEngine.Applicable> applicable =
+                    new ArrayList<>();
+            for (VariableExtractorDefinitionEntity entity
+                    : latest.values()) {
+                if (entity.isDeleted()) {
+                    continue;
+                }
+                try {
+                    applicable.add(new ExtractorEngine.Applicable(
+                            ExtractorDefinitionParser.parse(
+                                    extractorMapper.readTree(
+                                            entity.getContentJson()),
+                                    entity.getExtractorKey()),
+                            entity.getVersion()));
+                } catch (RuntimeException e) {
+                    log.warn("Variable extractor {} v{} skipped at"
+                            + " index time: {}",
+                            entity.getExtractorKey(),
+                            entity.getVersion(), e.getMessage());
+                }
+            }
+            ExtractorEngine.Result result = ExtractorEngine.extract(
+                    applicable, type, definitionKey,
+                    parentDefinitionKey, parentType, variables,
+                    extractorTransform);
+            result.warnings().forEach(warning -> log.debug(
+                    "Variable extractor: {}", warning));
+            return result;
+        } catch (RuntimeException e) {
+            // Model extraction must never fail indexing.
+            log.warn("Model variable extraction skipped for {}/{}: {}",
+                    type, definitionKey, e.getMessage());
+            return ExtractorEngine.Result.empty();
+        }
     }
 
     // --- historic helpers ---
