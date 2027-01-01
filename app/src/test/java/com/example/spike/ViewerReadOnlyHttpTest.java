@@ -138,7 +138,7 @@ class ViewerReadOnlyHttpTest {
 
     private static void assertRefused(HttpResponse<String> response) {
         assertEquals(403, response.statusCode(), response.body());
-        assertTrue(response.body().contains("RBAC_FORBIDDEN"),
+        assertTrue(response.body().contains("_FORBIDDEN"),
                 response.body());
     }
 

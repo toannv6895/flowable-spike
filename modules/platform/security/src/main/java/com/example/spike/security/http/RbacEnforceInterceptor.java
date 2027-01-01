@@ -398,6 +398,23 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     "access-slas");
         }
         if (under(path, "/api/inspect")) {
+            // Designer read-only on recordings + test-model export
+            // (parity persona matrix): modeler (design publish)
+            // reads, writes stay Inspect-only.
+            boolean designerRead = "GET".equals(method)
+                    && (path.equals("/api/inspect/recordings")
+                            || path.matches("/api/inspect/recordings/[^/]+")
+                            || path.matches(
+                                    "/api/inspect/test-models/[^/]+/export"));
+            if (designerRead) {
+                return new Route(RbacSurface.INSPECT,
+                        "inspect:instance:view",
+                        RbacSurfaceGate.legacyAllowed(
+                                RbacSurface.INSPECT, false, user,
+                                groups),
+                        "access-inspect",
+                        List.of("design:model:publish"));
+            }
             return surface(RbacSurface.INSPECT, path, method, user,
                     groups, "access-inspect");
         }
@@ -420,29 +437,25 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         if (rest.isEmpty() && "POST".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:publish", designWrite,
-                    "access-forms",
-                    List.of("work:task:update"));
+                    "access-forms");
         }
         if (rest.matches("/[^/]+/validate")
                 && "POST".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:update", designWrite,
-                    "access-forms",
-                    List.of("work:task:update"));
+                    "access-forms");
         }
         if (rest.matches("/[^/]+")
                 && "PUT".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:publish", designWrite,
-                    "access-forms",
-                    List.of("work:task:update"));
+                    "access-forms");
         }
         if (rest.matches("/[^/]+")
                 && "DELETE".equals(method)) {
             return new Route(RbacSurface.DESIGN,
                     "design:model:delete", designWrite,
-                    "access-forms",
-                    List.of("work:task:delete"));
+                    "access-forms");
         }
         return null;
     }
@@ -467,9 +480,18 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         // trang vẫn áp sau cổng này (deep-link không thấy = 404).
         // Favorite/homepage là tuỳ chọn cá nhân, cùng quyền xem.
         if (under(path, "/api/workspace-apps")) {
+            // List exposes app keys: Work only. Deep runtime page
+            // path: design reader reaches controller ACL (404
+            // existence-hiding) instead of a surface 403.
+            boolean deepRuntime = path.length()
+                    > "/api/workspace-apps".length()
+                    && path.substring("/api/workspace-apps".length())
+                            .split("/").length > 2;
             return new Route(RbacSurface.WORK, "work:task:view",
                     workLegacy, null,
-                    List.of("design:model:view"));
+                    deepRuntime
+                            ? List.of("design:model:view")
+                            : List.of());
         }
         // Search + Reports (count/facet/heat-map): đọc Work,
         // POST là truy vấn. Index rebuild/purge + extractor là

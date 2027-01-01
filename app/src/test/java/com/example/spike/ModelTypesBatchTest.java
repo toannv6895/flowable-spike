@@ -691,7 +691,7 @@ class ModelTypesBatchTest {
 
         // Form work-action component + kind action deploy; the
         // referenced action then cannot be deleted.
-        performOk(as(put("/api/forms/actionRefForm"), WORK)
+        performOk(as(put("/api/forms/actionRefForm"), DESIGNER)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"key":"actionRefForm","name":"Ref form",
@@ -908,7 +908,7 @@ class ModelTypesBatchTest {
                  "botKey":"cmmn-start-case-instance-bot",
                  "signalName":"pkgCase"}
                 """);
-        performOk(as(put("/api/forms/pkgForm"), WORK)
+        performOk(as(put("/api/forms/pkgForm"), DESIGNER)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"key":"pkgForm","name":"Pkg form",

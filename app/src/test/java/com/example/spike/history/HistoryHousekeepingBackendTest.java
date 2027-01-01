@@ -134,9 +134,15 @@ class HistoryHousekeepingBackendTest {
                         + caseInstance.getId() + "/history/plan-items"),
                         "olivia", WORK, otherTenant))
                 .andExpect(status().isNotFound());
+        // Approver role (system group approvers) is a Work
+        // participant by design; a plain users group is refused.
         mvc.perform(as(get("/api/work/process-instances/"
                         + process.getId() + "/history/activities"),
                         "olivia", "approvers", tenant))
+                .andExpect(status().isOk());
+        mvc.perform(as(get("/api/work/process-instances/"
+                        + process.getId() + "/history/activities"),
+                        "olivia", "users", tenant))
                 .andExpect(status().isForbidden());
     }
 

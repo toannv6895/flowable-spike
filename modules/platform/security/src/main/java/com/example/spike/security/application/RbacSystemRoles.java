@@ -85,8 +85,7 @@ public final class RbacSystemRoles {
                         "ledger:*:*")),
                 new SystemRole(MODELER, definition("Người thiết kế",
                         "Thiết kế và phát hành mô hình, ứng dụng",
-                        "design:*:*", "report:*:*", "datagraph:*:*",
-                        "inspect:instance:view")),
+                        "design:*:*", "report:*:*", "datagraph:*:*")),
                 new SystemRole(READER, definition("Người đọc",
                         "Đọc các bề mặt được gán; tham gia công việc "
                                 + "ở Work như group access-forms cũ",
