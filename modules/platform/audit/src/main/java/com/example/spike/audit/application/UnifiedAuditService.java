@@ -140,6 +140,20 @@ public class UnifiedAuditService
     private final EntityManager entityManager;
     private final AuditChainProperties chainProperties;
     private final AuditMasking masking;
+    private AuditFailureMonitor failureMonitor =
+            new AuditFailureMonitor();
+
+    /** L44: shared failure counter (metric + alert), never silent. */
+    @Autowired(required = false)
+    public void setFailureMonitor(AuditFailureMonitor monitor) {
+        if (monitor != null) {
+            this.failureMonitor = monitor;
+        }
+    }
+
+    public AuditFailureMonitor failureMonitor() {
+        return failureMonitor;
+    }
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Autowired
@@ -255,8 +269,9 @@ public class UnifiedAuditService
             }
             return persist(row);
         } catch (RuntimeException e) {
-            LOG.warn("Unified audit write failed category={} action={}: {}",
-                    event.category(), event.action(), e.getMessage());
+            failureMonitor.recordFailure("record",
+                    "category=" + event.category()
+                            + " action=" + event.action(), e);
             return null;
         }
     }
@@ -302,9 +317,10 @@ public class UnifiedAuditService
         try {
             return persist(scopedRow(audit));
         } catch (RuntimeException e) {
-            LOG.warn("Scoped audit write failed scope={}/{} type={}: {}",
-                    audit.scopeType(), audit.scopeId(), audit.type(),
-                    e.getMessage());
+            failureMonitor.recordFailure("recordScoped",
+                    "scope=" + audit.scopeType() + "/"
+                            + audit.scopeId() + " type="
+                            + audit.type(), e);
             return null;
         }
     }

@@ -1,5 +1,9 @@
 package com.example.spike;
 
+import com.example.spike.audit.application.AuditFailureMonitor;
+import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import org.springframework.boot.task.SimpleAsyncTaskExecutorCustomizer;
 import org.springframework.boot.task.SimpleAsyncTaskSchedulerCustomizer;
 import org.springframework.boot.task.ThreadPoolTaskExecutorCustomizer;
@@ -28,6 +32,17 @@ import org.springframework.scheduling.annotation.EnableAsync;
 @Configuration
 @EnableAsync
 public class ObservabilityConfig {
+
+    /** L44: audit write failures as a Prometheus counter. */
+    @Bean
+    MeterBinder auditFailureMeterBinder(AuditFailureMonitor monitor) {
+        return (MeterRegistry registry) -> FunctionCounter
+                .builder("audit_write_failures", monitor,
+                        AuditFailureMonitor::failures)
+                .description("Failed audit writes (fail-open, "
+                        + "never silent; alert AuditWriteFailures)")
+                .register(registry);
+    }
 
     @Bean
     ThreadPoolTaskExecutorCustomizer mdcTaskExecutorCustomizer() {

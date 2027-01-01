@@ -54,6 +54,14 @@ public class AuditChainService implements AuditChainAdmin {
     private final AuditTrail auditTrail;
     private final EntityManager entityManager;
     private final ObjectProvider<AuditChainService> self;
+    private DataLifecycleService lifecycle;
+
+    /** L42: legal-hold gate for purge (optional in unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    public void setLifecycle(DataLifecycleService lifecycle) {
+        this.lifecycle = lifecycle;
+    }
 
     public AuditChainService(
             UnifiedAuditRepository repository,
@@ -240,6 +248,17 @@ public class AuditChainService implements AuditChainAdmin {
                              boolean dryRun) {
         String tenant = AuditDefaults.normalizeTenant(tenantId);
         int days = retention(tenant).retentionDays();
+        if (lifecycle != null && lifecycle.hasActiveHold(tenant)) {
+            // L42 legal hold: purge refused fail-closed, audited.
+            auditTrail.record(AuditTrail.AuditEvent.user(tenant,
+                    AuditDefaults.CONFIG,
+                    "audit.retention.purge.blocked", actor,
+                    "audit-retention", tenant,
+                    AuditDefaults.FAILURE,
+                    "legal-hold active; purge refused"));
+            return new PurgeResult(tenant, dryRun, days, null, 0,
+                    null, null);
+        }
         if (days == 0) {
             return new PurgeResult(tenant, dryRun, 0, null, 0, null,
                     null);

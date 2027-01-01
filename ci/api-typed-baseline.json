@@ -1,0 +1,4 @@
+{
+ "maxUntyped": 179,
+ "_note": "Robert L40 ratchet measured at fg2 6564a159; only shrink. Typed DTO unknown fields rejected via fail-on-unknown-properties."
+}

@@ -20,6 +20,10 @@ def fixture(root, license_="MIT", integrity="sha512-x"):
         "license": license_, "integrity": integrity}}}))
     (root / "pom.xml").write_text("maven-enforcer-plugin")
     (root / "LICENSE").write_text("MIT")
+    (root / "Dockerfile").write_text(
+        "FROM eclipse-temurin:21-jre-alpine@sha256:abc\n")
+    (root / "frontend/package.json").write_text(json.dumps(
+        {"dependencies": {"left-pad": "1.0.0"}}))
 
 class SupplychainTest(unittest.TestCase):
     def test_clean_lock_passes(self):
@@ -39,18 +43,24 @@ class SupplychainTest(unittest.TestCase):
             errors, _ = sc.check(Path(d)); self.assertTrue(errors)
 
 class BundleTest(unittest.TestCase):
-    BUDGET = {"maxTotalJsGzipKb": 10, "maxSingleJsGzipKb": 5,
-              "maxSingleCssGzipKb": 5}
+    BUDGET = {"maxInitialJsGzipKb": 10, "maxTotalJsGzipKb": 10,
+              "maxSingleJsGzipKb": 5, "maxSingleCssGzipKb": 5}
     def test_small_bundle_passes(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "a.js").write_text("x" * 100)
-            _, _, errors = bb.check(Path(d), self.BUDGET)
+            (Path(d) / "assets").mkdir()
+            (Path(d) / "assets/a.js").write_text("x" * 100)
+            (Path(d) / "index.html").write_text(
+                '<script src="/assets/a.js"></script>')
+            _, _, errors, _ = bb.check(Path(d), self.BUDGET)
             self.assertEqual(errors, [])
     def test_oversize_bundle_fails(self):
         with tempfile.TemporaryDirectory() as d:
             import os
-            (Path(d) / "a.js").write_bytes(os.urandom(60000))
-            _, _, errors = bb.check(Path(d), self.BUDGET)
+            (Path(d) / "assets").mkdir()
+            (Path(d) / "assets/a.js").write_bytes(os.urandom(60000))
+            (Path(d) / "index.html").write_text(
+                '<script src="/assets/a.js"></script>')
+            _, _, errors, _ = bb.check(Path(d), self.BUDGET)
             self.assertTrue(errors)
 
 if __name__ == "__main__":

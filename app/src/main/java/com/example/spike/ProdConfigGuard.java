@@ -43,10 +43,39 @@ public class ProdConfigGuard implements InitializingBean {
     /** Pure check, unit-testable without a Spring context. */
     public static List<String> errors(Environment environment) {
         List<String> errors = new ArrayList<>();
-        if (environment == null
-                || !environment.acceptsProfiles(Profiles.of("prod"))) {
+        if (environment == null) {
             return errors;
         }
+        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
+        boolean postgresNonDev = environment.acceptsProfiles(
+                Profiles.of("postgres"))
+                && !environment.acceptsProfiles(Profiles.of("dev"));
+        // L60: Terraform boots profile "postgres", Docker boots
+        // "prod"; both are production and fail closed the same way.
+        // postgres+dev stays a legitimate test deployment.
+        if (!prod && !postgresNonDev) {
+            return errors;
+        }
+        require(environment, errors, "spring.datasource.url",
+                "SPRING_DATASOURCE_URL");
+        require(environment, errors,
+                "spike.identity.session.encryption-key-ref",
+                "IDENTITY_SESSION_ENCRYPTION_KEY_REF (secret://...)");
+        require(environment, errors,
+                "spike.secrets.tenant.encryption-key-ref",
+                "TENANT_SECRET_ENCRYPTION_KEY_REF (secret://...)");
+        String issuer = environment.getProperty(
+                "spike.identity.oidc.issuer-uri");
+        String discovery = environment.getProperty(
+                "spike.identity.oidc.discovery-uri");
+        if ((issuer == null || issuer.isBlank())
+                && (discovery == null || discovery.isBlank())) {
+            errors.add("spike.identity.oidc.issuer-uri (or "
+                    + "discovery-uri) is required in production "
+                    + "(OIDC_ISSUER_URI)");
+        }
+        require(environment, errors, "spike.identity.oidc.client-id",
+                "OIDC_CLIENT_ID");
         String hmac = environment.getProperty(
                 "spike.audit.chain.diff-hmac-key");
         if (hmac == null || hmac.isBlank()) {
@@ -66,5 +95,15 @@ public class ProdConfigGuard implements InitializingBean {
                     + "not be false in prod");
         }
         return errors;
+    }
+
+    private static void require(Environment environment,
+                                List<String> errors, String property,
+                                String envHint) {
+        String value = environment.getProperty(property);
+        if (value == null || value.isBlank()) {
+            errors.add(property + " is required in production (set "
+                    + envHint + ")");
+        }
     }
 }

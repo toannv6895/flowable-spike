@@ -9,4 +9,6 @@ python3 "$ROOT/ci/credential-scan.py" "$ROOT" \
   --allowlist "$ROOT/ci/credential-allowlist.tsv"
 python3 "$ROOT/ci/supplychain-gate.py" "$ROOT"
 python3 "$ROOT/ci/test_platform_gates.py"
+python3 "$ROOT/ci/api-typed-gate.py" "$ROOT"
+python3 "$ROOT/ci/env-inventory.py"
 echo "pre-push gates: PASS"
