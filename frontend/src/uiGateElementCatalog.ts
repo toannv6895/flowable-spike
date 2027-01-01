@@ -28,6 +28,9 @@ export interface CatalogSources {
 
 export interface CatalogInput {
   palette: CatalogPaletteItem[];
+  /** L15: nhóm palette suy từ registry — audit dùng mảng thật,
+   *  không parse danh sách tay trong source nữa. */
+  paletteGroupTypes?: readonly string[];
   allTypes: readonly string[];
   displayTypes: readonly string[];
   pageOnlyTypes: readonly string[];
@@ -136,7 +139,9 @@ export function auditElementCatalog(input: CatalogInput): CatalogFinding[] {
   const { sources } = input;
   const paletteTypes = input.palette.map((i) => i.type);
   const union = parseUnionTypes(sources.schema);
-  const groups = parsePaletteGroups(sources.builder);
+  const groups = input.paletteGroupTypes
+    ? [...input.paletteGroupTypes]
+    : parsePaletteGroups(sources.builder);
   const shortLabels = parseShortLabelKeys(sources.builder);
   const icons = parsePaletteIconKeys(sources.paletteIcons);
   const mock = parseMockCases(sources.formBuilder);

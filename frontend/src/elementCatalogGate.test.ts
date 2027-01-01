@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { PALETTE } from './formspike/builder';
+import { PALETTE, PALETTE_GROUPS } from './formspike/builder';
 import { ALL_COMPONENT_TYPES } from './formspike/antdAdapter';
 import {
   CONTAINER_COMPONENT_TYPES, DISPLAY_COMPONENT_TYPES,
@@ -16,6 +16,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 function realInput(): CatalogInput {
   return {
     palette: PALETTE,
+    paletteGroupTypes: PALETTE_GROUPS.flatMap((g) => g.types),
     allTypes: ALL_COMPONENT_TYPES,
     displayTypes: DISPLAY_COMPONENT_TYPES,
     pageOnlyTypes: PAGE_ONLY_COMPONENT_TYPES,
