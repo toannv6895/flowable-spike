@@ -48,7 +48,6 @@ import {
 } from '../formspike/attachment';
 import { normalizeDefinitions } from './documents/logic';
 import {
-  buildSimpleCondition,
   canInsertInto,
   componentBreadcrumb,
   collectVariables,
@@ -60,7 +59,6 @@ import {
   findComponent,
   findParentList,
   insertComponentAt,
-  isComplexCondition,
   localizedValue,
   moveComponentTo,
   moveSibling,
@@ -68,7 +66,6 @@ import {
   PALETTE_GROUPS,
   paletteGroupOf,
   paletteIcon,
-  parseSimpleCondition,
   patchSection,
   previewDataFromValues,
   reconcilePreviewData,
@@ -109,8 +106,6 @@ import {
   CustomBlockAccess,
   shortPaletteLabel,
   deployConfigIssues,
-  SIMPLE_CONDITION_OPS,
-  SimpleConditionOp,
   updateComponent,
   updateOutcome,
   withLocalizedValue,
@@ -171,6 +166,11 @@ import {
 } from './assignment/assignmentTarget';
 import { supportsRecordBinding } from '../formspike/recordBinding';
 import { compilePattern } from '../formspike/validation';
+import {
+  bindingFieldOptions, buildLogicGroup, localizedMessage, LOGIC_OPS,
+  LogicGroup, LogicOp, moveLogicRow, parseLogicGroup,
+  VALIDATOR_PRESETS, withLocalizedMessage,
+} from '../formspike/logicBinding';
 import {
   RecordBindingEditor, ValueSourceEditor,
 } from './RecordFieldEditors';
@@ -271,6 +271,16 @@ const LOCAL_CSS = `
 .form-builder-root .builder-prop-segmented{display:flex;gap:0}
 .form-builder-root .builder-prop-segmented button{flex:1}
 .form-builder-root .builder-prop-error{color:var(--ds-danger,#dc2626);font-size:12px;margin-top:4px}
+/* R56 logic/binding/keyboard/states đồng bộ style R55 */
+.form-builder-root .builder-logic-row{display:flex;flex-direction:row;flex-wrap:nowrap;gap:4px;align-items:center;margin-top:6px}
+.form-builder-root .builder-logic-row>.ds-field{flex:1 1 0;min-width:0;width:auto;height:auto}
+.form-builder-root .builder-logic-row .ds-text-field,.form-builder-root .builder-logic-row .ds-select-field{height:34px;min-height:34px;width:100%;flex:0 0 auto}
+.form-builder-root .builder-link-btn{background:none;border:0;padding:2px 0;color:var(--ds-primary,#0f766e);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
+.form-builder-root :focus-visible{outline:2px solid var(--ds-accent,#14b8a6);outline-offset:2px;border-radius:6px}
+.form-builder-root .builder-empty{border:1.5px dashed var(--ds-border,#cbd5e1);border-radius:12px;padding:28px 16px;text-align:center;color:var(--ds-text-muted,#4b5f68);background:var(--ds-surface-2,#f4faf8)}
+.form-builder-root .builder-state-loading{border-radius:12px;padding:16px;background:linear-gradient(100deg,var(--ds-surface-2,#f4faf8) 40%,var(--ds-tint,#e2f4ef) 50%,var(--ds-surface-2,#f4faf8) 60%);background-size:200% 100%;animation:builder-shimmer 1.2s infinite;color:var(--ds-text-muted,#4b5f68);font-size:13px}
+@keyframes builder-shimmer{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.form-builder-root .builder-state-loading{animation:none}}
 /* R48 boolean trong panel properties thành switch (Appsmith/SurveyJS),
    semantics checkbox native giữ nguyên cho a11y/test. */
 .form-builder-root .builder-properties .ds-checkbox__input{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:999px;background:var(--ds-border,#d1d5db);position:relative;transition:background .15s;outline-offset:2px}
@@ -285,7 +295,7 @@ const LOCAL_CSS = `
 .form-builder-root .builder-option.drag-over{outline:1.5px dashed var(--ds-primary,#2563eb);outline-offset:2px}
 .form-builder-root .builder-choice-row{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;margin-top:6px}
 .form-builder-root .builder-choice-row>.ds-field{flex:1 1 72px;min-width:0;width:auto;height:auto}
-.form-builder-root .builder-choice-row .ds-text-field{height:36px;min-height:36px}
+.form-builder-root .builder-choice-row .ds-text-field{height:36px;min-height:36px;flex:0 0 auto}
 @media (max-width:640px){
   .form-builder-root .builder-topbar{gap:8px;padding:8px;max-width:100%}
   .form-builder-root .builder-topbar-title{flex:0 1 auto;min-width:0}
@@ -633,6 +643,23 @@ export function FormBuilder({
       } else if ((event.key === 'Delete' || event.key === 'Backspace')
         && !editing && selectedId) {
         event.preventDefault(); removeSelected();
+      } else if (event.altKey && ['i', 'p', 'c'].includes(
+        event.key.toLowerCase())) {
+        // R56 rút ngắn Tab: Alt+I tới inspector, Alt+P tìm palette,
+        // Alt+C về element đang chọn trên canvas.
+        event.preventDefault();
+        const key = event.key.toLowerCase();
+        const target = key === 'i'
+          ? document.querySelector<HTMLElement>(
+            '.builder-properties input, .builder-properties select,'
+            + ' .builder-properties button')
+          : key === 'p'
+            ? document.querySelector<HTMLElement>(
+              '.builder-palette-search input, .builder-palette-search')
+            : document.querySelector<HTMLElement>(
+              '.builder-item.selected, .builder-canvas');
+        target?.focus();
+        target?.scrollIntoView({ block: 'nearest' });
       } else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')
         && !editing && selectedId) {
         // Di chuyển thứ tự bằng phím (toolbar nổi chỉ còn nhân bản/xoá).
@@ -6924,7 +6951,7 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
                 ...datasource, collectionKey: event.target.value,
               })}  />
           </div>
-          <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
+          <DatasourceFieldMapping datasource={datasource} variables={variables ?? []} setDatasource={setDatasource} />
         </div>
       )}
       {datasource?.type === 'dataObject' && (
@@ -6936,7 +6963,7 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
                 ...datasource, definitionKey: event.target.value,
               })}  />
           </div>
-          <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
+          <DatasourceFieldMapping datasource={datasource} variables={variables ?? []} setDatasource={setDatasource} />
         </div>
       )}
       {datasource?.type === 'dictionary' && (
@@ -6955,7 +6982,7 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
                 ...datasource, typeName: event.target.value,
               })}  />
           </div>
-          <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
+          <DatasourceFieldMapping datasource={datasource} variables={variables ?? []} setDatasource={setDatasource} />
         </div>
       )}
       {datasource?.type === 'record' && (
@@ -6968,7 +6995,7 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
                 ...datasource, typeKey: event.target.value,
               })}  />
           </div>
-          <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
+          <DatasourceFieldMapping datasource={datasource} variables={variables ?? []} setDatasource={setDatasource} />
         </div>
       )}
       {datasource?.type === 'registry' && (
@@ -6982,7 +7009,7 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
               ...datasource, sourceId: next.sourceId, fields: next.fields,
             })} />
           <DatasourceFieldMapping datasource={datasource}
-            setDatasource={setDatasource} />
+            variables={variables ?? []} setDatasource={setDatasource} />
         </div>
       )}
       {datasource?.type === 'serviceRegistry' && (
@@ -7001,7 +7028,7 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
                 ...datasource, operationKey: event.target.value,
               })}  />
           </div>
-          <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
+          <DatasourceFieldMapping datasource={datasource} variables={variables ?? []} setDatasource={setDatasource} />
           <Hint text={tr('formBuilder.fixedParametersIfAnyAreEditedVia')} />
         </div>
       )}
@@ -7059,57 +7086,101 @@ function DatasourceEditor({ identity, component, variables, onPatch }: {
   );
 }
 
-function DatasourceFieldMapping({ datasource, setDatasource }: {
+function DatasourceFieldMapping({ datasource, variables, setDatasource }: {
   datasource: Extract<Datasource,
     { type: 'masterData' | 'serviceRegistry' | 'dataObject'
       | 'dictionary' | 'record' | 'registry' }>;
+  variables: string[];
   setDatasource: (next: Datasource) => void;
 }) {
+  // R56 binding/query picker kiểu Appsmith/Retool: chọn trường từ
+  // gợi ý (trường thường + biến form) thay gõ tay; datalist vẫn cho
+  // nhập trường tự do. Fill mapping sửa theo hàng biến đích/trường nguồn.
+  const fieldListId = 'builder-binding-fields';
+  const fillEntries = Object.entries(datasource.fill ?? {});
+  const setFill = (entries: [string, string][]) => {
+    const fill: Record<string, string> = {};
+    for (const [target, source] of entries) {
+      if (target.trim() && source.trim()) fill[target.trim()] = source.trim();
+    }
+    setDatasource({ ...datasource,
+      fill: Object.keys(fill).length ? fill : undefined });
+  };
+  const searchFields = datasource.searchFields ?? [];
   return (
-    <div className="grid-2">
-      <div className="field">
-        <label>{tr('formBuilder.labelField')}</label>
-        <TextField value={datasource.labelField ?? ''} placeholder={tr('form.reset')}
-          onChange={(event) => setDatasource({
-            ...datasource, labelField: event.target.value || undefined,
-          })}  />
-      </div>
-      <div className="field">
-        <label>{tr('formBuilder.valueField')}</label>
-        <TextField value={datasource.valueField ?? ''} placeholder={tr('form.reset')}
-          onChange={(event) => setDatasource({
-            ...datasource, valueField: event.target.value || undefined,
-          })}  />
+    <div data-binding-picker="true">
+      <datalist id={fieldListId}>
+        {bindingFieldOptions(undefined, variables).map((field) => (
+          <option key={field} value={field} />
+        ))}
+      </datalist>
+      <div className="grid-2">
+        <div className="field">
+          <label>{tr('formBuilder.labelField')}</label>
+          <TextField aria-label={tr('formBuilder.labelField')}
+            list={fieldListId} value={datasource.labelField ?? ''}
+            placeholder="name"
+            onChange={(event) => setDatasource({
+              ...datasource, labelField: event.target.value || undefined,
+            })} />
+        </div>
+        <div className="field">
+          <label>{tr('formBuilder.valueField')}</label>
+          <TextField aria-label={tr('formBuilder.valueField')}
+            list={fieldListId} value={datasource.valueField ?? ''}
+            placeholder="code"
+            onChange={(event) => setDatasource({
+              ...datasource, valueField: event.target.value || undefined,
+            })} />
+        </div>
       </div>
       <div className="field">
         <label>{tr('formBuilder.searchFields')}</label>
-        <TextField value={(datasource.searchFields ?? []).join(', ')}
+        <div className="row" role="group" aria-label="Trường tìm kiếm">
+          {['code', 'name', 'label', 'title'].map((field) => (
+            <Chip key={field} active={searchFields.includes(field)}
+              onClick={() => setDatasource({ ...datasource,
+                searchFields: searchFields.includes(field)
+                  ? searchFields.filter((f) => f !== field)
+                  : [...searchFields, field] })}>
+              {field}
+            </Chip>
+          ))}
+        </div>
+        <TextField aria-label={tr('formBuilder.searchFields')}
+          list={fieldListId} value={searchFields.join(', ')}
           placeholder="code, name"
-          onChange={(event) => setDatasource({
-            ...datasource,
-            searchFields: event.target.value.split(',')
-              .map((f) => f.trim()).filter(Boolean).length
-              ? event.target.value.split(',').map((f) => f.trim()).filter(Boolean)
-              : undefined,
-          })}  />
+          onChange={(event) => {
+            const fields = event.target.value.split(',')
+              .map((f) => f.trim()).filter(Boolean);
+            setDatasource({ ...datasource,
+              searchFields: fields.length ? fields : undefined });
+          }} />
       </div>
       <div className="field">
-        <label>{tr('formBuilder.fillMapping')}</label>
-        <TextField
-          value={Object.entries(datasource.fill ?? {})
-            .map(([target, source]) => `${target}=${source}`).join(', ')}
-          placeholder="productName=name, unit=unit, price=price"
-          onChange={(event) => {
-            const fill: Record<string, string> = {};
-            for (const pair of event.target.value.split(',')) {
-              const [target, source] = pair.split('=').map((x) => x?.trim());
-              if (target && source) fill[target] = source;
-            }
-            setDatasource({
-              ...datasource,
-              fill: Object.keys(fill).length ? fill : undefined,
-            });
-          }}  />
+        <label>{tr('formBuilder.fillMapping')}
+          <Hint text="Khi chọn một mục, tự điền biến đích từ trường nguồn." />
+        </label>
+        {fillEntries.map(([target, source], index) => (
+          <div key={index} className="builder-option">
+            <TextField aria-label="Biến đích" list={fieldListId}
+              value={target} placeholder="biến đích"
+              onChange={(event) => setFill(fillEntries.map((entry, i) =>
+                i === index ? [event.target.value, entry[1]] : entry))} />
+            <span aria-hidden>←</span>
+            <TextField aria-label="Trường nguồn" list={fieldListId}
+              value={source} placeholder="trường nguồn"
+              onChange={(event) => setFill(fillEntries.map((entry, i) =>
+                i === index ? [entry[0], event.target.value] : entry))} />
+            <DsIconBtn label="Xoá ánh xạ" danger
+              onClick={() => setFill(
+                fillEntries.filter((_, i) => i !== index))}
+              icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label="Thêm ánh xạ"
+          onClick={() => setFill([...fillEntries, ['', '']])}
+          icon={<PlusOutlined />} dataIcon="plus" />
       </div>
     </div>
   );
@@ -7431,14 +7502,40 @@ function ValidationEditor({ component, variables, onPatch }: {
   const patchRule = (index: number, patch: Partial<ComponentValidation>) =>
     setRules(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
   const [patternTests, setPatternTests] = useState<Record<number, string>>({});
+  const [dragRule, setDragRule] = useState<number | null>(null);
   if (isDisplayComponent(component.type)) {
     return <p className="muted" style={{ fontSize: 12 }}>{tr('formBuilder.noValidation')}</p>;
   }
   return (
     <div>
       {rules.map((rule, index) => (
-        <div key={index} style={{ marginBottom: 10 }}>
+        <div key={index} style={{ marginBottom: 10 }} data-validation-rule={index}
+          onDragOver={(event) => {
+            if (dragRule === null || dragRule === index) return;
+            event.preventDefault();
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (dragRule === null) return;
+            setRules(moveLogicRow(rules, dragRule, index));
+            setDragRule(null);
+          }}>
           <div className="builder-option">
+            <span className="builder-choice-drag" draggable
+              role="button" tabIndex={0} aria-label="Kéo sắp xếp rule"
+              title="Kéo sắp xếp rule" data-rule-drag={index}
+              onDragStart={(event) => {
+                setDragRule(index);
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', String(index));
+              }}
+              onDragEnd={() => setDragRule(null)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                event.preventDefault();
+                setRules(moveLogicRow(rules, index,
+                  index + (event.key === 'ArrowUp' ? -1 : 1)));
+              }}>⠿</span>
             <SelectField aria-label={tr('formBuilder.validationType')} value={rule.type}
               onChange={(event) => patchRule(index, {
                 type: event.target.value as ComponentValidation['type'],
@@ -7461,6 +7558,22 @@ function ValidationEditor({ component, variables, onPatch }: {
                   value: event.target.value
                     ? Number(event.target.value) : undefined,
                 })}  />
+            )}
+            {rule.type === 'custom' && (
+              <SelectField aria-label="Mẫu validator tuỳ biến" value=""
+                onChange={(event) => {
+                  const preset = VALIDATOR_PRESETS.find(
+                    (entry) => entry.id === event.target.value);
+                  if (preset) patchRule(index, {
+                    condition: preset.condition, message: preset.message });
+                }}>
+                <option value="">Mẫu nhanh…</option>
+                {VALIDATOR_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </option>
+                ))}
+              </SelectField>
             )}
             {rule.type === 'custom' && (
               typeof rule.condition === 'string' || rule.condition === undefined ? (
@@ -7505,13 +7618,30 @@ function ValidationEditor({ component, variables, onPatch }: {
               )}
             </div>
           )}
-          <div className="field" style={{ marginTop: 4 }}>
-            <TextField aria-label={tr('formBuilder.validationMessage')} placeholder={tr('common.message')}
-              value={singleTextValue(rule.message)}
+          <div className="grid-2" style={{ marginTop: 4 }}>
+            <TextField aria-label="Thông điệp lỗi (VI)"
+              placeholder="Thông điệp lỗi (VI)"
+              value={localizedMessage(rule.message, 'vi')}
               onChange={(event) => patchRule(index, {
-                message: event.target.value
-                  ? withSingleText(event.target.value) : undefined,
-              })}  />
+                message: withLocalizedMessage(
+                  rule.message, 'vi', event.target.value),
+              })} />
+            <TextField aria-label="Error message (EN)"
+              placeholder="Error message (EN)"
+              value={localizedMessage(rule.message, 'en')}
+              onChange={(event) => patchRule(index, {
+                message: withLocalizedMessage(
+                  rule.message, 'en', event.target.value),
+              })} />
+          </div>
+          <div className="row" style={{ marginTop: 2 }}>
+            <button type="button" className="builder-link-btn"
+              aria-label="Đặt lại rule"
+              onClick={() => patchRule(index, {
+                pattern: undefined, value: undefined,
+                condition: undefined, message: undefined })}>
+              Đặt lại rule
+            </button>
           </div>
         </div>
       ))}
@@ -7919,9 +8049,13 @@ function ConditionEditor({ title, hint, condition, variables, onChange }: {
   variables: string[];
   onChange: (condition: Condition | undefined) => void;
 }) {
-  const simple = parseSimpleCondition(condition);
-  const complex = isComplexCondition(condition);
+  // R56 logic builder kiểu SurveyJS: nhiều hàng biến/toán tử/giá trị,
+  // nối VÀ/HOẶC, kéo tay cầm sắp xếp + phím lên/xuống. Điều kiện phức
+  // tạp (not/lồng sâu/chuỗi) giữ nguyên, không phá definition cũ.
+  const group = parseLogicGroup(condition);
+  const complex = condition !== undefined && condition !== '' && !group;
   const listId = `builder-vars-${title.replace(/[^A-Za-z]/g, '')}`;
+  const [dragRow, setDragRow] = useState<number | null>(null);
   if (complex) {
     return (
       <div className="field">
@@ -7934,45 +8068,102 @@ function ConditionEditor({ title, hint, condition, variables, onChange }: {
           <DsIconBtn label={tr('formBuilder.deleteCondition')} danger
             onClick={() => onChange(undefined)} icon={<DeleteOutlined />} dataIcon="trash" />
           <DsIconBtn label={tr('formBuilder.simpleCondition')}
-            onClick={() => onChange(buildSimpleCondition({
-              variable: variables[0] ?? '', op: 'eq', value: '',
-            }))} icon={<SwapOutlined />} dataIcon="domain:swap" />
+            onClick={() => onChange(buildLogicGroup({ joiner: 'and', rows: [
+              { variable: variables[0] ?? '', op: 'eq', value: '' }] }))}
+            icon={<SwapOutlined />} dataIcon="domain:swap" />
         </div>
       </div>
     );
   }
+  const setGroup = (next: LogicGroup) => onChange(buildLogicGroup(next));
+  const patchRow = (index: number, patch: Partial<LogicGroup['rows'][number]>) => {
+    if (!group) return;
+    setGroup({ ...group, rows: group.rows.map((row, i) =>
+      i === index ? { ...row, ...patch } : row) });
+  };
   return (
-    <div className="field">
-      <span className="builder-check-row"><CheckboxField className="builder-check" label={title} checked={Boolean(simple)} onChange={(event) => onChange(event.target.checked
-            ? buildSimpleCondition({ variable: variables[0] ?? '', op: 'eq', value: '' })
+    <div className="field builder-logic" data-logic-editor={title}>
+      <span className="builder-check-row"><CheckboxField className="builder-check" label={title} checked={Boolean(group)} onChange={(event) => onChange(event.target.checked
+            ? buildLogicGroup({ joiner: 'and', rows: [
+              { variable: variables[0] ?? '', op: 'eq', value: '' }] })
             : undefined)} /> {hint && <Hint text={hint} />}</span>
-      {simple && (
-        <div className="builder-option" style={{ marginTop: 6 }}>
-          <TextField aria-label={tr('formBuilder.conditionVariable')} list={listId} value={simple.variable}
-            placeholder="variable"
-            onChange={(event) => onChange(buildSimpleCondition({
-              ...simple, variable: event.target.value,
-            }))}  />
-          <datalist id={listId}>
-            {variables.map((variable) => <option key={variable} value={variable} />)}
-          </datalist>
-          <SelectField aria-label={tr('formBuilder.conditionOperator')} value={simple.op}
-            onChange={(event) => onChange(buildSimpleCondition({
-              ...simple, op: event.target.value as SimpleConditionOp,
-            }))}>
-            {SIMPLE_CONDITION_OPS.map(({ op, label }) => (
-              <option key={op} value={op}>{label}</option>
+      {group && (<>
+        {group.rows.length > 1 && (
+          <div className="row" role="group" aria-label="Nối điều kiện"
+            style={{ margin: '6px 0' }}>
+            {(['and', 'or'] as const).map((joiner) => (
+              <Chip key={joiner} active={group.joiner === joiner}
+                onClick={() => setGroup({ ...group, joiner })}>
+                {joiner === 'and' ? 'Tất cả (VÀ)' : 'Một trong (HOẶC)'}
+              </Chip>
             ))}
-          </SelectField>
-          {simple.op !== 'empty' && simple.op !== 'notEmpty' && (
-            <TextField aria-label={tr('formBuilder.conditionValue')} value={simple.value}
-              placeholder={tr('formBuilder.value')} title={tr('formBuilder.trueFalseNumberString')}
-              onChange={(event) => onChange(buildSimpleCondition({
-                ...simple, value: event.target.value,
-              }))}  />
-          )}
-        </div>
-      )}
+          </div>
+        )}
+        <datalist id={listId}>
+          {variables.map((variable) => <option key={variable} value={variable} />)}
+        </datalist>
+        {group.rows.map((row, index) => (
+          <div key={index} className="builder-option builder-logic-row"
+            data-logic-row={index}
+            onDragOver={(event) => {
+              if (dragRow === null || dragRow === index) return;
+              event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (dragRow === null) return;
+              setGroup({ ...group,
+                rows: moveLogicRow(group.rows, dragRow, index) });
+              setDragRow(null);
+            }}>
+            <span className="builder-choice-drag" draggable
+              role="button" tabIndex={0}
+              aria-label="Kéo sắp xếp điều kiện"
+              title="Kéo sắp xếp · ↑↓ đổi thứ tự"
+              data-logic-drag={index}
+              onDragStart={(event) => {
+                setDragRow(index);
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', String(index));
+              }}
+              onDragEnd={() => setDragRow(null)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                event.preventDefault();
+                setGroup({ ...group, rows: moveLogicRow(group.rows, index,
+                  index + (event.key === 'ArrowUp' ? -1 : 1)) });
+              }}>⠿</span>
+            <TextField aria-label={tr('formBuilder.conditionVariable')}
+              list={listId} value={row.variable} placeholder="biến" title={row.variable}
+              onChange={(event) => patchRow(index,
+                { variable: event.target.value })} />
+            <SelectField aria-label={tr('formBuilder.conditionOperator')}
+              value={row.op}
+              onChange={(event) => patchRow(index,
+                { op: event.target.value as LogicOp })}>
+              {LOGIC_OPS.map(({ op, label }) => (
+                <option key={op} value={op}>{label}</option>
+              ))}
+            </SelectField>
+            {row.op !== 'empty' && row.op !== 'notEmpty' && (
+              <TextField aria-label={tr('formBuilder.conditionValue')}
+                value={row.value}
+                placeholder={row.op === 'in' ? 'a, b, c' : tr('formBuilder.value')}
+                title={tr('formBuilder.trueFalseNumberString')}
+                onChange={(event) => patchRow(index,
+                  { value: event.target.value })} />
+            )}
+            <DsIconBtn label="Xoá điều kiện" danger
+              onClick={() => setGroup({ ...group,
+                rows: group.rows.filter((_, i) => i !== index) })}
+              icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label="Thêm điều kiện"
+          onClick={() => setGroup({ ...group, rows: [...group.rows,
+            { variable: variables[0] ?? '', op: 'eq', value: '' }] })}
+          icon={<PlusOutlined />} dataIcon="plus" />
+      </>)}
     </div>
   );
 }
