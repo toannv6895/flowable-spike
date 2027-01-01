@@ -7229,3 +7229,14 @@ body.builder-dragging{cursor:grabbing;user-select:none}
   display:block;padding-bottom:6px;margin-bottom:8px;
   border-bottom:1px solid var(--ds-frame);font-weight:650}
 .builder-item{padding:6px 8px}
+
+/* UI loop R39: tab inspector mot hang cuon ngang thay quan 2 hang,
+   divider dam hon, nhom Nang cao palette bo khung bao chi hairline. */
+.builder-properties .builder-prop-tabs{flex-wrap:nowrap;overflow-x:auto;
+  scrollbar-width:none;padding-bottom:6px}
+.builder-properties .builder-prop-tabs::-webkit-scrollbar{display:none}
+.builder-properties button.builder-prop-tab{flex:none;white-space:nowrap}
+.builder-item .mock-divider{border-top:2px solid var(--ds-border-mid);
+  margin:6px 0}
+.builder-palette-advanced{border:none!important;background:transparent!important;
+  box-shadow:none!important}
