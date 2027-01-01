@@ -75,8 +75,9 @@ import {
   removeComponent,
   removeOutcome,
   advancedPaletteItems,
-  businessPaletteItems,
   isBusinessPaletteType,
+  BUSINESS_MIGRATION,
+  searchPrebuiltBlocks,
   canvasDisplayText,
   diffComponents,
   inspectorTabConfigured,
@@ -1539,7 +1540,6 @@ export function FormBuilder({
     );
   };
   const popularItems = popularPaletteItems(modelType);
-  const businessItems = businessPaletteItems(modelType);
   const advancedItems = advancedPaletteItems(modelType);
   const popularTypes = new Set(popularItems.map((item) => item.type));
 
@@ -1681,12 +1681,6 @@ export function FormBuilder({
                 onClick={() => setPaletteMode('basic')}>
                 {tr('formBuilder.basic')}
               </Btn>
-              <Btn variant="ghost" aria-pressed={paletteMode === 'business'}
-                className={`builder-palette-mode-btn${paletteMode === 'business' ? ' active' : ''}`}
-                title={tr('formBuilder.paletteBusinessHint')}
-                onClick={() => setPaletteMode('business')}>
-                {tr('formBuilder.paletteBusiness')}
-              </Btn>
               <Btn variant="ghost" aria-pressed={paletteMode === 'advanced'}
                 className={`builder-palette-mode-btn${paletteMode === 'advanced' ? ' active' : ''}`}
                 title={tr('formBuilder.paletteModeAdvancedHint')}
@@ -1708,19 +1702,6 @@ export function FormBuilder({
                 </div>
                 <div className="builder-palette-grid">
                   {popularItems.map(renderPaletteTile)}
-                </div>
-              </div>
-            )}
-            {/* R44 tab Nghiệp vụ: composite đóng gói sẵn (Hồ sơ,
-                danh sách việc...) tách khỏi Cơ bản cho đỡ rối. */}
-            {!paletteQuery.trim() && paletteMode === 'business' && (
-              <div className="builder-palette-group builder-palette-business">
-                <div className="builder-palette-group-title builder-palette-section-title">
-                  <span>{tr('formBuilder.paletteBusiness')}</span>
-                  <span className="muted">({businessItems.length})</span>
-                </div>
-                <div className="builder-palette-grid">
-                  {businessItems.map(renderPaletteTile)}
                 </div>
               </div>
             )}
@@ -1837,7 +1818,10 @@ export function FormBuilder({
             {(paletteQuery.trim() || paletteMode === 'basic')
               && PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery, modelType)
-                .filter((item) => !isPaletteHiddenType(item.type))
+                .filter((item) => !isPaletteHiddenType(item.type)
+                  // R52: type nghiệp vụ cũ không tạo mới từ tìm kiếm;
+                  // từ khoá nghiệp vụ ra Custom Làm sẵn bên dưới.
+                  && !isBusinessPaletteType(item.type))
                 .filter((item) => paletteGroupOf(item.type) === group.id)
                 // Không tìm kiếm: Phổ biến đã hiện ở trên, thành phần
                 // nâng cao chỉ hiện trong nhóm Nâng cao khi bật chế độ.
@@ -1869,6 +1853,33 @@ export function FormBuilder({
                 </div>
               );
             })}
+            {/* R52: tìm từ khoá nghiệp vụ cũ (hồ sơ/phê duyệt/danh
+                sách việc...) ra block/plugin Custom Làm sẵn. */}
+            {paletteQuery.trim()
+              && (searchPrebuiltBlocks(paletteQuery).length > 0
+                || PLUGIN_CATALOG.some((plugin) =>
+                  plugin.category === 'prebuilt'
+                  && resolveLabel(plugin.name, locale).toLowerCase()
+                    .includes(paletteQuery.trim().toLowerCase()))) && (
+              <div className="builder-palette-group builder-palette-custom-search">
+                <div className="builder-palette-group-title builder-palette-section-title">
+                  <span>{tr('formBuilder.customPrebuilt')}</span>
+                  <span className="muted">
+                    ({searchPrebuiltBlocks(paletteQuery).length
+                      + PLUGIN_CATALOG.filter((plugin) =>
+                        plugin.category === 'prebuilt'
+                        && resolveLabel(plugin.name, locale)
+                          .toLowerCase().includes(
+                            paletteQuery.trim().toLowerCase())).length})</span>
+                </div>
+                {searchPrebuiltBlocks(paletteQuery).map(renderBlockTile)}
+                {PLUGIN_CATALOG.filter((plugin) =>
+                  plugin.category === 'prebuilt'
+                  && resolveLabel(plugin.name, locale).toLowerCase()
+                    .includes(paletteQuery.trim().toLowerCase()))
+                  .map(renderPluginTile)}
+              </div>
+            )}
             {paletteQuery.trim()
               && [...searchDataPresets(paletteQuery),
                 ...searchVariantPresets(paletteQuery).filter((preset) =>
@@ -1893,8 +1904,10 @@ export function FormBuilder({
               </div>
             )}
             {searchPalette(paletteQuery, modelType)
-              .filter((item) => !isPaletteHiddenType(item.type))
+              .filter((item) => !isPaletteHiddenType(item.type)
+                && !isBusinessPaletteType(item.type))
               .length === 0
+              && searchPrebuiltBlocks(paletteQuery).length === 0
               && searchDataPresets(paletteQuery).length === 0
               && searchVariantPresets(paletteQuery).length === 0 && (
               <div className="builder-palette-nomatch" role="status">
@@ -2052,6 +2065,32 @@ export function FormBuilder({
                   }
                 }}
                 onChange={(event) => setPropQuery(event.target.value)}  />
+              {isBusinessPaletteType(selected.type)
+                && !selected.customBlockRef && !selected.pluginRef && (
+                <div className="builder-legacy-business"
+                  data-legacy-business={selected.type}>
+                  <p className="muted">
+                    {tr('formBuilder.legacyBusinessHint', [
+                      (() => {
+                        const target = BUSINESS_MIGRATION[selected.type]
+                          ?.target ?? 'Custom';
+                        const blockId = /block:([a-z-]+)/.exec(target)?.[1];
+                        const block = STARTER_BLOCKS.find(
+                          (entry) => entry.id === blockId);
+                        return block
+                          ? resolveLabel(block.name, locale) : target;
+                      })()])}
+                  </p>
+                  <Btn variant="secondary" size="sm"
+                    onClick={() => {
+                      setBlockName(resolveLabel(selected.label, locale)
+                        || selected.type);
+                      setPaletteMode('custom');
+                    }}>
+                    {tr('formBuilder.legacyBusinessConvert')}
+                  </Btn>
+                </div>
+              )}
               {selected.pluginRef ? (() => {
                 const plugin = findPlugin(selected.pluginRef.pluginId);
                 if (!plugin) {

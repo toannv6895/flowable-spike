@@ -6,9 +6,10 @@ import {
 import { blockFromContract, blockToContract } from './customBlocks';
 
 describe('R50 Custom declarative contract', () => {
-  it('3 block Làm sẵn nhu cầu cao, đủ contract field', () => {
+  it('R52: 6 block Làm sẵn nhu cầu cao, đủ contract field', () => {
     expect(STARTER_BLOCKS.map((block) => block.id)).toEqual([
       'borrower-info', 'record-summary', 'task-list-basic',
+      'approval-record', 'progress-sla', 'documents-attachment',
     ]);
     for (const block of STARTER_BLOCKS) {
       expect(block.category).toBe('prebuilt');
@@ -55,5 +56,28 @@ describe('R50 Custom declarative contract', () => {
     expect(saved.version).toBe(1);
     expect(saved.exposedProps).toHaveLength(1);
     expect(saved.permissions).toEqual({ scope: 'private', access: 'edit' });
+  });
+  it('R52 block phê duyệt/SLA/tài liệu: pin + exposed value/required', () => {
+    const approval = STARTER_BLOCKS.find(
+      (block) => block.id === 'approval-record')!;
+    const instance = instantiateBlock(approval, []);
+    expect(instance.customBlockRef).toMatchObject({
+      blockId: 'approval-record', version: 1 });
+    const buttons = instance.components?.filter(
+      (child) => child.type === 'button') ?? [];
+    expect(buttons.map((child) => child.actions?.[0]?.kind))
+      .toEqual(['assign', 'assign']);
+    const sla = STARTER_BLOCKS.find(
+      (block) => block.id === 'progress-sla')!;
+    const slaInstance = instantiateBlock(sla, []);
+    const valueProp = sla.exposedProps.find(
+      (prop) => prop.key === 'progressValue')!;
+    const changed = applyExposedProp(slaInstance, valueProp, 80);
+    expect(changed.components?.find(
+      (child) => child.variable === 'slaProgress')?.value).toBe(80);
+    const docs = STARTER_BLOCKS.find(
+      (block) => block.id === 'documents-attachment')!;
+    expect(docs.root.components?.map((child) => child.type))
+      .toEqual(['file', 'list']);
   });
 });

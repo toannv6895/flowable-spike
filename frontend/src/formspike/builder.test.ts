@@ -36,6 +36,9 @@ import {
   defaultDataPresetId,
   searchDataPresets,
   STARTER_BLOCKS,
+  BUSINESS_MIGRATION,
+  PALETTE_BUSINESS_TYPES,
+  searchPrebuiltBlocks,
   basicPaletteItems,
   variantPresetsFor,
   currentVariantId,
@@ -709,7 +712,7 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
       .toContain('codeEditor');
   });
 
-  it('R44 Nghiệp vụ riêng, không lẫn Phổ biến, đủ 101 Page/99 Form', () => {
+  it('R52 bỏ tab Nghiệp vụ: type cũ còn trong registry, không lẫn Cơ bản', () => {
     expect(paletteFor('page')).toHaveLength(101);
     expect(paletteFor('form')).toHaveLength(99);
     expect(businessPaletteItems('page')).toHaveLength(24);
@@ -719,7 +722,40 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
         .some((item) => isBusinessPaletteType(item.type))).toBe(false);
       expect(businessPaletteItems(modelType).map((i) => i.type))
         .toContain('record');
+      expect(basicPaletteItems(modelType)
+        .some((item) => isBusinessPaletteType(item.type))).toBe(false);
     }
+  });
+
+  it('R52 phân loại migrate đủ 24 type nghiệp vụ a/b/c', () => {
+    expect(PALETTE_BUSINESS_TYPES).toHaveLength(24);
+    for (const type of PALETTE_BUSINESS_TYPES) {
+      expect(BUSINESS_MIGRATION[type]?.target).toBeTruthy();
+      expect(BUSINESS_MIGRATION[type]?.keywords).toBeTruthy();
+    }
+    const counts = { prebuilt: 0, user: 0, root: 0 };
+    for (const type of PALETTE_BUSINESS_TYPES) {
+      counts[BUSINESS_MIGRATION[type]!.disposition] += 1;
+    }
+    expect(counts).toEqual({ prebuilt: 11, user: 12, root: 1 });
+    // Definition cũ vẫn tạo/render type nghiệp vụ (không xoá type).
+    expect(createComponent('taskList', []).type).toBe('taskList');
+    expect(createComponent('record', []).type).toBe('record');
+  });
+
+  it('R52 tìm từ khoá nghiệp vụ cũ ra block Làm sẵn', () => {
+    expect(searchPrebuiltBlocks('hồ sơ').map((b) => b.id))
+      .toContain('record-summary');
+    expect(searchPrebuiltBlocks('phê duyệt').map((b) => b.id))
+      .toContain('approval-record');
+    expect(searchPrebuiltBlocks('danh sách việc').map((b) => b.id))
+      .toContain('task-list-basic');
+    expect(searchPrebuiltBlocks('tien do sla').map((b) => b.id))
+      .toContain('progress-sla');
+    expect(searchPrebuiltBlocks('đính kèm').map((b) => b.id))
+      .toContain('documents-attachment');
+    expect(searchPrebuiltBlocks('')).toEqual([]);
+    expect(searchPrebuiltBlocks('xyzqq')).toEqual([]);
   });
 });
 

@@ -165,7 +165,15 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
  * để bấm Nâng cao thấy thay đổi rõ ràng. Tìm kiếm luôn tra toàn bộ
  * palette bất kể chế độ (không giấu kết quả người dùng đang tìm).
  */
-export type PaletteMode = 'basic' | 'business' | 'advanced' | 'custom';
+/**
+ * R52 (Robert 10:29): bỏ tab Nghiệp vụ — palette còn Cơ bản |
+ * Nâng cao | Custom. Element nghiệp vụ nhu cầu cao thành Custom
+ * Làm sẵn (block declarative/plugin mẫu), còn lại user tự define
+ * trong Custom, biến thể control gốc về properties. Type nghiệp
+ * vụ cũ trong definition vẫn render/sửa được (không xoá type
+ * đang dùng); palette/tìm kiếm không tạo mới type nghiệp vụ nữa.
+ */
+export type PaletteMode = 'basic' | 'advanced' | 'custom';
 /**
  * R44 (Robert 09:38): element nghiệp vụ/composite (Hồ sơ, danh
  * sách việc/hồ sơ/quy trình, vận hành...) không lẫn vào Cơ bản
@@ -194,6 +202,72 @@ export function businessPaletteItems(
   return PALETTE_BUSINESS_TYPES
     .map((type) => byType.get(type))
     .filter((item): item is PaletteItem => Boolean(item));
+}
+/**
+ * R52 kiểm kê 24 type tab Nghiệp vụ cũ (Page 24/Form 23, scopeDetail
+ * pageOnly) theo tiêu chí: tần suất dùng, tái sử dụng xuyên quy
+ * trình, độ phức tạp cấu hình, binding dữ liệu chuẩn.
+ * (a) prebuilt: nhu cầu/tái sử dụng cao -> Custom Làm sẵn.
+ * (b) user: chuyên biệt theo quy trình -> user tự define Custom,
+ *     không làm sẵn.
+ * (c) root: thực ra biến thể control gốc -> Cơ bản/properties.
+ */
+export type BusinessDisposition = 'prebuilt' | 'user' | 'root';
+export const BUSINESS_MIGRATION: Partial<Record<ComponentType, {
+  disposition: BusinessDisposition; target: string; keywords: string;
+}>> = {
+  record: { disposition: 'prebuilt', target: 'block:record-summary + plugin:record-summary', keywords: 'ho so ban ghi record chi tiet ho so' },
+  recordSummary: { disposition: 'prebuilt', target: 'block:record-summary + plugin:record-summary', keywords: 'tom tat ho so ho so tom tat trang thai chi nhanh' },
+  scopeDetail: { disposition: 'prebuilt', target: 'block:record-summary', keywords: 'chi tiet ho so ho so scope detail' },
+  taskList: { disposition: 'prebuilt', target: 'block:task-list-basic', keywords: 'danh sach viec viec can lam task list cong viec' },
+  approvalChecklist: { disposition: 'prebuilt', target: 'block:approval-record', keywords: 'phe duyet kiem tra phe duyet ho so duyet approval checklist' },
+  operationsPanel: { disposition: 'prebuilt', target: 'block:approval-record', keywords: 'van hanh duyet phe duyet operations approval' },
+  'work-action': { disposition: 'prebuilt', target: 'block:approval-record (nut hanh dong)', keywords: 'thao tac work phe duyet tu choi work action' },
+  activityTimeline: { disposition: 'prebuilt', target: 'block:progress-sla', keywords: 'dong hoat dong tien do sla timeline lich su xu ly' },
+  documentGallery: { disposition: 'prebuilt', target: 'block:documents-attachment', keywords: 'thu vien tai lieu tai lieu dinh kem document gallery' },
+  attachmentList: { disposition: 'prebuilt', target: 'block:documents-attachment', keywords: 'danh sach dinh kem dinh kem tep attachment' },
+  pdfViewer: { disposition: 'prebuilt', target: 'block:documents-attachment', keywords: 'xem pdf tai lieu pdf viewer' },
+  imageGallery: { disposition: 'root', target: 'documentGallery variant / block:documents-attachment', keywords: 'thu vien anh anh dinh kem image gallery' },
+  caseList: { disposition: 'user', target: 'Custom user define (bang + loc)', keywords: 'danh sach ho so case list' },
+  processList: { disposition: 'user', target: 'Custom user define (bang + loc)', keywords: 'danh sach quy trinh process list' },
+  propertyGrid: { disposition: 'user', target: 'Custom user define (nhom truong)', keywords: 'luoi thuoc tinh property grid' },
+  kanban: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'bang giai doan kanban' },
+  calendar: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'lich calendar' },
+  savedView: { disposition: 'user', target: 'Custom user define (loc + bang)', keywords: 'goc nhin da luu saved view loc' },
+  importWizard: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'nhap du lieu import wizard' },
+  notificationCenter: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'thong bao notification center' },
+  navigationBar: { disposition: 'user', target: 'Custom user define (tabs + nut loc)', keywords: 'dieu huong loc navigation bar' },
+  mediaViewer: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'xem phuong tien media viewer' },
+  allocationPanel: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'phan bo giu cho allocation' },
+  ledgerHistory: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'lich su so cai ledger history' },
+};
+/** Từ khoá nghiệp vụ cũ -> block Làm sẵn (tìm kiếm palette R52). */
+const BLOCK_SEARCH_KEYWORDS: Record<string, string> = {
+  'borrower-info': 'thong tin nguoi vay nguoi vay ho ten cccd so tien vay',
+  'record-summary': 'ho so tom tat ho so ban ghi chi tiet ho so trang thai chi nhanh ma ho so',
+  'task-list-basic': 'danh sach viec viec can lam task list cong viec',
+  'approval-record': 'phe duyet duyet ho so approval checklist van hanh thao tac work tu choi',
+  'progress-sla': 'tien do sla dong hoat dong timeline han xu ly tien do xu ly',
+  'documents-attachment': 'tai lieu dinh kem tep pdf thu vien tai lieu thu vien anh attachment document',
+};
+/**
+ * Tìm block Làm sẵn theo tên/mô tả/từ khoá nghiệp vụ cũ: gõ "hồ sơ",
+ * "phê duyệt", "danh sách việc" ra Custom Làm sẵn thay vì tile type
+ * nghiệp vụ cũ. Khớp nguyên cụm > chứa.
+ */
+export function searchPrebuiltBlocks(query: string): CustomBlock[] {
+  const q = foldText(query.trim());
+  if (!q) return [];
+  const scored = STARTER_BLOCKS.map((block) => {
+    const hay = foldText(`${block.name.vi} ${block.name.en} `
+      + `${block.description?.vi ?? ''} ${block.id} `
+      + `${BLOCK_SEARCH_KEYWORDS[block.id] ?? ''}`);
+    const score = hay === q ? 3 : hay.includes(q) ? 2
+      : q.split(' ').every((word) => hay.includes(word)) ? 1 : 0;
+    return { block, score };
+  }).filter((entry) => entry.score > 0);
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((entry) => entry.block);
 }
 export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
   'codeEditor', 'queryBuilder', 'iframe', 'validationPanel',
@@ -1164,6 +1238,115 @@ export const STARTER_BLOCKS: CustomBlock[] = [
       ],
     },
   },
+  {
+    ...prebuiltMeta,
+    id: 'approval-record',
+    name: { vi: 'Phê duyệt hồ sơ', en: 'Record approval' },
+    description: { vi: 'Checklist kiểm tra, ghi chú, nút Duyệt/Từ chối — mẫu Làm sẵn',
+      en: 'Checklist, note, Approve/Reject buttons — prebuilt sample' },
+    exposedProps: [
+      { key: 'noteLabel', label: { vi: 'Nhãn ghi chú', en: 'Note label' },
+        type: 'text', default: 'Ghi chú phê duyệt', target: 'approvalNote.label' },
+      { key: 'noteRequired',
+        label: { vi: 'Ghi chú bắt buộc', en: 'Note required' },
+        type: 'boolean', default: false, target: 'approvalNote.required' },
+    ],
+    root: {
+      id: 'block-approval', type: 'panel',
+      label: { vi: 'Phê duyệt hồ sơ', en: 'Record approval' },
+      components: [
+        { id: 'ba-check-docs', type: 'checkbox', span: 12,
+          label: { vi: 'Đã kiểm tra đủ giấy tờ', en: 'Documents checked' },
+          variable: 'approvalDocsChecked' },
+        { id: 'ba-check-credit', type: 'checkbox', span: 12,
+          label: { vi: 'Đã thẩm định khả năng trả nợ',
+            en: 'Creditworthiness assessed' },
+          variable: 'approvalCreditChecked' },
+        { id: 'ba-note', type: 'textarea', span: 12,
+          label: { vi: 'Ghi chú phê duyệt', en: 'Approval note' },
+          variable: 'approvalNote',
+          placeholder: { vi: 'Lý do duyệt / từ chối…',
+            en: 'Reason to approve / reject…' } },
+        { id: 'ba-approve', type: 'button', span: 6,
+          label: { vi: 'Duyệt', en: 'Approve' },
+          actions: [{ kind: 'assign', targetVariable: 'approvalStatus',
+            expression: "'approved'" }] },
+        { id: 'ba-reject', type: 'button', span: 6,
+          label: { vi: 'Từ chối', en: 'Reject' },
+          actions: [{ kind: 'assign', targetVariable: 'approvalStatus',
+            expression: "'rejected'" }] },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'progress-sla',
+    name: { vi: 'Tiến độ xử lý / SLA', en: 'Processing progress / SLA' },
+    description: { vi: 'Thanh tiến độ, hạn xử lý, các mốc đã qua — mẫu Làm sẵn',
+      en: 'Progress bar, deadline, milestones — prebuilt sample' },
+    exposedProps: [
+      { key: 'progressLabel',
+        label: { vi: 'Nhãn tiến độ', en: 'Progress label' },
+        type: 'text', default: 'Tiến độ xử lý', target: 'slaProgress.label' },
+      { key: 'progressValue',
+        label: { vi: 'Phần trăm tiến độ', en: 'Progress percent' },
+        type: 'number', default: 65, target: 'slaProgress.value' },
+    ],
+    root: {
+      id: 'block-sla', type: 'panel',
+      label: { vi: 'Tiến độ xử lý / SLA', en: 'Processing progress / SLA' },
+      components: [
+        { id: 'bs-progress', type: 'textDisplay', span: 12,
+          displayKind: 'progress', value: 65,
+          label: { vi: 'Tiến độ xử lý', en: 'Processing progress' },
+          variable: 'slaProgress' },
+        { id: 'bs-deadline', type: 'date', disabled: true, span: 6,
+          label: { vi: 'Hạn xử lý (SLA)', en: 'SLA deadline' },
+          variable: 'slaDeadline' },
+        { id: 'bs-status', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Trạng thái SLA', en: 'SLA status' },
+          variable: 'slaStatus' },
+        { id: 'bs-milestones', type: 'list', span: 12,
+          label: { vi: 'Mốc đã qua', en: 'Milestones' },
+          variable: 'slaMilestones',
+          items: [
+            { vi: 'Tiếp nhận hồ sơ', en: 'Record received' },
+            { vi: 'Thẩm định', en: 'Assessment' },
+            { vi: 'Chờ phê duyệt', en: 'Awaiting approval' },
+          ] },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'documents-attachment',
+    name: { vi: 'Tài liệu đính kèm', en: 'Attached documents' },
+    description: { vi: 'Tải tệp lên + danh sách tài liệu — mẫu Làm sẵn',
+      en: 'File upload + document list — prebuilt sample' },
+    exposedProps: [
+      { key: 'uploadLabel', label: { vi: 'Nhãn tải lên', en: 'Upload label' },
+        type: 'text', default: 'Tệp đính kèm', target: 'attachments.label' },
+      { key: 'uploadRequired',
+        label: { vi: 'Bắt buộc đính kèm', en: 'Attachment required' },
+        type: 'boolean', default: true, target: 'attachments.required' },
+    ],
+    root: {
+      id: 'block-documents', type: 'panel',
+      label: { vi: 'Tài liệu đính kèm', en: 'Attached documents' },
+      components: [
+        { id: 'bd-upload', type: 'file', span: 12, required: true,
+          label: { vi: 'Tệp đính kèm', en: 'Attachments' },
+          variable: 'attachments' },
+        { id: 'bd-list', type: 'list', span: 12,
+          label: { vi: 'Tài liệu đã nộp', en: 'Submitted documents' },
+          variable: 'submittedDocuments',
+          items: [
+            { vi: 'CCCD (bản chụp)', en: 'National ID (copy)' },
+            { vi: 'Sao kê lương 3 tháng', en: '3-month payslips' },
+          ] },
+      ],
+    },
+  }
 ];
 /** Chuẩn hoá block cũ (localStorage R45, thiếu field contract). */
 export function normalizeCustomBlock(raw: Partial<CustomBlock>
@@ -1245,6 +1428,9 @@ export function applyExposedProp(instance: FormComponent,
       } else if (property === 'placeholder') {
         node.placeholder = { vi: String(value ?? ''),
           en: String(value ?? '') };
+      } else if (property === 'value') {
+        // R52: exposed số (vd % tiến độ block SLA) ghi thẳng value.
+        node.value = Number(value ?? 0);
       } else if (property === 'variable') {
         node.variable = String(value ?? node.variable);
       }
