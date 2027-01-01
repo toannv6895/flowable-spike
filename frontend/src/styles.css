@@ -7733,3 +7733,81 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset{min-width:22px;padding:2px 2px}
 .builder-properties .ds-checkbox__input{flex:0 0 36px;width:36px!important;height:20px!important;min-height:20px!important;padding:0!important}
 .builder-properties .builder-prop-fx-row>.builder-check{flex:1;min-width:0;margin:0}
+
+/* R63 cân đối outline chọn (Robert 15:01): góc trái ngắn hơn
+   phải do tay nắm resize là dải dọc bo góc một phía nằm trong
+   outline + toolbar đè góc phải trên. Chốt: padding/inset bốn
+   phía bằng nhau, tay nắm pill đối xứng hai bên cùng kích
+   thước/vị trí, toolbar nhấc hẳn khỏi outline. */
+.builder-item{padding:6px 8px}
+.builder-item:hover:not(.selected),.builder-item.selected,
+.builder-item:focus-visible{outline-offset:3px}
+.builder-item .builder-resize-handle,
+.builder-item .builder-resize-handle-left{
+  top:50%;bottom:auto;width:8px;height:28px;
+  transform:translateY(-50%);border-radius:999px;
+  background:transparent!important;opacity:1;z-index:6}
+.builder-item .builder-resize-handle{right:-4px}
+.builder-item .builder-resize-handle-left{left:-4px}
+.builder-item.selected .builder-resize-handle,
+.builder-item.selected .builder-resize-handle-left{
+  background:var(--ds-primary)!important;
+  border:2px solid var(--ds-surface);box-sizing:border-box}
+.builder-item .builder-resize-handle:hover,
+.builder-item .builder-resize-handle-left:hover{
+  background:var(--ds-accent)!important}
+.builder-floating-toolbar{top:-40px;right:0}
+
+/* R63 DnD theo Eleken (Robert 15:07): handle rõ khi hover,
+   drop zone sáng khi nhấc, ghost lift nhẹ, placeholder/snap,
+   feedback khi thả, touch target lớn hơn. */
+.builder-item{cursor:grab}
+.builder-item:active{cursor:grabbing}
+.builder-item::before{content:"";position:absolute;left:1px;top:50%;
+  width:6px;height:18px;transform:translateY(-50%);opacity:0;
+  transition:opacity .12s ease;pointer-events:none;
+  background-image:radial-gradient(circle,var(--ds-text-muted) 1.2px,transparent 1.3px);
+  background-size:3px 6px;background-repeat:repeat}
+.builder-item:hover::before,.builder-item.selected::before{opacity:.75}
+.builder-drag-preview{background:var(--ds-surface)!important;
+  box-shadow:0 12px 32px rgba(15,60,55,.20)!important;
+  outline:1.5px solid var(--ds-primary);outline-offset:0;
+  border-radius:8px;opacity:.96}
+.builder-drop-placeholder{border:1.5px dashed var(--ds-primary);
+  background:color-mix(in srgb,var(--ds-primary) 10%,transparent);
+  border-radius:8px}
+.builder-drop-placeholder.invalid{
+  background:color-mix(in srgb,var(--ds-danger-fill) 10%,transparent)}
+@keyframes builder-drop-flash{
+  0%{outline-color:var(--ds-accent);outline-width:3px}
+  100%{outline-color:var(--ds-primary);outline-width:1.5px}}
+.builder-item.selected{animation:builder-drop-flash .45s ease}
+@media (prefers-reduced-motion:reduce){
+  .builder-item.selected{animation:none}
+  .builder-item::before{transition:none}}
+.builder-item .builder-resize-handle,
+.builder-item .builder-resize-handle-left{width:12px;height:36px}
+.builder-item .builder-resize-handle{right:-6px}
+.builder-item .builder-resize-handle-left{left:-6px}
+
+/* R63 EComposer/Webflow chọn lọc: box-model spacing trực quan,
+   slider+ô số độ rộng/lệch, nhóm palette tách rõ. Không panel
+   bao/fill, giữ nhận diện teal sáng. */
+.builder-box-model{display:flex;flex-direction:column;align-items:center;gap:3px;
+  border:1px dashed var(--ds-border-mid);border-radius:8px;
+  padding:6px;margin:0 0 10px;font-size:11px;color:var(--ds-text-muted)}
+.builder-box-model .bm-padding{border:1px solid var(--ds-accent-soft);
+  border-radius:6px;padding:4px 14px;background:var(--ds-primary-tint)}
+.builder-box-model .bm-content{font-weight:650;color:var(--ds-primary)}
+.layout-sliders{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.layout-sliders label{display:grid;grid-template-columns:64px 1fr 52px;
+  align-items:center;gap:8px;font-size:12px;font-weight:600;
+  color:var(--ds-text-muted)}
+.layout-sliders input[type="range"]{accent-color:var(--ds-primary);min-height:24px}
+.layout-sliders input[type="number"]{min-height:28px;padding:3px 6px;
+  border:1px solid var(--ds-frame);border-radius:7px;text-align:center}
+.builder-palette-group{border-top:1px solid var(--ds-frame);
+  padding-top:8px;margin-top:8px}
+.builder-palette-group:first-of-type{border-top:0;margin-top:0}
+.builder-palette-section-title{font-size:11px;font-weight:750;
+  letter-spacing:.04em;text-transform:uppercase;color:var(--ds-text-muted)}

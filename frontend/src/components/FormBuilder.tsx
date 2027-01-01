@@ -3142,6 +3142,11 @@ function StyleEditor({ component, onPatch }: {
           </SelectField>
         </div>
       </div>
+      <div className="builder-box-model" aria-label="Mô hình hộp lề và đệm">
+        <span className="bm-margin">Lề {style.marginTop ?? 0} · {style.marginBottom ?? 0}</span>
+        <span className="bm-padding">Đệm {style.paddingTop ?? 0} {style.paddingRight ?? 0} {style.paddingBottom ?? 0} {style.paddingLeft ?? 0}</span>
+        <span className="bm-content">Nội dung</span>
+      </div>
       <div className="grid-2">
         {([['paddingTop', 'Đệm trên'], ['paddingRight', 'Đệm phải'],
           ['paddingBottom', 'Đệm dưới'], ['paddingLeft', 'Đệm trái'],
@@ -5226,6 +5231,19 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
         onChange={(value) => onPatch({ label: withSingleText(value) })}
         onReset={() => onPatch({ label: defaults.label })} />
       <div className="field">
+        <label htmlFor="prop-label-pos">{tr('field.labelPosition')}</label>
+        <SelectField id="prop-label-pos" value={component.labelPosition ?? ''}
+          onChange={(event) => onPatch({
+            labelPosition: (event.target.value || undefined) as
+              FormComponent['labelPosition'],
+          })}>
+          <option value="">{tr('form.reset')}</option>
+          <option value="top">{tr('formBuilder.top')}</option>
+          <option value="left">{tr('formBuilder.left')}</option>
+          <option value="hidden">{tr('field.labelHidden')}</option>
+        </SelectField>
+      </div>
+      <div className="field">
         <label htmlFor="prop-accessibility-text">{tr('field.accessibilityText')}<Hint text={tr('field.accessibilityTextHint')} /></label>
         <TextField id="prop-accessibility-text" value={singleTextValue(component.accessibilityText)}
           onChange={(event) => onPatch({
@@ -5527,6 +5545,42 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
               <DsIconBtn label={tr('formBuilder.increaseOffset')} icon={<PlusOutlined />} dataIcon="plus" size="sm" disabled={layoutOffset(component) >= 11} onClick={() => onPatch({ offset: layoutOffset(component) + 1 })} />
             </div>
           </div>
+          <div className="layout-sliders">
+            <label>Độ rộng
+              <input type="range" min={1} max={12} step={1}
+                aria-label="Độ rộng theo cột"
+                value={layoutSpan(component)}
+                onChange={(event) => onPatch({
+                  span: Number(event.target.value) >= 12
+                    ? undefined : Number(event.target.value) })} />
+              <input type="number" min={1} max={12}
+                aria-label="Độ rộng số cột"
+                value={layoutSpan(component)}
+                onChange={(event) => onPatch({
+                  span: Math.min(12, Math.max(1,
+                    Number(event.target.value) || 1)) >= 12
+                    ? undefined
+                    : Math.min(12, Math.max(1,
+                      Number(event.target.value) || 1)) })} />
+            </label>
+            <label>Lệch trái
+              <input type="range" min={0} max={11} step={1}
+                aria-label="Lệch trái theo cột"
+                value={layoutOffset(component)}
+                onChange={(event) => onPatch({
+                  offset: Number(event.target.value) === 0
+                    ? undefined : Number(event.target.value) })} />
+              <input type="number" min={0} max={11}
+                aria-label="Lệch trái số cột"
+                value={layoutOffset(component)}
+                onChange={(event) => onPatch({
+                  offset: Math.min(11, Math.max(0,
+                    Number(event.target.value) || 0)) === 0
+                    ? undefined
+                    : Math.min(11, Math.max(0,
+                      Number(event.target.value) || 0)) })} />
+            </label>
+          </div>
         </div>
       </div>
       </div>)}
@@ -5552,19 +5606,6 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
               description: event.target.value
                 ? withSingleText(event.target.value) : undefined,
             })}  />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-label-pos">{tr('common.position893e')}</label>
-          <SelectField id="prop-label-pos" value={component.labelPosition ?? ''}
-            onChange={(event) => onPatch({
-              labelPosition: (event.target.value || undefined) as
-                FormComponent['labelPosition'],
-            })}>
-            <option value="">{tr('form.reset')}</option>
-            <option value="top">{tr('formBuilder.top')}</option>
-            <option value="left">{tr('formBuilder.left')}</option>
-            <option value="hidden">{tr('field.labelHidden')}</option>
-          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="prop-tabindex">{tr('formBuilder.tabOrder')}</label>
