@@ -1389,6 +1389,14 @@ export interface FormComponent {
     exposedProps?: CustomExposedProp[];
     values?: Record<string, unknown>;
   };
+  /** R51 code plugin prototype: pin pluginId + version + props đã
+   * đặt ở inspector tự sinh từ propsSchema. Type vẫn là panel để
+   * không phá validator/backend cũ; runtime sandbox iframe. */
+  pluginRef?: {
+    pluginId: string;
+    version: number;
+    props?: Record<string, unknown>;
+  };
   /** text: che ký tự như mật khẩu (preset password cũ). */
   secret?: boolean;
   /** number: hiển thị hậu tố % (preset phần trăm). */

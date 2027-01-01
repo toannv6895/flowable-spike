@@ -117,6 +117,11 @@ import { nearestInsertionIndex } from '../formspike/dndGeometry';
 import {
   customBlockAdapter, CustomBlockSource,
 } from '../formspike/customBlocks';
+import {
+  PLUGIN_CATALOG, PluginManifest, findPlugin, instantiatePlugin,
+  upgradePluginInstance, validatePluginManifest,
+} from '../formspike/plugins';
+import { PluginFrame, PluginHostEvent } from './PluginFrame';
 import { resolveTemplateValue } from '../formspike/expression';
 import { FormHandlers } from '../formspike/env';
 import {
@@ -182,6 +187,7 @@ type DragPayload =
   | { kind: 'palette'; type: ComponentType }
   | { kind: 'preset'; type: ComponentType; presetId: string }
   | { kind: 'block'; type: ComponentType; blockId: string }
+  | { kind: 'plugin'; type: ComponentType; pluginId: string }
   | { kind: 'move'; id: string; type: ComponentType };
 
 /** Danh sách mục có nhãn của tabs/wizard/accordion (rỗng nếu không phải). */
@@ -362,6 +368,26 @@ export function FormBuilder({
   const [shareAccess, setShareAccess] = useState<
     Record<string, CustomBlockAccess>>({});
   const [blockError, setBlockError] = useState('');
+  // R51 plugin host action mẫu: event plugin -> gán biến host +
+  // phát sự kiện trang; trạng thái đo được ở inspector plugin.
+  const [pluginHostState, setPluginHostState] = useState<
+    Record<string, unknown>>({});
+  const [pluginLastEvent, setPluginLastEvent] = useState('');
+  useEffect(() => {
+    const onPluginEvent = (event: Event) => {
+      const detail = (event as CustomEvent<PluginHostEvent>).detail;
+      if (!detail) return;
+      const variable = String(detail.payload.variable ?? 'pluginStatus');
+      const value = detail.payload.value ?? detail.event;
+      setPluginHostState((prev) => ({ ...prev, [variable]: value }));
+      setPluginLastEvent(`${detail.pluginId}:${detail.event}`);
+      window.dispatchEvent(new CustomEvent('flowable:plugin-event',
+        { detail }));
+    };
+    window.addEventListener('flowable:plugin-host-action', onPluginEvent);
+    return () => window.removeEventListener(
+      'flowable:plugin-host-action', onPluginEvent);
+  }, []);
   useEffect(() => {
     let alive = true;
     customBlockAdapter.list().then((result) => {
@@ -668,6 +694,16 @@ export function FormBuilder({
       addComponentAt(instantiateBlock(block, schema.components), target);
     }
   };
+  const addPlugin = (pluginId: string, target?: DropTarget) => {
+    const plugin = findPlugin(pluginId);
+    if (!plugin) return;
+    const errors = validatePluginManifest(plugin);
+    if (errors.length) {
+      setBlockError(`Plugin ${pluginId}: ${errors.join('; ')}`);
+      return;
+    }
+    addComponentAt(instantiatePlugin(plugin, schema.components), target);
+  };
   const saveSelectedAsBlock = async () => {
     if (!selected) return;
     const name = blockName.trim()
@@ -796,6 +832,10 @@ export function FormBuilder({
     }
     if (drag.kind === 'block') {
       addBlock(drag.blockId, target);
+      return;
+    }
+    if (drag.kind === 'plugin') {
+      addPlugin(drag.pluginId, target);
       return;
     }
     const parent = target.parentId
@@ -985,6 +1025,10 @@ export function FormBuilder({
               ? instantiateBlock(
                 customBlocks.find((entry) => entry.id === payload.blockId)
                   ?? STARTER_BLOCKS[0], schema.components)
+              : payload.kind === 'plugin'
+                ? instantiatePlugin(
+                  findPlugin(payload.pluginId) ?? PLUGIN_CATALOG[0],
+                  schema.components)
               : createComponent(payload.type, schema.components);
           const canvas = document.querySelector(
             '.builder-canvas[data-drop-list]') as HTMLElement | null;
@@ -1443,6 +1487,57 @@ export function FormBuilder({
       </div>
     );
   };
+  const renderPluginTile = (plugin: PluginManifest) => {
+    const errors = validatePluginManifest(plugin);
+    const record = (plugin.sampleData.record ?? {}) as
+      Record<string, unknown>;
+    return (
+      <div key={plugin.id} className="builder-block-card">
+        <Btn variant="ghost"
+          className="builder-block-tile" data-plugin-id={plugin.id}
+          data-plugin-category={plugin.category}
+          aria-label={resolveLabel(plugin.name, locale)}
+          onPointerDown={(event) => startPointerDrag(event,
+            { kind: 'plugin', type: 'panel', pluginId: plugin.id },
+            resolveLabel(plugin.name, locale))}
+          onClick={() => {
+            if (Date.now() < suppressClickUntil.current) return;
+            addPlugin(plugin.id);
+          }}>
+          <span className="builder-block-thumb" aria-hidden>
+            <span className="builder-block-thumb-inner">
+              <span className="builder-block-thumb-row">
+                <span>{String(record.code ?? plugin.name.vi)}</span>
+                <span>{String(record.borrower ?? '')}</span>
+                <span>{String(record.amount ?? '')}</span>
+              </span>
+            </span>
+          </span>
+          <span className="builder-block-tile-name">
+            {resolveLabel(plugin.name, locale)}
+          </span>
+          <span className="builder-block-tile-meta">
+            <span className="builder-plugin-badge">Plugin</span>
+            {' · '}{tr('formBuilder.blockVersion', [plugin.version])}
+            {plugin.latestVersion && plugin.latestVersion > plugin.version
+              ? ` · ${tr('formBuilder.pluginLatest',
+                  [plugin.latestVersion])}` : ''}
+            {' · '}{tr('formBuilder.customPrebuilt')}
+          </span>
+          {plugin.description && (
+            <span className="builder-block-tile-meta">
+              {resolveLabel(plugin.description, locale)}
+            </span>
+          )}
+          {errors.length > 0 && (
+            <span className="builder-block-error" role="alert">
+              {errors.join('; ')}
+            </span>
+          )}
+        </Btn>
+      </div>
+    );
+  };
   const popularItems = popularPaletteItems(modelType);
   const businessItems = businessPaletteItems(modelType);
   const advancedItems = advancedPaletteItems(modelType);
@@ -1679,10 +1774,15 @@ export function FormBuilder({
                               : tr('formBuilder.customPrebuilt')}</span>
                           <span className="muted">({blocks.length})</span>
                         </div>
-                        {blocks.length === 0
+                        {blocks.length === 0 && category !== 'prebuilt'
                           ? <p className="muted">
                               {tr('formBuilder.customEmpty')}</p>
                           : blocks.map(renderBlockTile)}
+                        {category === 'prebuilt' && PLUGIN_CATALOG
+                          .filter((plugin) => !query
+                            || resolveLabel(plugin.name, locale)
+                              .toLowerCase().includes(query))
+                          .map(renderPluginTile)}
                       </div>
                     );
                   })}
@@ -1952,7 +2052,107 @@ export function FormBuilder({
                   }
                 }}
                 onChange={(event) => setPropQuery(event.target.value)}  />
-              {selected.customBlockRef ? (
+              {selected.pluginRef ? (() => {
+                const plugin = findPlugin(selected.pluginRef.pluginId);
+                if (!plugin) {
+                  return (
+                    <p className="builder-block-error" role="alert">
+                      {tr('formBuilder.pluginMissing',
+                        [selected.pluginRef.pluginId])}
+                    </p>
+                  );
+                }
+                const setProp = (key: string, value: unknown) =>
+                  patchSelected({ pluginRef: {
+                    ...selected.pluginRef!,
+                    props: { ...(selected.pluginRef!.props ?? {}),
+                      [key]: value },
+                  } });
+                return (
+                  <div className="builder-block-inspector"
+                    data-plugin-inspector={plugin.id}>
+                    <p className="muted">
+                      {tr('formBuilder.pluginInspectorHint')}
+                    </p>
+                    <p data-plugin-pin={selected.pluginRef.version}>
+                      <span className="builder-plugin-badge">Plugin</span>
+                      {' '}{tr('formBuilder.blockPinned',
+                        [selected.pluginRef.version])}
+                      {plugin.latestVersion
+                        ? ` · ${tr('formBuilder.pluginLatest',
+                            [plugin.latestVersion])}` : ''}
+                    </p>
+                    {plugin.propsSchema.map((prop) => {
+                      const value = selected.pluginRef!.props?.[prop.key]
+                        ?? prop.default;
+                      const label = resolveLabel(prop.label, locale);
+                      return (
+                        <div key={prop.key} className="field"
+                          data-plugin-prop={prop.key}>
+                          <label>{label}</label>
+                          {prop.type === 'boolean' ? (
+                            <button type="button" role="switch"
+                              aria-checked={Boolean(value)}
+                              aria-label={label}
+                              className={'builder-switch'
+                                + (value ? ' is-on' : '')}
+                              onClick={() => setProp(prop.key, !value)}>
+                              <i />
+                            </button>
+                          ) : prop.type === 'select' ? (
+                            <SelectField aria-label={label}
+                              value={String(value ?? '')}
+                              onChange={(event) => setProp(
+                                prop.key, event.target.value)}>
+                              {(prop.options ?? []).map((option) => (
+                                <option key={option.value}
+                                  value={option.value}>
+                                  {resolveLabel(option.label, locale)}
+                                </option>
+                              ))}
+                            </SelectField>
+                          ) : (
+                            <TextField
+                              type={prop.type === 'number'
+                                ? 'number' : 'text'}
+                              aria-label={label}
+                              value={String(value ?? '')}
+                              onChange={(event) => setProp(prop.key,
+                                prop.type === 'number'
+                                  ? Number(event.target.value)
+                                  : event.target.value)} />
+                          )}
+                        </div>
+                      );
+                    })}
+                    <p className="muted">
+                      {tr('formBuilder.pluginPermissions')}:{' '}
+                      {plugin.dataPermissions.join(', ') || '—'}
+                      {' · '}{tr('formBuilder.pluginEvents')}:{' '}
+                      {plugin.events.map((e) => e.type).join(', ') || '—'}
+                    </p>
+                    <p data-plugin-host-state={JSON.stringify(
+                      pluginHostState)}>
+                      {tr('formBuilder.pluginHostState')}:{' '}
+                      {Object.entries(pluginHostState)
+                        .map(([k, v]) => `${k} = ${String(v)}`)
+                        .join(', ') || '—'}
+                      {pluginLastEvent
+                        ? ` (${pluginLastEvent})` : ''}
+                    </p>
+                    {plugin.latestVersion
+                      && plugin.latestVersion
+                        > selected.pluginRef.version && (
+                      <Btn variant="secondary" size="sm"
+                        onClick={() => patchSelected(
+                          upgradePluginInstance(selected, plugin))}>
+                        {tr('formBuilder.blockUpgrade',
+                          [plugin.latestVersion])}
+                      </Btn>
+                    )}
+                  </div>
+                );
+              })() : selected.customBlockRef ? (
                 <div className="builder-block-inspector">
                   <p className="muted">
                     {tr('formBuilder.blockInspectorHint')}
@@ -8104,6 +8304,24 @@ function CanvasMock({ component, locale, currentUser }: {
     ? component.datasource.options : [];
   // R47: control gốc + cấu hình variant mock như variant cũ
   // (select tra cứu/cây/thẻ, table truy vấn, chart gọn...).
+  if (component.pluginRef) {
+    const plugin = findPlugin(component.pluginRef.pluginId);
+    if (!plugin) {
+      return (
+        <span data-mock className="builder-plugin-error" role="alert">
+          Plugin không tồn tại: {component.pluginRef.pluginId}
+        </span>
+      );
+    }
+    return (
+      <span data-mock className="builder-mock builder-plugin-mock">
+        <PluginFrame plugin={plugin}
+          props={component.pluginRef.props ?? {}}
+          onEvent={(detail) => window.dispatchEvent(new CustomEvent(
+            'flowable:plugin-host-action', { detail }))} />
+      </span>
+    );
+  }
   switch (effectiveComponentType(component)) {
     case 'heading':
       return (
