@@ -66,3 +66,12 @@ groups:
         annotations:
           summary: "HikariCP pool above 90% active for 5 minutes"
           description: "Active/max connections is {{ $value | humanizePercentage }}."
+
+      - alert: AuditWriteFailures
+        expr: increase(audit_write_failures_total{job="flowable-spike"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit writes are failing (fail-open, L44)"
+          description: "audit_write_failures_total increased in 5m; audit trail has gaps, investigate DB/audit store now."

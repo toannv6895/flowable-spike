@@ -1,0 +1,11 @@
+import { chromium } from "playwright";
+const browser=await chromium.launch({args:["--no-sandbox"]});
+const ctx=await browser.newContext({viewport:{width:1600,height:1000}});
+const page=await ctx.newPage(); const errs=[]; page.on("pageerror",e=>errs.push(String(e)));
+await page.addInitScript(()=>{localStorage.setItem("service-registry-identity",JSON.stringify({tenant:"qa-fixall-a",user:"admin",groups:"admin,access-design,access-modeling-write,access-hub,access-inspect,access-forms"}));});
+await page.goto("http://127.0.0.1:15188/#/qa-app/qa-mount-page",{waitUntil:"domcontentloaded"});
+await page.waitForTimeout(6000);
+await page.screenshot({path:"/home/ec2-user/work/qa-evidence/05-runtime-page.jpg",type:"jpeg",quality:62});
+console.log("TEXT:",(await page.evaluate(()=>document.body.innerText)).slice(0,800).replace(/\n+/g," | "));
+console.log("pageerrors",errs.length);
+await browser.close();

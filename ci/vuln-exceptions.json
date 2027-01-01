@@ -1,0 +1,9 @@
+{
+ "_note": "Dev-only npm advisories excepted until expiry; prod deps must stay 0 high/critical. Owner to approve/renew or schedule vitest 4 + jsdom major upgrade (breaking). T5 2027-01-01 measured: prod audit 0 vulns, dev 2 critical + 2 high.",
+ "exceptions": [
+  {"package": "vitest", "severity": "critical", "scope": "dev", "expires": "2027-04-01", "reason": "via tinypool/@vitest/mocker; fix is vitest 4.1.12 breaking major, needs test-suite migration"},
+  {"package": "tinypool", "severity": "critical", "scope": "dev", "expires": "2027-04-01", "reason": "transitive of vitest 3; same upgrade"},
+  {"package": "jsdom", "severity": "high", "scope": "dev", "expires": "2027-04-01", "reason": "via parse5 DoS; fix needs jsdom major upgrade"},
+  {"package": "parse5", "severity": "high", "scope": "dev", "expires": "2027-04-01", "reason": "transitive of jsdom; same upgrade"}
+ ]
+}

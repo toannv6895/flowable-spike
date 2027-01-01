@@ -38,8 +38,7 @@ public class DemoWebhookKeyGuard {
     }
 
     static void validate(Environment environment) {
-        boolean dev = environment.acceptsProfiles(Profiles.of("dev"))
-                || environment.getActiveProfiles().length == 0;
+        boolean dev = environment.acceptsProfiles(Profiles.of("dev"));
         if (dev) {
             return;
         }

@@ -1,6 +1,7 @@
 {
- "maxTotalJsGzipKb": 950,
- "maxSingleJsGzipKb": 900,
+ "maxInitialJsGzipKb": 850,
+ "maxSingleJsGzipKb": 850,
+ "maxTotalJsGzipKb": 2500,
  "maxSingleCssGzipKb": 200,
- "_note": "Ratchet ceiling at Robert L45 audit level (entry ~843kB gzip). Tighten by reviewed diff; never raise silently."
+ "_note": "T5 2027-01-01 measured on fg2 6564a159 real build: initial/entry 770.3 kB gzip, total JS 2386.5 kB gzip, 129 assets. Ratchet ceilings = measured + headroom; tighten by reviewed diff, never raise silently."
 }

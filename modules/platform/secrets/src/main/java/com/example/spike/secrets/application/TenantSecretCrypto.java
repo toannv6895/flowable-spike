@@ -155,8 +155,7 @@ public class TenantSecretCrypto {
      * explicit profile at all; any explicit non-dev profile
      * (prod, postgres) is not dev. */
     static boolean devActive(Environment environment) {
-        return environment.acceptsProfiles(Profiles.of("dev"))
-                || environment.getActiveProfiles().length == 0;
+        return environment.acceptsProfiles(Profiles.of("dev"));
     }
 
     public boolean enabled() {
