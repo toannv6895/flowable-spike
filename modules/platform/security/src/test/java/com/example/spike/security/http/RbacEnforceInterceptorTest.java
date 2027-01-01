@@ -424,6 +424,32 @@ class RbacEnforceInterceptorTest {
                 "access-hub-readonly").passed()).isTrue();
         assertThat(call("GET", "/api/audit/export", "u-ro",
                 "access-hub-readonly").passed()).isFalse();
+        // FIX-QA L42: ghi quản trị audit (retention/purge/legal
+        // hold/erasure) cần hub:permission:audit:write; readonly
+        // bị chặn cả list hold/erasure (lộ subject), hub admin
+        // và identity admin qua được.
+        for (String[] writeCall : new String[][] {
+                {"PUT", "/api/audit/retention"},
+                {"POST", "/api/audit/retention/purge"},
+                {"POST", "/api/audit/legal-holds"},
+                {"POST", "/api/audit/legal-holds/h1/release"},
+                {"GET", "/api/audit/legal-holds"},
+                {"POST", "/api/audit/erasures"},
+                {"POST", "/api/audit/erasures/r1/execute"},
+                {"GET", "/api/audit/erasures"}}) {
+            assertThat(call(writeCall[0], writeCall[1], "u-ro",
+                    "access-hub-readonly").passed())
+                    .as(writeCall[0] + " " + writeCall[1])
+                    .isFalse();
+            assertThat(call(writeCall[0], writeCall[1], "u-hub",
+                    "access-hub").passed())
+                    .as(writeCall[0] + " " + writeCall[1])
+                    .isTrue();
+            assertThat(call(writeCall[0], writeCall[1], "u-id",
+                    "access-identity-admin").passed())
+                    .as(writeCall[0] + " " + writeCall[1])
+                    .isTrue();
+        }
         assertThat(call("POST", "/api/hub/search", "u-ro",
                 "access-hub-readonly").passed()).isTrue();
         assertThat(call("POST", "/api/hub/audit-index/rebuild",

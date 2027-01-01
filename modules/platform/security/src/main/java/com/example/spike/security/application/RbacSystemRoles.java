@@ -173,6 +173,7 @@ public final class RbacSystemRoles {
                                 "identity:group:update",
                                 "identity:role:view",
                                 "identity:org:view",
+                                "hub:permission:audit:write",
                                 "audit:log:export")),
                 new SystemRole(EVENT_MANAGER,
                         definition("Quản trị sự kiện",

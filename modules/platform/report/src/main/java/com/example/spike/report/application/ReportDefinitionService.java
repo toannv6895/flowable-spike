@@ -44,6 +44,7 @@ public class ReportDefinitionService implements ReportDefinitionPort {
             extends RuntimeException {
         private final boolean denied;
         private final boolean conflict;
+        private final boolean badRequest;
 
         public DefinitionRefused(String message, boolean denied) {
             this(message, denied, false);
@@ -51,9 +52,15 @@ public class ReportDefinitionService implements ReportDefinitionPort {
 
         public DefinitionRefused(String message, boolean denied,
                 boolean conflict) {
+            this(message, denied, conflict, false);
+        }
+
+        public DefinitionRefused(String message, boolean denied,
+                boolean conflict, boolean badRequest) {
             super(message);
             this.denied = denied;
             this.conflict = conflict;
+            this.badRequest = badRequest;
         }
 
         public boolean denied() {
@@ -63,6 +70,11 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         /** L59 stale-draft precondition failure (HTTP 409). */
         public boolean conflict() {
             return conflict;
+        }
+
+        /** Malformed request field (HTTP 400). */
+        public boolean badRequest() {
+            return badRequest;
         }
     }
 
@@ -100,6 +112,16 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         // a conflict instead of silently overwriting the other
         // designer's work. Absent = legacy last-write-wins.
         Object expectedHash = content.remove("expectedContentHash");
+        // L59 FIX-QA: a non-string expected hash (number, object,
+        // boolean) used to fall through to silent last-write-wins,
+        // bypassing the precondition the client meant to send.
+        // Malformed is 400; absent/null/blank stays legacy LWW.
+        if (expectedHash != null
+                && !(expectedHash instanceof String)) {
+            throw new DefinitionRefused(
+                    "expectedContentHash phải là chuỗi",
+                    false, false, true);
+        }
         content.remove("version");
         content.remove("status");
         content.remove("contentHash");
@@ -119,7 +141,8 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         // Pageless and PDF share one geometry.
         content = ReportFlowLayout.migrate(content);
         validateDraft(content);
-        int version = store.findDraft(tenant, key)
+        var existingDraft = store.findDraft(tenant, key);
+        int version = existingDraft
                 .map(ReportPolicyStore.StoredDefinition::version)
                 .orElseGet(() -> store.maxVersion(tenant, key) + 1);
         Map<String, Object> stamped = stamp(content, version,
@@ -132,8 +155,19 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         // two writers racing on the same expected hash.
         String expected = expectedHash instanceof String hash
                 && !hash.isBlank() ? hash : null;
-        if (!store.upsertDraftIfHash(stored, user, Instant.now(),
-                expected)) {
+        // L59 FIX-QA first-save race: when no draft existed when
+        // this save started, the write must be insert-only. Two
+        // designers creating the same report concurrently with no
+        // expected hash both used to get 200, the second silently
+        // overwriting the first; now the loser gets the same 409
+        // as a stale-hash save. Legacy LWW still applies when a
+        // draft already exists and no hash is sent.
+        boolean saved = expected == null && existingDraft.isEmpty()
+                ? store.insertDraftIfAbsent(stored, user,
+                        Instant.now())
+                : store.upsertDraftIfHash(stored, user,
+                        Instant.now(), expected);
+        if (!saved) {
             throw new DefinitionRefused(
                     "Bản nháp đã được người khác lưu trước; "
                     + "tải lại để xem bản mới nhất rồi lưu lại",

@@ -15,6 +15,7 @@ import com.example.spike.audit.infrastructure.AuditChainHeadRepository;
 import com.example.spike.audit.infrastructure.AuditChainProperties;
 import com.example.spike.audit.infrastructure.AuditRetentionConfigEntity;
 import com.example.spike.audit.infrastructure.AuditRetentionConfigRepository;
+import com.example.spike.audit.infrastructure.ErasureRedactionRepository;
 import com.example.spike.audit.infrastructure.UnifiedAuditEntity;
 import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
 import jakarta.persistence.EntityManager;
@@ -55,6 +56,16 @@ public class AuditChainService implements AuditChainAdmin {
     private final EntityManager entityManager;
     private final ObjectProvider<AuditChainService> self;
     private DataLifecycleService lifecycle;
+    private ErasureRedactionRepository redactions;
+
+    /** L42 FIX-QA: registered erasure redactions (optional in
+     * unit tests); verify skips their entry-hash recompute. */
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    public void setRedactions(
+            ErasureRedactionRepository redactions) {
+        this.redactions = redactions;
+    }
 
     /** L42: legal-hold gate for purge (optional in unit tests). */
     @org.springframework.beans.factory.annotation.Autowired(
@@ -113,6 +124,15 @@ public class AuditChainService implements AuditChainAdmin {
         String expectedPrev = checkpoint == null
                 ? AuditChainHash.genesis(tenant)
                 : checkpoint.getAnchorHash();
+        // Rows redacted by an executed erasure (V88 registry):
+        // their original content is gone by design, so the
+        // entry-hash recompute cannot pass; seq gaplessness,
+        // prev-hash linkage and the head check below still bind
+        // them into the chain.
+        java.util.Set<Long> redactedSeqs = redactions == null
+                ? java.util.Set.of()
+                : new java.util.HashSet<>(
+                        redactions.redactedSeqs(tenant));
         long fromSeq = expectedSeq;
         long checked = 0;
         long lastSeq = expectedSeq - 1;
@@ -141,8 +161,11 @@ public class AuditChainService implements AuditChainAdmin {
                             headHash, row.getSeq(),
                             "PREV_HASH_MISMATCH");
                 }
-                String recomputed = AuditChainHash.entryHash(
-                        UnifiedAuditService.chainRow(row));
+                String recomputed = redactedSeqs.contains(
+                        row.getSeq())
+                        ? row.getEntryHash()
+                        : AuditChainHash.entryHash(
+                                UnifiedAuditService.chainRow(row));
                 if (!recomputed.equals(row.getEntryHash())) {
                     return bad(tenant, checked, fromSeq, headSeq,
                             headHash, row.getSeq(),

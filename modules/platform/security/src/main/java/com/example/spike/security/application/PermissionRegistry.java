@@ -212,6 +212,9 @@ public class PermissionRegistry {
                         "Chạy dọn dẹp Hub"),
                 def("hub:permission:audit:read",
                         "Xem kiểm toán Hub"),
+                def("hub:permission:audit:write",
+                        "Quản trị kiểm toán Hub (retention/legal"
+                                + " hold/erasure)"),
                 def("hub:tenant-variable:read",
                         "Xem biến tenant"),
                 def("hub:tenant-variable:write",

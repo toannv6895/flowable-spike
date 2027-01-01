@@ -176,7 +176,10 @@ public class RbacSurfaceGate {
             return "hub:identity:read";
         }
         if (p.contains("/audit")) {
-            return "hub:permission:audit:read";
+            // Retention/legal-hold/erasure writes are not reads:
+            // readonly must not reach them (FIX-QA L42).
+            return write ? "hub:permission:audit:write"
+                    : "hub:permission:audit:read";
         }
         if (p.contains("/logs")) {
             return "hub:log:read";

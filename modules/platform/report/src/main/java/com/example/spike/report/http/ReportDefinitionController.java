@@ -310,7 +310,9 @@ public class ReportDefinitionController {
         try {
             return work.get();
         } catch (ReportDefinitionService.DefinitionRefused refused) {
-            HttpStatus status = refused.conflict()
+            HttpStatus status = refused.badRequest()
+                    ? HttpStatus.BAD_REQUEST
+                    : refused.conflict()
                     ? HttpStatus.CONFLICT
                     : refused.denied()
                     ? HttpStatus.FORBIDDEN

@@ -72,6 +72,28 @@ public interface ReportPolicyStore {
     }
 
     /**
+     * L59 FIX-QA first-save guard: inserts the draft only while
+     * no draft exists for (tenant, reportKey). False = another
+     * designer created it first; caller surfaces a conflict,
+     * never overwrites. The JDBC store pushes this into one
+     * INSERT ... ON CONFLICT DO NOTHING statement; this default
+     * keeps in-memory stores honest with a synchronized
+     * check+upsert.
+     */
+    default boolean insertDraftIfAbsent(StoredDefinition draft,
+                                        String actorId,
+                                        Instant now) {
+        synchronized (this) {
+            if (findDraft(draft.tenantId(), draft.reportKey())
+                    .isPresent()) {
+                return false;
+            }
+            upsertDraft(draft, actorId, now);
+            return true;
+        }
+    }
+
+    /**
      * Freezes the draft as published and retires the previous
      * published version, atomically. False when the draft changed
      * under the caller (concurrent publish).
