@@ -28,6 +28,7 @@ import {
   RuleBadgeColorField, StaticItemsEditor,
 } from './ListViewPanelEditors';
 import { parsePollingInput } from '../formspike/listViewPanel';
+import { switchPageDatasourceKind } from '../formspike/pageUnify';
 import {
   simulatedGroups, viewAsBlocked, ViewAsMode,
 } from '../formspike/actions';
@@ -2330,10 +2331,19 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
   const patchDs = (patch: Record<string, unknown>) => onPatch({
     pageDatasource: { ...ds, ...patch } as FormComponent['pageDatasource'],
   });
+  // L20: parameters có hai nhà (ds.parameters + component.parameters,
+  // runtime merge ds trước, component thắng). Panel hiện bản merge và
+  // ghi về một nhà duy nhất component.parameters, xoá bản ds để
+  // không còn giá trị ẩn panel không thấy mà runtime vẫn đọc.
+  const mergedParameters = {
+    ...((ds as { parameters?: Record<string, unknown> }).parameters ?? {}),
+    ...(component.parameters ?? {}),
+  };
   const [paramsText, setParamsText] = useState(
-    () => JSON.stringify(component.parameters ?? {}, null, 1));
+    () => JSON.stringify(mergedParameters, null, 1));
   useEffect(() => {
-    setParamsText(JSON.stringify(component.parameters ?? {}, null, 1));
+    setParamsText(JSON.stringify(mergedParameters, null, 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [component.id]);
   return (
     <div>
@@ -2341,16 +2351,12 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
         <label>{tr('formBuilder.datasource')}</label>
         <SelectField aria-label={tr('formBuilder.pageDatasourceType')} value={ds.type}
           onChange={(event) => {
-            const type = event.target.value;
-            // Đổi sang static/query thì gieo mặc định canonical để
-            // panel sửa được ngay và deploy không thiếu items/query.
-            patchDs({
-              type,
-              ...(type === 'static' && !('items' in ds)
-                ? { items: [] } : {}),
-              ...(type === 'query' && !('query' in ds)
-                ? { query: { source: 'dataObject', filters: [] } }
-                : {}),
+            // L20: đổi kind loại field kind cũ + gieo mặc định
+            // canonical (static items/query/registry sourceId).
+            onPatch({
+              pageDatasource: switchPageDatasourceKind(
+                ds as Record<string, unknown>, event.target.value,
+              ) as FormComponent['pageDatasource'],
             });
           }}>
           {['tasks', 'cases', 'processes', 'slaDefinitions', 'masterData',
@@ -2430,7 +2436,13 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
           onChange={(event) => {
             setParamsText(event.target.value);
             try {
-              onPatch({ parameters: JSON.parse(event.target.value) });
+              const { parameters: _dsParams, ...dsRest } = ds as
+                Record<string, unknown>;
+              onPatch({
+                parameters: JSON.parse(event.target.value),
+                pageDatasource: dsRest as
+                  FormComponent['pageDatasource'],
+              });
             } catch { /* JSON chưa hợp lệ: giữ text, chưa patch */ }
           }}  />
       </div>
