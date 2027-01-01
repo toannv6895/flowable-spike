@@ -441,7 +441,10 @@ class ReportGateTraceTest {
     @Test
     void fontRegistryAllEngines() throws Exception {
         assertTrue(ReportFonts.isRegistered("DejaVu Serif"));
-        assertFalse(ReportFonts.isRegistered("Arial"));
+        // Arial catalogue entry is registered (Arimo metric
+        // equivalent, devH 2026-12-30); unknown fonts are not.
+        assertTrue(ReportFonts.isRegistered("Arial"));
+        assertFalse(ReportFonts.isRegistered("No Such Font XYZ"));
         List<Map<String, Object>> rows = List.of(Map.of(
                 "customer", "Khách hàng Ơ",
                 "itemName", "Hợp đồng ươm mầm",
@@ -484,10 +487,10 @@ class ReportGateTraceTest {
                     engine + " JRXML font family: " + jrxml);
         }
         Map<String, Object> bad = masterDef("FLATTEN");
-        tableOf(bad).put("style", Map.of("fontFamily", "Arial"));
+        tableOf(bad).put("style", Map.of("fontFamily", "No Such Font XYZ"));
         assertTrue(new ReportDefinitionValidator().validate(bad)
                 .stream().anyMatch(e -> e.code()
                         .equals("REPORT_STYLE_FONT_FAMILY")),
-                "unregistered Arial rejected fail-closed");
+                "unregistered font rejected fail-closed");
     }
 }

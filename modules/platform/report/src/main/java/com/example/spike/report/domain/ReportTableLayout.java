@@ -100,18 +100,20 @@ public final class ReportTableLayout {
         // redistributes). Typed widths from the wizard stamp
         // AUTHORED, so without this every builder table kept
         // wrapping headers mid-token (G2 06/07).
-        Map<String, ReportContentProfile.ColumnContent> solveContent =
-                authoredMode ? headerOnlyContent(table, content)
-                        : content;
         double usableMm = usableOverrideMm > 0 ? usableOverrideMm
                 : lengthMm(map(tableElement.get("width")));
         double cellPaddingMm = cellPaddingMm(table);
         double rowNumberMm = rowNumberMm(table);
+        Map<String, ReportContentProfile.ColumnContent> solveContent =
+                authoredMode ? headerOnlyContent(table, content,
+                        Math.max(0, usableMm - rowNumberMm))
+                        : content;
         // The STT column lives inside the authored table width: the
         // solver sees only the width left for leaf columns, so min
         // widths and the overflow policy govern the shrink instead
         // of a post-hoc proportional rescale crushing narrow columns.
         usableMm = Math.max(0, usableMm - rowNumberMm);
+        // (solveContent above already used the same usable)
         ReportColumnLayout.OverflowPolicy policy = policy(table);
         if (rowNumberMm > 0 && table.get("overflowPolicy") == null
                 && policy == ReportColumnLayout.OverflowPolicy
@@ -582,10 +584,39 @@ public final class ReportTableLayout {
     private static Map<String, ReportContentProfile.ColumnContent>
             headerOnlyContent(Map<String, Object> table,
                     Map<String, ReportContentProfile.ColumnContent>
-                            content) {
+                            content, double usableMm) {
         if (content == null || content.isEmpty()) {
             return Map.of();
         }
+        // Surplus only: with no spare width the authored
+        // geometry stands exactly (money test 2026-12-26);
+        // header funding must never steal below authored.
+        double authoredTotal = 0;
+        for (Map<String, Object> column : list(table.get("columns"))) {
+            authoredTotal += column.get("preferredWidth") != null
+                    ? lengthMm(map(column.get("preferredWidth")))
+                    : lengthMm(map(column.get("width")));
+        }
+        double surplus = usableMm - authoredTotal;
+        if (surplus <= 0.05) {
+            return Map.of();
+        }
+        double headerNeed = 0;
+        for (Map<String, Object> column : list(table.get("columns"))) {
+            ReportContentProfile.ColumnContent c =
+                    content.get(str(column.get("key")));
+            if (c == null) {
+                continue;
+            }
+            double authored = column.get("preferredWidth") != null
+                    ? lengthMm(map(column.get("preferredWidth")))
+                    : lengthMm(map(column.get("width")));
+            headerNeed += Math.max(0, Math.max(
+                    Math.min(c.headerMm(), 45), c.headerFitMm())
+                    - authored);
+        }
+        double scale = headerNeed > surplus
+                ? surplus / headerNeed : 1;
         Map<String, ReportContentProfile.ColumnContent> out =
                 new LinkedHashMap<>();
         for (Map<String, Object> column : list(table.get("columns"))) {
@@ -597,8 +628,9 @@ public final class ReportTableLayout {
             double authored = column.get("preferredWidth") != null
                     ? lengthMm(map(column.get("preferredWidth")))
                     : lengthMm(map(column.get("width")));
-            double desired = Math.max(authored, Math.max(
-                    Math.min(c.headerMm(), 45), c.headerFitMm()));
+            double desired = authored + scale * Math.max(0,
+                    Math.max(Math.min(c.headerMm(), 45),
+                            c.headerFitMm()) - authored);
             out.put(key, new ReportContentProfile.ColumnContent(
                     desired, Math.min(c.floorMm(), authored),
                     c.numeric(), c.headerMm(), c.headerFloorMm(),
