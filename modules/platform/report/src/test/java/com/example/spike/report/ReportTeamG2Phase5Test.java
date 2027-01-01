@@ -52,6 +52,27 @@ class ReportTeamG2Phase5Test {
      *  colSpan auto-spanned into the first column group and
      *  the native export refused a valid definition. The
      *  auto-span now shrinks to the group boundary. */
+    /** Seeded regression (BASE fix-all): a money-first table
+     *  with no authored footerLabel printed the default grand
+     *  label over the first column and silently dropped its
+     *  total. First column total now yields span 0. */
+    @Test
+    void firstColumnTotalYieldsNoLabelCell() {
+        var leaves = List.of(leaf("tien"), leaf("luong"));
+        Map<String, Map<String, Object>> byKey = Map.of(
+                "tien", Map.of("key", "tien",
+                        "footerExpression",
+                        Map.of("kind", "VARIABLE")),
+                "luong", Map.of("key", "luong",
+                        "footerExpression",
+                        Map.of("kind", "FUNCTION")));
+        assertEquals(0, JasperDesignCompiler.footerLabelSpan(
+                leaves, byKey, null, "footerExpression"));
+        assertEquals(0, JasperDesignCompiler.footerLabelSpan(
+                leaves, byKey, Map.of("text", "Cộng"),
+                "footerExpression"));
+    }
+
     @Test
     void autoSpanClampsToColumnGroupBoundary() {
         var leaves = List.of(leaf("c01"), leaf("c02"),

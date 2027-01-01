@@ -7973,7 +7973,14 @@ public final class JasperDesignCompiler {
             Map<String, Object> column =
                     byKey.get(leaves.get(i).key());
             if (column != null && column.get(totalProp) != null) {
-                return Math.max(1, i);
+                // First column already carries a total: no
+                // label cell at all. Span 1 silently ate that
+                // total (default grand label over a money-first
+                // table printed label + mask, total gone);
+                // the validator refuses an authored label
+                // covering a total, so the auto/default label
+                // must yield the same way.
+                return i;
             }
         }
         return leaves.size();

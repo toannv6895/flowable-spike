@@ -66,15 +66,20 @@ describe("G2 P2 footer label auto-span", () => {
       .toBe(4);
   });
 
-  it("no label / first column total stays 1 or 0", () => {
+  it("no label / first column total yields no label cell", () => {
     // Absent grand label defaults like the server
     // (FG5-F C2/FG3); group/blank stay 0.
     expect(footerLabelSpan(cols, undefined)).toBe(3);
     expect(footerLabelSpan(cols, undefined, true)).toBe(0);
     expect(footerLabelSpan(cols, { text: "  " })).toBe(0);
+    // First column total: span 0, the total is never eaten
+    // by the auto/default label (seeded regression).
     expect(footerLabelSpan(
       [col("tien", "Tiền", 20, true), col("ten", "Tên", 30)],
-      { text: "Cộng" })).toBe(1);
+      { text: "Cộng" })).toBe(0);
+    expect(footerLabelSpan(
+      [col("tien", "Tiền", 20, true), col("ten", "Tên", 30)],
+      undefined)).toBe(0);
     expect(footerLabelSpan(
       [col("a", "A", 30), col("b", "B", 30)],
       { text: "Cộng" })).toBe(2);

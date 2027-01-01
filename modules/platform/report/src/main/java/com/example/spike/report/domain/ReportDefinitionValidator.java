@@ -3653,9 +3653,10 @@ public final class ReportDefinitionValidator {
                     && !str(label.get("text")).isBlank()) {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table." + spec[0],
-                        "Nhãn chân bảng không có cột nào ngoài"
-                                + " nhóm cột đầu tiên; bỏ nhóm cột"
-                                + " đầu hoặc đặt số cột gộp");
+                        "Nhãn chân bảng không có cột nào để đặt"
+                                + " (cột đầu đã có ô tổng hoặc thuộc"
+                                + " nhóm cột đầu tiên); bỏ nhãn, dời"
+                                + " cột tổng hoặc đặt số cột gộp");
                 continue;
             }
             if (colSpan > leaves.size()) {
