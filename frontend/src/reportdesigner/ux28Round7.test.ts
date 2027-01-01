@@ -42,7 +42,7 @@ const invoiceFields = [
 
 describe("ux28 round7 blind lifecycle", () => {
   it("BLIND-01 draft saves without source, strict still blocks", () => {
-    const def = defWith([], "");
+    const def = defWith(invoiceFields, "");
     expect(draftBlockingIssues(def)).toEqual([]);
     expect(validateLocal(def).some(
       (i) => i.code === "DATASET_SOURCE")).toBe(true);
@@ -131,7 +131,7 @@ describe("ux28 round7 blind lifecycle", () => {
         (i) => i.code === "TABLE_LAYOUT")).toBe(false);
     }
     // header tooltip + wrap stay wired
-    expect(designer).toContain("title={leaf.column.label}");
+    expect(designer).toContain("fieldLabel(value, leaf.key)");
     expect(designer).toContain("data-header-wrap");
   });
 

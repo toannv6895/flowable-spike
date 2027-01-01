@@ -1312,7 +1312,7 @@ export default function ReportDesigner({
                 ? " horizontal" : "")
               + (chartType === "COLUMN_3D" || chartType === "BAR_3D"
                 ? " bars3d" : "")} aria-hidden>
-              {[42, 68, 54].map((h, i) => (
+              {[55, 55, 55].map((h, i) => (
                 <span key={i} style={{ ...(chartType === "BAR"
                     || chartType === "BAR_3D"
                   ? { width: h + "%" } : { height: h + "%" }),
