@@ -722,6 +722,18 @@ export default function ReportDesigner({
     if (field?.type === "BOOLEAN") return row % 2 ? "Không" : "Có";
     return `${fieldLabel(value, ref)} mẫu ${row + 1}`;
   };
+  // R70: used-field tick (BoldReports/ActiveReportsJS data pane).
+  const usedFieldKeys = new Set<string>();
+  for (const band of value.bands) for (const el of band.elements) {
+    const walk = (x: unknown): void => {
+      if (!x || typeof x !== "object") return;
+      const o = x as Record<string, unknown>;
+      if (o.kind === "FIELD" && typeof o.ref === "string") usedFieldKeys.add(o.ref);
+      for (const v of Object.values(o)) walk(v);
+    };
+    walk(el.expression); walk(el.printWhen); walk(el.table); walk(el.chart);
+    if (el.text) for (const m of el.text.matchAll(/\{\{(\w+)\}\}/g)) usedFieldKeys.add(m[1]);
+  }
   const setReportDragGhost = (
     e: React.DragEvent, text: string, widthMm = 50, heightMm = 8,
   ) => {
@@ -2691,6 +2703,9 @@ export default function ReportDesigner({
               <LockOutlined aria-label={t('reportDesigner.sensitiveField')}
                 className="rd-sensitive" />
             )}
+            {usedFieldKeys.has(field.key) && (
+              <span className="rd-field-used" aria-label={t('reportDesigner.fieldUsed')}>✓</span>
+            )}
             <span className="rd-field-type">
               {FIELD_TYPE_LABEL[field.type] ?? field.type}
             </span>
@@ -2730,6 +2745,9 @@ export default function ReportDesigner({
             {field.sensitive && (
               <LockOutlined aria-label={t('reportDesigner.sensitiveField')}
                 className="rd-sensitive" />
+            )}
+            {usedFieldKeys.has(field.key) && (
+              <span className="rd-field-used" aria-label={t('reportDesigner.fieldUsed')}>✓</span>
             )}
             <span className="rd-field-type">
               {FIELD_TYPE_LABEL[field.type] ?? field.type}
@@ -3814,7 +3832,9 @@ export default function ReportDesigner({
                     className={`rd-guide rd-guide-${guide.axis}`}
                     style={guide.axis === "x"
                       ? { left: guide.at * pxPerMm }
-                      : { top: guide.at * pxPerMm }} />
+                      : { top: guide.at * pxPerMm }}>
+                    <span className="rd-guide-label">{Math.round(guide.at)} mm</span>
+                  </span>
                 ))}
                 {marquee && (
                   <span className="rd-marquee" aria-hidden style={{
@@ -4993,10 +5013,17 @@ export default function ReportDesigner({
                     </span>
                   )}
                   {/* R57: copy cú pháp Jasper $F{} chỉ đọc */}
+                  {boundField && (
+                    <span className="rd-binding-type">
+                      {FIELD_TYPE_LABEL[boundField.type] ?? boundField.type}
+                      {primary.format ? ` · ${primary.format}` : ""}
+                      {` · ${sampleFieldValue(boundField.key)}`}
+                    </span>
+                  )}
                   {primary.expression?.kind === "FIELD" && (
                     <button type="button" className="rd-copy-jasper"
                       data-copy-jasper={`$F{${primary.expression.ref}}`}
-                      title="Sao chép cú pháp Jasper"
+                      title={t('reportDesigner.copyJasper')}
                       onClick={() => void navigator.clipboard?.writeText(
                         `$F{${(primary.expression as { ref: string }).ref}}`)}>
                       {`$F{${primary.expression.ref}}`} ⧉
