@@ -215,9 +215,10 @@ class SearchRebuildSafetyBackendTest {
                 DESIGNER, "{\"variables\":[\"customerName\"]}");
         startCase(caseKey, Map.of("customerName", "Fay Tran"));
         jdbc.update("insert into work_index_variable (id, tenant_id,"
-                + " item_type, item_id, variable_name, value_type,"
-                + " text_value) values (?, ?, 'case', 'no-such-item',"
-                + " 'internalNote', 'string', 'orphan-secret')",
+                + " item_type, item_id, variable_name, field_name,"
+                + " value_type, text_value) values (?, ?, 'case',"
+                + " 'no-such-item', 'internalNote', '', 'string',"
+                + " 'orphan-secret')",
                 UUID.randomUUID().toString(), tenant);
         // Purge needs the design write gate.
         mvc.perform(as(post("/api/search/index/purge"), WORK))
