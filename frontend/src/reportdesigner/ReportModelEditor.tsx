@@ -200,7 +200,12 @@ export function ReportModelEditor({ identity, model, saveTabId,
         const draft = versions.find((v) => v.status === "draft");
         if (draft?.contentHash) draftHashRef.current = draft.contentHash;
       })
-      .catch(() => undefined);
+      // Not silent (L06 ratchet): a failed seed means the first
+      // save loses its CAS precondition, so surface it. A report
+      // with no versions yet already resolves [] in reportApi.
+      .catch((e: unknown) => {
+        if (!cancelled) toastApiError(e);
+      });
     recordBuilderApi.listTypes(identity)
       .then((defs) => {
         if (cancelled) return;
