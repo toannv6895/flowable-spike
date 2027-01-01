@@ -699,8 +699,49 @@ export default function ReportDesigner({
     });
   };
 
+  // R44: giá trị mẫu hiển thị cạnh nhãn Việt của trường trên
+  // canvas/ghost/outline. Chỉ là hiển thị thiết kế; định nghĩa
+  // vẫn lưu expression FIELD/ref để Jasper biên dịch $F{ref}.
+  const sampleFieldValue = (ref: string, row = 0): string => {
+    const field = value.dataset.fields.find((f) => f.key === ref);
+    const key = `${ref} ${field?.label ?? ""}`.toLowerCase();
+    if (field?.sensitive) return "•••";
+    if (/status|trạng thái/.test(key)) {
+      return ["Đang xử lý", "Chờ bổ sung", "Hoàn thành"][row % 3];
+    }
+    if (/code|mã/.test(key)) return `HS-00${row + 1}`;
+    if (/branch|chi nhánh/.test(key)) {
+      return row === 0 ? "Hà Nội (mẫu)" : `Chi nhánh mẫu ${row + 1}`;
+    }
+    if (field?.type === "MONEY" || /amount|tiền/.test(key)) {
+      return `${(row + 2) * 125}.000.000`;
+    }
+    if (field?.type === "DATE" || field?.type === "DATETIME"
+      || /date|ngày/.test(key)) return `0${row + 2}/01/2027`;
+    if (field?.type === "NUMBER") return String((row + 1) * 12);
+    if (field?.type === "BOOLEAN") return row % 2 ? "Không" : "Có";
+    return `${fieldLabel(value, ref)} mẫu ${row + 1}`;
+  };
+  const setReportDragGhost = (
+    e: React.DragEvent, text: string, widthMm = 50, heightMm = 8,
+  ) => {
+    try {
+      const ghost = document.createElement("div");
+      ghost.className = "rd-drag-ghost";
+      ghost.textContent = text;
+      ghost.style.width = `${Math.round(widthMm * pxPerMm)}px`;
+      ghost.style.height = `${Math.round(Math.max(24,
+        heightMm * pxPerMm))}px`;
+      document.body.appendChild(ghost);
+      e.dataTransfer.setDragImage(ghost, 12, 12);
+      window.setTimeout(() => ghost.remove(), 0);
+    } catch { /* trình duyệt không hỗ trợ setDragImage */ }
+  };
+
   const addToBand = (targetBand: string, type: ElementType,
-    fieldKey?: string, opts?: { implicit?: boolean }) => {
+    fieldKey?: string,
+    opts?: { implicit?: boolean; withLabel?: boolean;
+      position?: { xMm: number; yMm: number } }) => {
     if (type === "TABLE") {
       setWizardOpen(true);
       return;
@@ -727,9 +768,38 @@ export default function ReportDesigner({
     // Title/Summary; addElement redirects, selection follows.
     // S11: the redirect and an unbound default binding are
     // announced, never silent (QA1 P0-1/P0-2).
+    // R44 thả đúng vị trí con trỏ: snap lưới 5mm khi Bắt điểm,
+    // kẹp trong vùng in; band tự nới chiều cao chứa element
+    // (addElement) nên thả thấp trong band Chi tiết vẫn đúng chỗ.
+    if (opts?.position) {
+      const snapMm = (n: number) => snap
+        ? Math.round(n / 5) * 5 : Math.round(n * 10) / 10;
+      element = { ...element,
+        x: mm(Math.max(0, Math.min(
+          printable - element.width.value,
+          snapMm(opts.position.xMm)))),
+        // Kẹp y trong chiều cao band đã soạn: vùng trống visual
+        // của band Chi tiết là hàng mẫu xem trước, thả thấp
+        // xuống đó mà giữ y thô sẽ nới band lặp lên cả trang.
+        y: mm(Math.max(0, Math.min(
+          (value.bands.find((b) => b.key === targetBand)
+            ?.height.value ?? 12) - element.height.value,
+          snapMm(opts.position.yMm)))),
+      };
+    }
     const notice = placementNotice(value, targetBand, type, opts);
     const placedBand = notice.toBandKey;
-    const nextDef = addPaletteElement(value, targetBand, element, opts);
+    let nextDef = addPaletteElement(value, targetBand, element,
+      { ...opts, exact: Boolean(opts?.position) });
+    // Alt+thả field: chèn cặp Nhãn tiếng Việt + Field một thao tác.
+    if (opts?.withLabel && fieldKey && opts.position) {
+      const labelEl = { ...defaultElement("TEXT", value),
+        text: `${fieldLabel(value, fieldKey)}:`,
+        x: mm(Math.max(0, element.x.value - 35)),
+        y: element.y, width: mm(33), height: element.height };
+      nextDef = addElement(nextDef, placedBand, labelEl,
+        { exact: true });
+    }
     emit(nextDef);
     setSelection([{ bandKey: placedBand, elementKey: element.key }]);
     setBandKey(placedBand);
@@ -1105,17 +1175,13 @@ export default function ReportDesigner({
       } else if (e.key.startsWith("Arrow") && selection.length > 0
         && !locked && (!interactive || onCanvasElement)) {
         e.preventDefault();
-        const step = e.altKey ? 0.1 : 1;
+        // R44: mũi tên nudge 1mm, Shift 5mm, Alt 0,1mm.
+        const step = e.altKey ? 0.1 : e.shiftKey ? 5 : 1;
         const dx = e.key === "ArrowLeft" ? -step
           : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step
           : e.key === "ArrowDown" ? step : 0;
-        if (e.shiftKey && primary && primaryRef) {
-          emit(resizeElement(value, primaryRef.bandKey,
-            primaryRef.elementKey, "se", dx, dy));
-        } else {
-          emit(moveElements(value, selection, dx, dy));
-        }
+        emit(moveElements(value, selection, dx, dy));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1347,12 +1413,15 @@ export default function ReportDesigner({
         );
       case "FIELD": {
         const preview = previewExpression(value, element.expression);
+        const ref = element.expression?.kind === "FIELD"
+          ? element.expression.ref : null;
         return (
           <span className={`rd-field-value${preview.error ? " error" : ""}`}
-            title={expressionLabel(value, element.expression)}>
+            title={ref ? `$F{${ref}}` : expressionLabel(value, element.expression)}>
             <DatabaseOutlined aria-hidden />
             <span className="rd-field-value-text">
               {preview.error ? expressionLabel(value, element.expression)
+                : ref ? `${fieldLabel(value, ref)}: ${sampleFieldValue(ref)}`
                 : preview.text}
             </span>
           </span>
@@ -2066,9 +2135,11 @@ export default function ReportDesigner({
             fontStyle: style?.italic ? "italic" : undefined,
           }}>
             {parts.map((part, i) => /^\{\{[^}]+\}\}$/.test(part)
-              ? <span key={i} className="rd-field-chip">
-                  {part.slice(2, -2).trim()}
-                </span>
+              ? (() => { const ref = part.slice(2, -2).trim(); return (
+                <span key={i} className="rd-field-chip"
+                  title={`$F{${ref}}`}>
+                  {fieldLabel(value, ref)}: {sampleFieldValue(ref)}
+                </span>); })()
               : <span key={i}>{part}</span>)}
           </span>
         );
@@ -2442,8 +2513,14 @@ export default function ReportDesigner({
                     title={entry.type === "TABLE"
                       ? t('reportDesigner.createTableWizard')
                       : t('reportDesigner.addElementToBand', [ELEMENT_LABEL[entry.type].toLowerCase()])}
-                    onDragStart={(e) => e.dataTransfer.setData(
-                      "text/report-element", entry.type)}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(
+                        "text/report-element", entry.type);
+                      const d = defaultElement(entry.type, value);
+                      setReportDragGhost(e,
+                        `${ELEMENT_LABEL[entry.type]} · ${d.width.value}×${d.height.value}mm`,
+                        d.width.value, d.height.value);
+                    }}
                     onClick={() => activeBandKey
                       && addToBand(activeBandKey, entry.type,
                         undefined, { implicit: true })}>
@@ -2594,8 +2671,12 @@ export default function ReportDesigner({
           <button key={field.key} type="button" className="rd-field"
             draggable={!locked} disabled={locked}
             title={t('reportDesigner.dragFieldHint')}
-            onDragStart={(e) => e.dataTransfer.setData(
-              "text/report-field", field.key)}
+            onDragStart={(e) => {
+              e.dataTransfer.setData("text/report-field", field.key);
+              setReportDragGhost(e,
+                `${fieldDisplayLabel(field)}: ${sampleFieldValue(field.key)}`,
+                50, 6);
+            }}
             onClick={() => activeBandKey
               && addToBand(activeBandKey, "FIELD", field.key)}>
             <HolderOutlined aria-hidden className="rd-grip" />
@@ -2630,8 +2711,12 @@ export default function ReportDesigner({
           <button key={field.key} type="button" className="rd-field"
             draggable={!locked} disabled={locked}
             title={t('reportDesigner.dragFieldHint')}
-            onDragStart={(e) => e.dataTransfer.setData(
-              "text/report-field", field.key)}
+            onDragStart={(e) => {
+              e.dataTransfer.setData("text/report-field", field.key);
+              setReportDragGhost(e,
+                `${fieldDisplayLabel(field)}: ${sampleFieldValue(field.key)}`,
+                50, 6);
+            }}
             onClick={() => activeBandKey
               && addToBand(activeBandKey, "FIELD", field.key)}>
             <HolderOutlined aria-hidden className="rd-grip" />
@@ -3795,8 +3880,19 @@ export default function ReportDesigner({
                           "text/report-field");
                         const type = e.dataTransfer.getData(
                           "text/report-element") as ElementType;
-                        if (fieldKey) addToBand(band.key, "FIELD", fieldKey);
-                        else if (type) addToBand(band.key, type);
+                        // R44: rơi đúng toạ độ con trỏ trong band
+                        // (px→mm theo zoom); Alt kèm nhãn Việt.
+                        const rect = e.currentTarget
+                          .getBoundingClientRect();
+                        const position = {
+                          xMm: (e.clientX - rect.left) / pxPerMm,
+                          yMm: (e.clientY - rect.top) / pxPerMm,
+                        };
+                        if (fieldKey) addToBand(band.key, "FIELD",
+                          fieldKey, { position,
+                            withLabel: e.altKey });
+                        else if (type) addToBand(band.key, type,
+                          undefined, { position });
                       }}>
                       <button type="button"
                         className={`rd-band-pill${isBandSelected ? " selected" : ""}`}
@@ -3840,6 +3936,8 @@ export default function ReportDesigner({
                               (g) => g.key === band.groupKey)?.field)} · `
                             : ""}
                           {band.height.value} mm
+                          {band.type === "DETAIL"
+                            ? " · lặp theo dòng" : " · không lặp"}
                         </small>
                       </button>
                       {!isCollapsed && band.elements.length === 0
@@ -4256,6 +4354,120 @@ export default function ReportDesigner({
                                     </span>
                                   );
                                 })}
+                              </span>
+                            ))}
+                          </span>
+                        );
+                      })()}
+                      {!isCollapsed && band.type === "DETAIL" && (() => {
+                        // R44: band chi tiết chưa có bảng vẫn lặp
+                        // hàng mẫu dưới các trường {{field}} như bản
+                        // in thật, thay khoảng A4 trống lớn. Giá trị
+                        // suy từ loại/khoá trường, nhãn mẫu rõ ràng,
+                        // trang trí thuần (pointer-events none).
+                        if (band.elements.some(
+                          (e) => e.type === "TABLE")) return null;
+                        const seen = new Set<string>();
+                        const cols = band.elements.flatMap((e) => {
+                          const ref = e.expression?.kind === "FIELD"
+                            ? e.expression.ref
+                            : e.text?.match(/\{\{(\w+)\}\}/)?.[1];
+                          if (!ref || seen.has(ref)) return [];
+                          seen.add(ref);
+                          return [{ ref, x: e.x.value,
+                            width: e.width.value }];
+                        }).sort((a, b) => a.x - b.x);
+                        if (!cols.length) return null;
+                        // Trường xếp 2×2 trên giấy vẫn đọc thành
+                        // bảng cột nối tiếp, co vừa vùng in.
+                        const totalW = cols.reduce(
+                          (sum, c) => sum + c.width, 0);
+                        const scale = Math.min(1, printable / totalW);
+                        let cursor = 0;
+                        for (const col of cols) {
+                          col.width *= scale;
+                          col.x = cursor;
+                          cursor += col.width;
+                        }
+                        const topMm = Math.max(...band.elements.map(
+                          (e) => (flow.yByElementKey.get(e.key)
+                            ?? e.y.value) + e.height.value)) + 3;
+                        const sample = (ref: string, row: number) => {
+                          const field = value.dataset.fields.find(
+                            (f) => f.key === ref);
+                          const key = `${ref} ${field?.label ?? ""}`
+                            .toLowerCase();
+                          if (field?.sensitive) return "•••";
+                          if (/status|trạng thái/.test(key)) {
+                            return ["Đang xử lý", "Chờ bổ sung",
+                              "Hoàn thành"][row % 3];
+                          }
+                          if (/code|mã/.test(key)) {
+                            return `HS-00${row + 1}`;
+                          }
+                          if (/branch|chi nhánh/.test(key)) {
+                            return `Chi nhánh mẫu ${row + 1}`;
+                          }
+                          if (field?.type === "MONEY"
+                            || /amount|tiền/.test(key)) {
+                            return `${(row + 2) * 125}.000.000`;
+                          }
+                          if (field?.type === "DATE"
+                            || /date|ngày/.test(key)) {
+                            return `0${row + 2}/01/2027`;
+                          }
+                          if (field?.type === "NUMBER") {
+                            return String((row + 1) * 12);
+                          }
+                          return `${field?.label ?? ref} mẫu ${row + 1}`;
+                        };
+                        return (
+                          <span className="rd-detail-field-ghost"
+                            data-ghost="true" aria-hidden style={{
+                              left: 0,
+                              top: topMm * pxPerMm,
+                              width: printable * pxPerMm,
+                            }}>
+                            <span className="rd-ghost-tag">
+                              {t('reportDesigner.sampleRowsTag')}
+                            </span>
+                            <span className="rd-field-ghost-row rd-field-ghost-head"
+                              style={{ height: 7 * pxPerMm }}>
+                              {cols.map((col, colIndex) => (
+                                <span key={col.ref}
+                                  className="rd-field-ghost-cell"
+                                  style={{
+                                    marginLeft: Math.max(0, col.x
+                                      - (colIndex === 0 ? 0
+                                        : cols[colIndex - 1].x
+                                          + cols[colIndex - 1].width))
+                                      * pxPerMm,
+                                    width: col.width * pxPerMm,
+                                    flex: "none",
+                                  }}>
+                                  {fieldLabel(value, col.ref)}
+                                </span>
+                              ))}
+                            </span>
+                            {[0, 1, 2, 3, 4, 5].map((row) => (
+                              <span key={row}
+                                className="rd-field-ghost-row"
+                                style={{ height: 7 * pxPerMm }}>
+                                {cols.map((col, colIndex) => (
+                                  <span key={col.ref}
+                                    className="rd-field-ghost-cell"
+                                    style={{
+                                      marginLeft: Math.max(0, col.x
+                                        - (colIndex === 0 ? 0
+                                          : cols[colIndex - 1].x
+                                            + cols[colIndex - 1].width))
+                                        * pxPerMm,
+                                      width: col.width * pxPerMm,
+                                      flex: "none",
+                                    }}>
+                                    {sample(col.ref, row)}
+                                  </span>
+                                ))}
                               </span>
                             ))}
                           </span>
@@ -7985,9 +8197,12 @@ export default function ReportDesigner({
                       {elementDisplayName(value, element)
                         .split(/(\{\{[^}]+\}\})/g)
                         .map((part, i) => /^\{\{[^}]+\}\}$/.test(part)
-                          ? <span key={i} className="rd-field-chip">
-                              {part.slice(2, -2).trim()}
-                            </span>
+                          ? (() => { const ref = part.slice(2, -2).trim();
+                            return (
+                            <span key={i} className="rd-field-chip"
+                              title={`$F{${ref}}`}>
+                              {fieldLabel(value, ref)}: {sampleFieldValue(ref)}
+                            </span>); })()
                           : <span key={i}>{part}</span>)}
                     </span>
                   </button>

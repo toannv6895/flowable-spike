@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { createRoot, Root } from 'react-dom/client';
 import { Identity } from '../api/types';
 import { DS_TOKENS } from '../designSystem';
 import {
@@ -74,6 +75,8 @@ import {
   removeComponent,
   removeOutcome,
   advancedPaletteItems,
+  businessPaletteItems,
+  isBusinessPaletteType,
   canvasDisplayText,
   diffComponents,
   inspectorTabConfigured,
@@ -644,6 +647,7 @@ export function FormBuilder({
     const startY = event.clientY;
     let active = false;
     let ghost: HTMLDivElement | null = null;
+    let ghostRoot: Root | null = null;
     let placeholder: HTMLDivElement | null = null;
     let chip: HTMLDivElement | null = null;
     let current: DropTarget | null = null;
@@ -705,6 +709,7 @@ export function FormBuilder({
     };
 
     const cleanup = () => {
+      ghostRoot?.unmount(); ghostRoot = null;
       ghost?.remove(); placeholder?.remove(); chip?.remove();
       sourceEl?.removeAttribute('data-dragging');
       document.body.classList.remove('builder-dragging');
@@ -739,9 +744,44 @@ export function FormBuilder({
         setDragPayload(payload);
         document.body.classList.add('builder-dragging');
         sourceEl?.setAttribute('data-dragging', 'true');
+        // R44 drag preview chính xác: ghost là chính component
+        // sẽ render trên canvas (clone element khi di chuyển;
+        // render CanvasMock của component mới khi kéo từ palette,
+        // đúng span), không còn chỉ nhãn chữ.
         ghost = document.createElement('div');
-        ghost.className = 'builder-drag-ghost builder-pointer-ghost';
-        ghost.textContent = label;
+        ghost.className = 'builder-pointer-ghost builder-drag-preview';
+        ghost.dataset.dragPreview = payload.type;
+        if (sourceEl) {
+          const rect = sourceEl.getBoundingClientRect();
+          ghost.style.width = `${Math.round(rect.width)}px`;
+          const clone = sourceEl.cloneNode(true) as HTMLElement;
+          clone.classList.remove('selected');
+          clone.removeAttribute('data-dragging');
+          clone.querySelectorAll(
+            '.builder-floating-toolbar, .builder-resize-handle, '
+            + '.builder-resize-handle-left, .builder-span-badge')
+            .forEach((el) => el.remove());
+          ghost.appendChild(clone);
+        } else {
+          const component = createComponent(payload.type,
+            schema.components);
+          const canvas = document.querySelector(
+            '.builder-canvas[data-drop-list]') as HTMLElement | null;
+          const canvasW = canvas?.getBoundingClientRect().width ?? 720;
+          const span = component.span ?? 12;
+          ghost.style.width = `${Math.round(Math.max(200,
+            Math.min(560, canvasW * span / 12)))}px`;
+          const head = document.createElement('span');
+          head.className = 'builder-drag-preview-label';
+          head.textContent = label;
+          ghost.appendChild(head);
+          const mount = document.createElement('div');
+          ghost.appendChild(mount);
+          ghostRoot = createRoot(mount);
+          ghostRoot.render(
+            <CanvasMock component={component} locale={locale}
+              currentUser={identity.user} />);
+        }
         document.body.appendChild(ghost);
         placeholder = document.createElement('div');
         placeholder.className = 'builder-drop-placeholder';
@@ -768,7 +808,13 @@ export function FormBuilder({
       if (placeholder) {
         placeholder.style.transform =
           `translate(${resolved.left}px, ${resolved.top}px)`;
-        placeholder.style.width = `${resolved.width}px`;
+        placeholder.style.width = ghost
+          ? `${ghost.getBoundingClientRect().width}px`
+          : `${resolved.width}px`;
+        placeholder.style.height = ghost
+          ? `${Math.max(30, Math.min(220,
+            ghost.getBoundingClientRect().height))}px`
+          : '30px';
         placeholder.classList.toggle('invalid', !resolved.valid);
       }
       if (chip) {
@@ -1060,6 +1106,7 @@ export function FormBuilder({
     </Tooltip>
   );
   const popularItems = popularPaletteItems(modelType);
+  const businessItems = businessPaletteItems(modelType);
   const advancedItems = advancedPaletteItems(modelType);
   const popularTypes = new Set(popularItems.map((item) => item.type));
 
@@ -1135,7 +1182,7 @@ export function FormBuilder({
           )}
         </div>
       ) : (
-        <div className={`builder-layout${leftCollapsed ? ' left-collapsed' : ''}`
+        <div className={`builder-layout model-${modelType}${leftCollapsed ? ' left-collapsed' : ''}`
           + `${rightCollapsed ? ' right-collapsed' : ''}`
           + `${showFrames ? ' show-frames' : ''}`}>
           {leftCollapsed ? (
@@ -1201,14 +1248,26 @@ export function FormBuilder({
                 onClick={() => setPaletteMode('basic')}>
                 {tr('formBuilder.basic')}
               </Btn>
+              <Btn variant="ghost" aria-pressed={paletteMode === 'business'}
+                className={`builder-palette-mode-btn${paletteMode === 'business' ? ' active' : ''}`}
+                title={tr('formBuilder.paletteBusinessHint')}
+                onClick={() => setPaletteMode('business')}>
+                {tr('formBuilder.paletteBusiness')}
+              </Btn>
               <Btn variant="ghost" aria-pressed={paletteMode === 'advanced'}
                 className={`builder-palette-mode-btn${paletteMode === 'advanced' ? ' active' : ''}`}
                 title={tr('formBuilder.paletteModeAdvancedHint')}
                 onClick={() => setPaletteMode('advanced')}>
-                {tr('common.advanced')} +{advancedItems.length}
+                {tr('common.advanced')}
+              </Btn>
+              <Btn variant="ghost" aria-pressed={paletteMode === 'custom'}
+                className={`builder-palette-mode-btn${paletteMode === 'custom' ? ' active' : ''}`}
+                title={tr('formBuilder.paletteCustomHint')}
+                onClick={() => setPaletteMode('custom')}>
+                {tr('formBuilder.paletteCustom')}
               </Btn>
             </div>
-            {!paletteQuery.trim() && (
+            {!paletteQuery.trim() && paletteMode === 'basic' && (
               <div className="builder-palette-group builder-palette-popular">
                 <div className="builder-palette-group-title builder-palette-section-title">
                   <span>{tr('formBuilder.popular')}</span>
@@ -1219,27 +1278,48 @@ export function FormBuilder({
                 </div>
               </div>
             )}
-            {/* Nhóm Nâng cao ngay sau Phổ biến: bấm Nâng cao thấy
-                tile mới trong tầm mắt, không chôn cuối palette. */}
+            {/* R44 tab Nghiệp vụ: composite đóng gói sẵn (Hồ sơ,
+                danh sách việc...) tách khỏi Cơ bản cho đỡ rối. */}
+            {!paletteQuery.trim() && paletteMode === 'business' && (
+              <div className="builder-palette-group builder-palette-business">
+                <div className="builder-palette-group-title builder-palette-section-title">
+                  <span>{tr('formBuilder.paletteBusiness')}</span>
+                  <span className="muted">({businessItems.length})</span>
+                </div>
+                <div className="builder-palette-grid">
+                  {businessItems.map(renderPaletteTile)}
+                </div>
+              </div>
+            )}
             {!paletteQuery.trim() && paletteMode === 'advanced' && (
               <div className="builder-palette-group builder-palette-advanced">
                 <div className="builder-palette-group-title builder-palette-section-title">
                   <span>{tr('common.advanced')}</span>
-                  <span className="muted">(+{advancedItems.length})</span>
+                  <span className="muted">({advancedItems.length})</span>
                 </div>
                 <div className="builder-palette-grid">
                   {advancedItems.map(renderPaletteTile)}
                 </div>
               </div>
             )}
-            {PALETTE_GROUPS.map((group) => {
+            {!paletteQuery.trim() && paletteMode === 'custom' && (
+              <div className="builder-custom-empty" role="status">
+                <p>{tr('formBuilder.paletteCustomEmpty')}</p>
+                <p className="muted">
+                  {tr('formBuilder.paletteCustomSearchHint')}
+                </p>
+              </div>
+            )}
+            {(paletteQuery.trim() || paletteMode === 'basic')
+              && PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery, modelType)
                 .filter((item) => paletteGroupOf(item.type) === group.id)
                 // Không tìm kiếm: Phổ biến đã hiện ở trên, thành phần
                 // nâng cao chỉ hiện trong nhóm Nâng cao khi bật chế độ.
                 .filter((item) => paletteQuery.trim()
                   || (!popularTypes.has(item.type)
-                    && !isAdvancedPaletteType(item.type)));
+                    && !isAdvancedPaletteType(item.type)
+                    && !isBusinessPaletteType(item.type)));
               if (items.length === 0) return null;
               // Đang tìm kiếm thì luôn mở nhóm để thấy kết quả.
               const collapsed = !paletteQuery.trim()
@@ -1374,13 +1454,14 @@ export function FormBuilder({
                 }
               }}
             />
-            {/* R42 vùng thả gợi ý đáy giấy: khoảng trống dưới nội
-                dung đọc là chỗ thả có chủ đích (mockup Stitch trang
-                trống), không phải vùng chết; pointer-events none
-                để DnD thả xuyên qua theo điểm gần nhất như cũ. */}
-            {schema.components.length > 0 && (
-              <div className="builder-drop-hint" aria-hidden="true">
-                {tr('formBuilder.dropHint')}
+            {/* R44 (Robert 09:45): bỏ hộp "Kéo thành phần vào đây"
+                thường trực — giấy kết thúc tự nhiên sau nội dung;
+                chỉ báo thả chỉ hiện khi đang kéo (placeholder).
+                Chỉ trang trống hoàn toàn mới có empty state nhỏ. */}
+            {schema.components.length === 0 && (
+              <div className="builder-empty-state" role="status">
+                <span aria-hidden="true">＋</span>
+                <p>{tr('formBuilder.dropHint')}</p>
               </div>
             )}
             </div>
@@ -7081,9 +7162,8 @@ function CanvasMock({ component, locale, currentUser }: {
               <i key={index} style={{ height: `${Math.round(height * 0.3)}px` }} />
             ))}
           </span>
-          <span className="mock-sample-note">
-            {tr('formBuilder.samplePreview')}
-          </span>
+          {/* R44: ghi chú "chỉ xem trước" chỉ còn ở chân bảng
+              mẫu, KPI giữ chip "Dữ liệu mẫu" là đủ nhãn. */}
         </span>
       );
     }
@@ -7113,11 +7193,29 @@ function CanvasMock({ component, locale, currentUser }: {
         </span>
       );
     }
-    case 'record':
+    case 'record': case 'recordSummary': case 'scopeDetail':
+      // R44: composite Hồ sơ hiện đúng thẻ trường sẽ render,
+      // giá trị mẫu có nhãn rõ, không còn icon + nhãn trơ.
       return (
-        <span data-mock className="builder-mock mock-empty-data">
-          <CanonicalIcon action="grid" />
-          <span className="muted">{label}</span>
+        <span data-mock className="builder-mock mock-record-card">
+          <span className="mock-record-head">
+            <strong>{label}</strong>
+            <span className="mock-sample-chip">
+              {tr('formBuilder.sampleData')}
+            </span>
+          </span>
+          <span className="mock-record-grid">
+            <span><small>{tr('formBuilder.sampleRecordCode')}</small>
+              HS-001</span>
+            <span><small>{tr('formBuilder.sampleRecordStatus')}</small>
+              <span className="badge info">
+                {tr('formBuilder.sampleRecordProcessing')}
+              </span></span>
+            <span><small>{tr('formBuilder.sampleRecordBranch')}</small>
+              {tr('formBuilder.sampleRecordBranchValue')}</span>
+            <span><small>{tr('formBuilder.sampleRecordAmount')}</small>
+              250.000.000</span>
+          </span>
         </span>
       );
     case 'kanban': {
@@ -7524,16 +7622,6 @@ function CanvasMock({ component, locale, currentUser }: {
         </MockControl>
       );
     }
-    case 'recordSummary':
-      return (
-        <MockControl kind="record-summary"
-          className="builder-mock mock-chart">
-          <MockPart part="prefix" slot={0} className="mock-input-prefix">
-            <CanonicalIcon action="eye" />
-          </MockPart>
-          <MockPart part="value" slot={1}>{label}</MockPart>
-        </MockControl>
-      );
     case 'mediaViewer':
       return (
         <MockControl kind="media-viewer"
@@ -7606,7 +7694,7 @@ function CanvasMock({ component, locale, currentUser }: {
           </MockPart>
         </MockControl>
       );
-    case 'iframe': case 'pdfViewer': case 'scopeDetail':
+    case 'iframe': case 'pdfViewer':
     case 'validationPanel':
       return (
         <MockControl kind="file" className="builder-mock mock-dashed">

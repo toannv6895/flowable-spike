@@ -161,7 +161,37 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
  * để bấm Nâng cao thấy thay đổi rõ ràng. Tìm kiếm luôn tra toàn bộ
  * palette bất kể chế độ (không giấu kết quả người dùng đang tìm).
  */
-export type PaletteMode = 'basic' | 'advanced';
+export type PaletteMode = 'basic' | 'business' | 'advanced' | 'custom';
+/**
+ * R44 (Robert 09:38): element nghiệp vụ/composite (Hồ sơ, danh
+ * sách việc/hồ sơ/quy trình, vận hành...) không lẫn vào Cơ bản
+ * gây rối — tab Nghiệp vụ riêng; Custom là chỗ cho plugin/tái
+ * sử dụng do user/AI đóng gói sau này (chưa có runtime plugin).
+ * Tìm kiếm vẫn tra toàn bộ palette. Đếm: Page 98 = Phổ biến 12
+ * + Nghiệp vụ 28 + Nâng cao 7 + nhóm thường 41; Form 96 = 12 +
+ * 27 + 8 + 49. Không mất element nào.
+ */
+export const PALETTE_BUSINESS_TYPES: ComponentType[] = [
+  'record', 'recordSummary', 'scopeDetail', 'caseList', 'taskList',
+  'processList', 'queryTable', 'gridData', 'propertyGrid',
+  'dataObjectTable', 'serviceModelTable', 'documentGallery',
+  'pdfViewer', 'attachmentList', 'imageGallery', 'kanban',
+  'calendar', 'savedView', 'activityTimeline', 'approvalChecklist',
+  'importWizard', 'notificationCenter', 'navigationBar',
+  'mediaViewer', 'operationsPanel', 'allocationPanel',
+  'ledgerHistory', 'work-action',
+];
+export function isBusinessPaletteType(type: ComponentType): boolean {
+  return PALETTE_BUSINESS_TYPES.includes(type);
+}
+export function businessPaletteItems(
+  modelType: 'form' | 'page' = 'form',
+): PaletteItem[] {
+  const byType = new Map(paletteFor(modelType).map((item) => [item.type, item]));
+  return PALETTE_BUSINESS_TYPES
+    .map((type) => byType.get(type))
+    .filter((item): item is PaletteItem => Boolean(item));
+}
 export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
   'codeEditor', 'expressionButton', 'serviceButton',
   'userEventListenerButton', 'queryBuilder', 'iframe',
@@ -171,7 +201,7 @@ export const PALETTE_POPULAR_TYPES: Record<'form' | 'page', ComponentType[]> = {
   form: ['text', 'textarea', 'number', 'currency', 'date', 'select',
     'checkbox', 'switch', 'file', 'heading', 'panel', 'button'],
   page: ['heading', 'textDisplay', 'badge', 'datatable', 'kpi', 'chart',
-    'queryTable', 'taskList', 'panel', 'tabs', 'image', 'button'],
+    'list', 'link', 'panel', 'tabs', 'image', 'button'],
 };
 export function isAdvancedPaletteType(type: ComponentType): boolean {
   return PALETTE_ADVANCED_TYPES.includes(type);

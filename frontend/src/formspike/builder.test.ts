@@ -3,6 +3,9 @@ import { collectPayload, formVariables } from './antdAdapter';
 import {
   advancedPaletteItems,
   boundComponents,
+  businessPaletteItems,
+  isBusinessPaletteType,
+  paletteFor,
   buildSimpleCondition,
   collectVariables,
   createComponent,
@@ -683,6 +686,19 @@ describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
     expect(advancedPaletteItems('page')).toHaveLength(7);
     expect(advancedPaletteItems('form').map((item) => item.type))
       .toContain('codeEditor');
+  });
+
+  it('R44 Nghiệp vụ riêng, không lẫn Phổ biến, đủ 98 Page/96 Form', () => {
+    expect(paletteFor('page')).toHaveLength(98);
+    expect(paletteFor('form')).toHaveLength(96);
+    expect(businessPaletteItems('page')).toHaveLength(28);
+    expect(businessPaletteItems('form')).toHaveLength(27);
+    for (const modelType of ['form', 'page'] as const) {
+      expect(popularPaletteItems(modelType)
+        .some((item) => isBusinessPaletteType(item.type))).toBe(false);
+      expect(businessPaletteItems(modelType).map((i) => i.type))
+        .toContain('record');
+    }
   });
 });
 

@@ -7334,3 +7334,78 @@ body.builder-dragging{cursor:grabbing;user-select:none}
 .mock-kpi-bars{width:100%;max-width:190px;margin:2px auto 0}
 .mock-kpi-bars i{display:block;flex:1 1 0;min-width:14px}
 .mock-kpi-row{justify-content:center}
+
+/* UI loop R44 Form/Report len 19: Form heading thanh section danh
+   so 01/02 + hairline nhu mockup Stitch (chi model-form, Page giu
+   tieu de trang), palette/inspector gon lai de hang cuoi/danh sach
+   day khong bi cat nua chung, dem cuoi panel khi cuon het. */
+.builder-layout.model-form .builder-paper{counter-reset:builder-section}
+.builder-layout.model-form .builder-item[data-component-type="heading"]{
+  padding-top:10px;padding-bottom:2px}
+.builder-layout.model-form .builder-item[data-component-type="heading"]
+  .mock-heading{display:flex;align-items:center;gap:10px;width:100%}
+.builder-layout.model-form .builder-item[data-component-type="heading"]
+  .mock-heading::before{counter-increment:builder-section;
+  content:counter(builder-section,decimal-leading-zero);
+  flex:none;font-size:11px;font-weight:750;letter-spacing:.04em;
+  color:var(--ds-primary);padding:2px 8px;border-radius:999px;
+  background:color-mix(in srgb,var(--ds-primary) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--ds-primary) 35%,transparent)}
+.builder-layout.model-form .builder-item[data-component-type="heading"]
+  .mock-heading::after{content:"";flex:1 1 auto;min-width:24px;
+  border-top:1px solid var(--ds-frame)}
+@media (min-width:761px){
+  .ds-btn.builder-palette-tile{height:50px;min-height:50px}
+  .builder-palette-grid{gap:4px}
+  .builder-palette-group{margin-bottom:6px}
+  .ds-btn.builder-palette-group-title{min-height:26px;height:26px}
+}
+.builder-palette{padding-bottom:28px;scroll-padding-bottom:28px}
+.builder-properties{padding-bottom:28px;scroll-padding-bottom:28px}
+.builder-overview .field{margin-bottom:8px}
+.builder-overview-title{margin:2px 0 8px}
+.builder-overview-list-title{margin-top:12px}
+.builder-overview-stat{padding:7px 10px}
+.builder-overview-stat strong{font-size:17px}
+.ds-btn.builder-overview-item{min-height:32px;height:32px}
+.builder-overview-list{padding-bottom:10px}
+.builder-palette-mode{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+.builder-palette-mode button.builder-palette-mode-btn{min-width:0;
+  padding:5px 2px;font-size:12px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.builder-custom-empty{margin:14px 2px;padding:16px 14px;
+  border:1.5px dashed var(--ds-border-mid);border-radius:10px;
+  background:color-mix(in srgb,var(--ds-surface-2) 55%,transparent);
+  font-size:13px;line-height:1.55}
+.builder-custom-empty p{margin:0 0 8px}
+.builder-custom-empty p:last-child{margin-bottom:0;font-size:12px}
+.mock-record-card{display:flex;flex-direction:column;gap:8px;width:100%;
+  padding:10px 12px;border:1px solid var(--ds-frame);border-radius:8px;
+  background:var(--ds-surface);box-sizing:border-box}
+.mock-record-head{display:flex;align-items:center;gap:8px}
+.mock-record-head strong{flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.mock-record-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.mock-record-grid>span{display:flex;flex-direction:column;gap:2px;
+  font-size:13px;font-variant-numeric:tabular-nums}
+.mock-record-grid small{font-size:11px;font-weight:600;
+  color:var(--ds-text-muted);text-transform:uppercase;
+  letter-spacing:.03em}
+/* R44 drag preview chinh xac: ghost la chinh component/mock se
+   render tren canvas, dung span/chieu cao, khong chi nhan chu. */
+.builder-drag-preview{background:var(--ds-surface);
+  border:1px solid var(--ds-primary);border-radius:8px;
+  box-shadow:0 12px 32px rgba(0,0,0,.22);opacity:.94;
+  padding:8px;box-sizing:border-box;overflow:hidden;
+  max-height:220px;pointer-events:none}
+.builder-drag-preview .builder-item{border-color:transparent;
+  background:transparent;box-shadow:none}
+.builder-drag-preview-label{display:block;font-size:12px;
+  font-weight:650;margin-bottom:6px;color:var(--ds-text-muted)}
+.builder-empty-state{margin:48px auto;padding:28px 20px;max-width:340px;
+  text-align:center;color:var(--ds-text-muted);font-size:13px}
+.builder-empty-state span{font-size:26px;line-height:1}
+.builder-empty-state p{margin:8px 0 0}
+.builder-palette-mode button.builder-palette-mode-btn{width:100%;
+  font-size:11.5px;padding:5px 1px;letter-spacing:-.01em}
+.builder-palette-mode{grid-template-columns:.85fr 1.3fr 1.1fr .9fr}
