@@ -98,3 +98,4 @@ com.lowagie	com.github.librepdf:openpdf	report test PDF parse (OpenPDF giu packa
 net.fortuna.ical4j	org.mnode.ical4j:ical4j	RRULE RFC 5545 adapter (schedule, BSD-3-Clause)
 com.lowagie.text	com.github.librepdf:openpdf	report PDF test parse (pre-existing unmapped on main, khai bo sung de generate-poms chay)
 ar.com.fdvs.dj	ar.com.fdvs:DynamicJasper	report table lowering adapter (LGPL-3.0; JasperReports stays pinned 7.1.1)
+io.micrometer.core.instrument	io.micrometer:micrometer-core	L44 audit-failure counter in app ObservabilityConfig

@@ -192,11 +192,11 @@ class OAuthClientSecretWiringTest {
                 + "primary key (tenant_id, client_key, "
                 + "token_hash))");
         SecretLookup legacy = legacyBinding();
+        var devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
+        devEnv.setProperty("TENANT_SECRET_ENCRYPTION_KEY", KEY);
         tenantSecrets = new TenantSecretStoreService(jdbc,
-                new TenantSecretCrypto(new MockEnvironment()
-                        .withProperty(
-                                "TENANT_SECRET_ENCRYPTION_KEY",
-                                KEY), legacy), legacy);
+                new TenantSecretCrypto(devEnv, legacy), legacy);
         revocation = new OAuthTokenRevocationService(jdbc);
         registry = new OAuthClientStoreService(jdbc, revocation);
         BoundSecretResolver bound = new BoundSecretResolver(

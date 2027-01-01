@@ -261,7 +261,8 @@ class SecretScopeP0ResidualTest {
 
     @Test
     void devFallbackLegacyButRegisteredBindingStillEnforced() {
-        var env = new MockEnvironment(); // no profile = dev
+        var env = new MockEnvironment();
+        env.setActiveProfiles("dev"); // L60: dev is explicit
         env.setProperty("sr.secrets.legacy-name", "legacy-marker");
         var props = propsWith(Map.of("tenant-a", Map.of("service-auth",
                 Map.of("payments", binding("secret://legacy-name",

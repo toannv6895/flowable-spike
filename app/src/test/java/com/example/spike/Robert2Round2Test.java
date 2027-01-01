@@ -178,10 +178,19 @@ class Robert2Round2Test {
     @Test
     void pageRejectsPieChartChartWithoutDataAndDuplicateColumns()
             throws Exception {
+        // L25: pie is authorable now; unknown chartType still
+        // rejected, pie without data/datasource still rejected.
         assertThat(pageProblems(
                 "{\"id\":\"c\",\"type\":\"chart\",\"chartType\":\"pie\","
                         + "\"data\":[{\"label\":\"A\",\"value\":1}]}"))
+                        .noneMatch(d -> d.contains("chartType"));
+        assertThat(pageProblems(
+                "{\"id\":\"c\",\"type\":\"chart\",\"chartType\":\"donut\","
+                        + "\"data\":[{\"label\":\"A\",\"value\":1}]}"))
                 .anyMatch(d -> d.contains("chartType"));
+        assertThat(pageProblems(
+                "{\"id\":\"c\",\"type\":\"chart\",\"chartType\":\"pie\"}"))
+                .anyMatch(d -> d.contains("Chart requires"));
         assertThat(pageProblems(
                 "{\"id\":\"c\",\"type\":\"chart\",\"chartType\":\"bar\"}"))
                 .anyMatch(d -> d.contains("Chart requires"));
