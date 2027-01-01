@@ -318,13 +318,39 @@ export function cardCta(
     ? 'previewUpgrade' : 'previewInstall';
 }
 
+/** Số đếm theo locale: 999999 -> 999.999 (vi) / 999,999 (en). */
+export function formatCount(
+  value: number,
+  locale: TemplateLocale,
+): string {
+  return new Intl.NumberFormat(
+    locale === 'vi' ? 'vi-VN' : 'en-US',
+  ).format(value);
+}
+
+/**
+ * Tên gói phụ thuộc để hiện: nhãn catalog trước; gói không có trong
+ * catalog thì dạng đọc được của mã, không hiện mã thô dep-b/fin_…
+ */
+export function dependencyLabel(
+  templateKey: string,
+  catalog: RecordTemplateSummary[],
+  locale: TemplateLocale,
+): string {
+  const found = catalog.find((t) => t.templateKey === templateKey);
+  return found
+    ? localized(found.labels, locale)
+    : humanizeKey(templateKey);
+}
+
 /** Footer card cố định hai chỉ số mọi trạng thái/locale để so sánh. */
 export function cardFooter(
   summary: RecordTemplateSummary,
   locale: TemplateLocale,
 ): string {
-  return `${summary.screenCount ?? 0} ${
-    templateText(locale, 'screens')} · ${summary.typeCount} ${
+  return `${formatCount(summary.screenCount ?? 0, locale)} ${
+    templateText(locale, 'screens')} · ${
+    formatCount(summary.typeCount, locale)} ${
     templateText(locale, 'types')}`;
 }
 

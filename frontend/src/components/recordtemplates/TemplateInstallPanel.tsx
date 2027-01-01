@@ -10,6 +10,9 @@ import { ApiError, type Identity } from '../../api/types';
 import { Btn, CheckboxField, TextField } from '../../ui';
 import {
   canInstall,
+  dependencyLabel,
+  formatCount,
+  humanizeKey,
   groupPreviewItems,
   hasVietnameseDiacritics,
   installedByLabel,
@@ -145,10 +148,8 @@ export function TemplateInstallPanel({
   const showInstall = installAllowed
     && (!installedLatest || suffix.trim() !== '');
 
-  const labelOf = (templateKey: string) => {
-    const found = catalog.find((t) => t.templateKey === templateKey);
-    return found ? localized(found.labels, locale) : templateKey;
-  };
+  const labelOf = (templateKey: string) =>
+    dependencyLabel(templateKey, catalog, locale);
 
   const run = async (mode: 'preview' | 'install' | 'rollback') => {
     setBusy(mode);
@@ -340,7 +341,7 @@ export function TemplateInstallPanel({
           {contents.filter(([count]) => count > 0)
             .map(([count, label]) => (
               <li key={label}>
-                <strong>{count}</strong>
+                <strong>{formatCount(count, locale)}</strong>
                 {label}
               </li>
             ))}
@@ -417,7 +418,7 @@ export function TemplateInstallPanel({
             && !(installedLatest && suffix.trim() === '') && (
             <CheckboxField
               label={templateText(locale, 'includeSample',
-                summary.sampleRowCount)}
+                formatCount(summary.sampleRowCount, locale))}
               checked={includeSample}
               disabled={busy !== null}
               onChange={(event) =>
@@ -438,6 +439,8 @@ export function TemplateInstallPanel({
               aria-expanded={showOptions}
               onClick={() => setShowOptions((open) => !open)}>
               {templateText(locale, 'options')}
+              <span className="mkt-options__chev"
+                aria-hidden="true" />
             </Btn>
           </div>
           {showOptions && (
@@ -533,7 +536,7 @@ export function TemplateInstallPanel({
               <div key={group.kind} className="mkt-preview-group">
                 <h5>
                   {itemKindLabel(group.kind, locale)
-                    || group.kind}
+                    || humanizeKey(group.kind)}
                   {' · '}{group.items.length}
                 </h5>
                 <ul className="mkt-preview-items">
@@ -683,9 +686,6 @@ export function TemplateInstallPanel({
       {canPreview && (
         <section className="mkt-detail__section">
           <h4>{templateText(locale, 'history')}</h4>
-          <p className="mkt-reason">
-            {templateText(locale, 'historyNote')}
-          </p>
           {historyError ? (
             <p className="mkt-reason" role="alert">
               {templateText(locale, 'historyError')}

@@ -14,6 +14,7 @@ import { Btn, Chip, SelectField, TextField } from '../../ui';
 import {
   cardCta,
   cardFooter,
+  dependencyLabel,
   filterTemplates,
   localized,
   missingDependencies,
@@ -430,14 +431,10 @@ export function TemplateGalleryPanel({
                       {missing.length > 0 && (
                         <span className="mkt-badge mkt-badge--warning">
                           {templateText(locale, 'needsDependency',
-                            missing.map((dep) => {
-                              const found = templates.find(
-                                (t) => t.templateKey
-                                  === dep.templateKey);
-                              return found
-                                ? localized(found.labels, locale)
-                                : dep.templateKey;
-                            }).join(', '))}
+                            missing.map((dep) =>
+                              dependencyLabel(
+                                dep.templateKey, templates, locale),
+                            ).join(', '))}
                         </span>
                       )}
                       {(template.installedCloneSuffixes?.length
@@ -495,14 +492,15 @@ export function TemplateGalleryPanel({
             </ul>
           )}
         </div>
-
         {canScrollMore && current && (
           <span className="mkt__scroll-cue" aria-hidden="true">
             {templateText(locale, 'scrollMore')} ↓
           </span>
         )}
+
         {current && (
-        <div ref={detailRef} style={{ minHeight: 0, display: 'flex' }}>
+        <div ref={detailRef} className="mkt__detail-wrap"
+          style={{ minHeight: 0, display: 'flex' }}>
           {current ? (
             <TemplateInstallPanel
               key={current.templateKey}
