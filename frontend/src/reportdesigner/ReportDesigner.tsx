@@ -400,6 +400,7 @@ export default function ReportDesigner({
     useState<Set<string>>(new Set());
   const [dropBandKey, setDropBandKey] = useState<string | null>(null);
   const [dropElementKey, setDropElementKey] = useState<string | null>(null);
+  const [dropColRatio, setDropColRatio] = useState<number | null>(null);
   const [dropStatus, setDropStatus] = useState("");
   const [designerNotice, setDesignerNotice] =
     useState<string | null>(null);
@@ -4019,6 +4020,14 @@ export default function ReportDesigner({
                               e.preventDefault();
                               e.stopPropagation();
                               setDropElementKey(element.key);
+                              if (element.type === "TABLE") {
+                                const r = e.currentTarget
+                                  .getBoundingClientRect();
+                                setDropColRatio(r.width
+                                  ? Math.min(1, Math.max(0,
+                                    (e.clientX - r.left) / r.width))
+                                  : null);
+                              }
                             }}
                             onDragLeave={() => setDropElementKey((k) =>
                               k === element.key ? null : k)}
@@ -4157,6 +4166,16 @@ export default function ReportDesigner({
                             <span className="rd-element-body">
                               {renderElementBody(element)}
                             </span>
+                            {dropElementKey === element.key
+                              && element.type === "TABLE"
+                              && dropColRatio !== null && (
+                              <span className="rd-drop-col-indicator"
+                                aria-hidden
+                                style={{ left: `${dropColRatio * 100}%` }}>
+                                <span>{t(
+                                  'reportDesigner.dropColumnHere')}</span>
+                              </span>
+                            )}
                             {isPrimary && selection.length === 1
                               && element.type === "TABLE"
                               && element.table && !locked && (
