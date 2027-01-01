@@ -313,6 +313,38 @@ class ReportElementRealRegressionTest {
     }
 
     @Test
+    void nativeTableEmptyRowsPrintNoDataBand() throws Exception {
+        // R85: native table main datasource is one empty row, so
+        // the NO_DATA section alone never fired on empty data.
+        Map<String, Object> column = new LinkedHashMap<>();
+        column.put("key", "region");
+        column.put("label", "Vùng");
+        column.put("width", mm(80));
+        column.put("expression", ref("FIELD", "region"));
+        Map<String, Object> table = el("tbl", "TABLE", 0, 0, 186, 30,
+                Map.of("table", Map.of("repeatHeader", true,
+                        "columns", List.of(column))));
+        Map<String, Object> def = def(List.of(
+                band("title", "TITLE", 14, List.of(
+                        el("t", "TEXT", 0, 0, 120, 8,
+                                Map.of("text", "CRM RỖNG")))),
+                band("detail", "DETAIL", 34, List.of(table)),
+                band("nodata", "NO_DATA", 14, List.of(
+                        el("n", "TEXT", 0, 0, 140, 8, Map.of(
+                                "text", "KHÔNG CÓ KHÁCH HÀNG")))),
+                band("pageFooter", "PAGE_FOOTER", 8, List.of(
+                        el("f", "TEXT", 0, 0, 80, 6,
+                                Map.of("text", "Chân trang CRM"))))));
+        String empty = text(renderer.fill(def, List.of(), Map.of()));
+        assertTrue(empty.contains("KHÔNG CÓ KHÁCH HÀNG"), empty);
+        assertTrue(empty.contains("CRM RỖNG"), empty);
+        assertTrue(empty.contains("Chân trang CRM"), empty);
+        String filled = text(renderer.fill(def, rows(), Map.of()));
+        assertFalse(filled.contains("KHÔNG CÓ KHÁCH HÀNG"), filled);
+        assertTrue(filled.contains("Bắc"), filled);
+    }
+
+    @Test
     void barcodeQrStrictAndSchemaContract() throws Exception {
         Map<String, Object> def = def(List.of(
                 band("title", "TITLE", 30, List.of(

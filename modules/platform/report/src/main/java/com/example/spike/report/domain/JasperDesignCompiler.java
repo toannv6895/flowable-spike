@@ -7416,6 +7416,7 @@ public final class JasperDesignCompiler {
         JasperDesign design = ctx.design();
         List<Map<String, Object>> bands = list(definition.get("bands"));
         boolean detailSeen = false;
+        JRDesignBand noDataBand = null;
         activateNativeTable(nativeTableElements(definition).get(0));
         for (Map<String, Object> band : bands) {
             String type = str(band.get("type"));
@@ -7441,8 +7442,13 @@ public final class JasperDesignCompiler {
                     applySummaryKeep(ctx, mergedSummary, band);
                     design.setSummary(mergedSummary);
                 }
-                case "NO_DATA" -> design.setNoData(
-                        nativeBand(ctx, band));
+                // R85: native main datasource is one empty row,
+                // so Jasper's NO_DATA section never fires when
+                // the table dataset is empty. Lower NO_DATA to a
+                // trailing detail band gated on the renderer
+                // total-rows parameter instead; title/footer and
+                // summary keep printing around it.
+                case "NO_DATA" -> noDataBand = nativeBand(ctx, band);
                 case "DETAIL" -> {
                     detailSeen = true;
                     // S5: one JR band per authored element.
@@ -7473,6 +7479,15 @@ public final class JasperDesignCompiler {
                 default -> throw new IllegalArgumentException(
                         "Loại dải không hỗ trợ: " + band.get("type"));
             }
+        }
+        if (noDataBand != null) {
+            noDataBand.setPrintWhenExpression(expression(
+                    "$P{" + TOTAL_ROWS_PARAMETER + "} != null"
+                            + " && $P{" + TOTAL_ROWS_PARAMETER
+                            + "}.intValue() == 0"));
+            ((JRDesignSection) design.getDetailSection())
+                    .addBand(noDataBand);
+            detailSeen = true;
         }
         if (!detailSeen) {
             // Table(s) may live in title/summary bands (mục A);
