@@ -1804,8 +1804,14 @@ public final class JasperDesignCompiler {
                     ctx.definition()).get(str(element.get("key")));
             if (tocEntry != null
                     && str(tocEntry.get("label")) != null) {
+                // Anchor names must be ASCII-safe: the raw
+                // Vietnamese label ("Tổng quan") made the HTML
+                // exporter refuse the whole export
+                // (checkHrefAllowed). Slug + element key stays
+                // readable in the PDF outline and unique.
                 bookmark = Map.of("anchor",
-                        str(tocEntry.get("label")),
+                        tocAnchorName(str(tocEntry.get("label")),
+                                str(element.get("key"))),
                         "level", tocEntry.get("level") instanceof Number
                                 ? tocEntry.get("level") : 1);
             }
@@ -2250,13 +2256,15 @@ public final class JasperDesignCompiler {
                         if (level == 1) {
                             line.setBold(true);
                         }
-                        // Clickable TOC: local anchor named by
-                        // the entry label, set as bookmark on
-                        // the anchored element (see wrapper).
+                        // Clickable TOC: local anchor slug set
+                        // as bookmark on the anchored element
+                        // (see wrapper); raw label hrefs are
+                        // refused by the HTML exporter.
                         line.setHyperlinkType(
                                 HyperlinkTypeEnum.LOCAL_ANCHOR);
                         line.setHyperlinkAnchorExpression(
-                                expression(literal(label)));
+                                expression(literal(tocAnchorName(
+                                        label, anchor))));
                     }
                     group.accept(line);
                     lineY += lineHeight;
@@ -6273,6 +6281,35 @@ public final class JasperDesignCompiler {
             }
         }
         return out;
+    }
+
+    /**
+     * ASCII-safe TOC anchor name: transliterated label slug
+     * plus the anchored element key (uniqueness). Authored
+     * bookmark anchors are validator-checked ASCII; the
+     * TOC-derived name must meet the same bar or HTML export
+     * refuses Vietnamese labels outright.
+     */
+    public static String tocAnchorName(String label,
+                                       String anchorKey) {
+        String slug = label == null ? "" : java.text.Normalizer
+                .normalize(label, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd').replace('Đ', 'D')
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        // HTML exporter also refuses over-long hrefs; the
+        // element key suffix keeps the capped slug unique.
+        if (slug.length() > 48) {
+            slug = slug.substring(0, 48).replaceAll("-+$", "");
+        }
+        String key = anchorKey == null ? ""
+                : anchorKey.replaceAll("[^A-Za-z0-9_-]+", "-");
+        if (slug.isEmpty()) {
+            return "toc-" + key;
+        }
+        return key.isEmpty() ? slug : slug + "-" + key;
     }
 
     /** Background watermark band (page.watermark / forced sample mark). */

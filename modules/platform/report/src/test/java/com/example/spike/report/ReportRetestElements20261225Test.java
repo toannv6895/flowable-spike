@@ -235,9 +235,21 @@ class ReportRetestElements20261225Test {
         assertEquals(List.of(), codes(def));
         for (JasperReportRenderer.Format format
                 : JasperReportRenderer.Format.values()) {
+            if (format == JasperReportRenderer.Format.CSV) {
+                // CSV is a data export: the chart image is not
+                // CSV data, the detail row is. Content oracle
+                // instead of a byte threshold (BOM + one short
+                // row is exactly 10 bytes; empty is BOM only).
+                String csv = new String(renderer.render(def, rows(),
+                        Map.of(), format),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(csv.contains("Bắc"), "CSV detail row: " + csv);
+                assertTrue(renderer.render(def, List.of(), Map.of(),
+                        format).length >= 3, "CSV empty BOM");
+                continue;
+            }
             int minBytes = format
-                    == JasperReportRenderer.Format.CSV
-                    || format == JasperReportRenderer.Format.TEXT
+                    == JasperReportRenderer.Format.TEXT
                     ? 10 : 1_000;
             assertTrue(renderer.render(def, rows(), Map.of(), format).length
                     > minBytes, format.name());

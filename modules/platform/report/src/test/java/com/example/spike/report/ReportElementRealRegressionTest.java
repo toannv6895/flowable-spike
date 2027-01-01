@@ -260,7 +260,14 @@ class ReportElementRealRegressionTest {
         String printed = text(renderer.fill(def, rows(), Map.of()));
         assertTrue(printed.contains("Tổng quan"), printed);
         assertTrue(printed.contains("Trong khung"), printed);
-        assertTrue(printed.contains("BẢN THỬ"), printed);
+        // Watermark prints as a diagonal raster (case04
+        // preview/print parity), not as print text.
+        boolean watermarkRaster = renderer.fill(def, rows(), Map.of())
+                .getPages().stream()
+                .flatMap(page -> page.getElements().stream())
+                .anyMatch(e -> e instanceof
+                        net.sf.jasperreports.engine.JRPrintImage);
+        assertTrue(watermarkRaster, "watermark raster missing");
         for (JasperReportRenderer.Format format
                 : JasperReportRenderer.Format.values()) {
             byte[] bytes = renderer.render(def, rows(), Map.of(),
