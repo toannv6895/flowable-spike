@@ -1165,6 +1165,37 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
     return label.length > maxChars
       ? `${label.slice(0, maxChars - 1)}…` : label;
   };
+  if (c.chartType === 'pie' && points.length > 0) {
+    // L25: pie là chartType hợp lệ (schema/registry/legacy block) —
+    // runtime hợp nhất phải vẽ tròn như BlockChart, không lặng lẽ
+    // thành cột. Giá trị âm/không hữu hạn kẹp 0 cho góc quét.
+    const slices = points.map((point) => ({
+      ...point, value: Math.max(0, point.value),
+    }));
+    const total = slices.reduce((a, point) => a + point.value, 0) || 1;
+    let acc = 0;
+    const colors = DS_TOKENS.chart;
+    const gradient = slices.map((point, index) => {
+      const start = (acc / total) * 360;
+      acc += point.value;
+      const end = (acc / total) * 360;
+      return `${colors[index % colors.length]} ${start}deg ${end}deg`;
+    });
+    return (
+      <AntdLocale locale={props.locale}>
+      <Card size="small" title={resolveLabel(c.label, props.locale)}>
+        <Space align="center" size={16}>
+          <div aria-label={tr('form.pieChart')} style={{
+            width: 140, height: 140, borderRadius: '50%',
+            background: `conic-gradient(${gradient.join(',')})`,
+          }} />
+          <div>{points.map((point) => (
+            <div key={point.label}>{point.label}: {point.value}</div>))}</div>
+        </Space>
+      </Card>
+      </AntdLocale>
+    );
+  }
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>

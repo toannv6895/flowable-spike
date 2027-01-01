@@ -2284,6 +2284,42 @@ function WorkActionProps({ identity, component, onPatch }: {
   );
 }
 
+/** scopeDetail (L25): scopeType/scopeFormKey/columns runtime đọc thật
+ *  (AntdDisplay ScopeDetailView) nên panel phải sửa được, không chỉ
+ *  qua JSON. Cột trống = suy từ biểu mẫu phạm vi lúc runtime. */
+function ScopeDetailEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  return (
+    <div>
+      <div className="grid-2">
+        <div className="field">
+          <label>{tr('formBuilder.scopeType')}</label>
+          <SelectField aria-label={tr('formBuilder.scopeType')}
+            value={component.scopeType ?? 'none'}
+            onChange={(e) => onPatch({
+              scopeType: e.target.value as FormComponent['scopeType'],
+            })}>
+            <option value="none">{tr('formBuilder.scopeNone')}</option>
+            <option value="case">{tr('common.case')}</option>
+            <option value="process">{tr('common.process')}</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label>{tr('formBuilder.scopeFormKey')}</label>
+          <TextField aria-label={tr('formBuilder.scopeFormKey')}
+            value={component.scopeFormKey ?? ''}
+            onChange={(e) => onPatch({
+              scopeFormKey: e.target.value.trim() || undefined,
+            })} />
+        </div>
+      </div>
+      <ColumnsEditor component={component} onPatch={onPatch} />
+    </div>
+  );
+}
+
 /** Datasource page hợp nhất: type + key + parameters bind {{...}} + cột. */
 function PageDatasourceEditor({ identity, component, onPatch }: {
   identity: Identity;
@@ -2446,7 +2482,9 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
         <ColumnsEditor component={component} onPatch={onPatch} />
       )}
       <div className="grid-2">
-        <CheckboxField className="builder-check" label={tr('common.exportCSV')} checked={Boolean(component.exportCsv)} onChange={(e) => onPatch({ exportCsv: e.target.checked || undefined })} />
+        {component.type === 'datatable' && (
+          <CheckboxField className="builder-check" label={tr('common.exportCSV')} checked={Boolean(component.exportCsv)} onChange={(e) => onPatch({ exportCsv: e.target.checked || undefined })} />
+        )}
         {component.type !== 'datatable' && (
           <div className="field"><label>{tr('formBuilder.pollingS')}</label>
             <TextField type="number" min={0} max={3600} step={5}
@@ -3894,7 +3932,7 @@ function PropertyPanel({ query, identity, locale, component, components, variabl
     display,
     hasDatasource: hasDatasource || hasPageDatasource
       || supportsRecordBinding(component.type)
-      || ['kanban', 'calendar', 'allocationPanel']
+      || ['kanban', 'calendar', 'allocationPanel', 'scopeDetail']
         .includes(component.type),
     supportsStyle: supportsStyle(component.type),
   });
@@ -4366,7 +4404,9 @@ function PropertyPanel({ query, identity, locale, component, components, variabl
           <AllocationPanelEditor component={component}
             onPatch={onPatch} />
         )}
-        {component.type !== 'record' && (hasPageDatasource ? (
+        {component.type === 'scopeDetail' ? (
+          <ScopeDetailEditor component={component} onPatch={onPatch} />
+        ) : component.type !== 'record' && (hasPageDatasource ? (
           <PageDatasourceEditor identity={identity} component={component}
             onPatch={onPatch} />
         ) : hasDatasource ? (
@@ -6745,6 +6785,7 @@ function ChartEditor({ component, onPatch }: {
         })}>
         <option value="bar">{tr('formBuilder.bar')}</option>
         <option value="line">{tr('formBuilder.line')}</option>
+        <option value="pie">{tr('formBuilder.pie')}</option>
       </SelectField>
       {data.map((point, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
