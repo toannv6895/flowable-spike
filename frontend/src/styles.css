@@ -8030,3 +8030,19 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .builder-prop-section-body>.matrix-props,
 .builder-prop-section-body>[data-testid="rating-props"],
 .builder-prop-section-body>[data-testid="dynamic-props"]{order:11}
+
+/* R68 canvas/DnD polish cuối: học app có sẵn trước, so cùng
+   textbox/textblock — SurveyJS outline cam ôm khối nhãn+input,
+   Appsmith thẻ tên + tay nắm, Retool nhãn tên + menu ba chấm,
+   Webflow/EComposer outline ôm sát + toolbar góc trên trái,
+   Notion grip sáu chấm ngoài mép trái, Eleken ghost lift +
+   placeholder sáng, Figma tay nắm cạnh. Chốt: outline ôm sát
+   offset 1px (trước 3px trông như panel bao), padding gọn,
+   toolbar căn trái, grip ra ngoài không đè nhãn. */
+.builder-item{padding:4px 6px}
+.builder-item.selected{outline:1.5px solid var(--ds-primary);outline-offset:1px}
+.builder-item:hover:not(.selected){outline:1px solid var(--ds-accent-soft);outline-offset:1px}
+.builder-item:focus-visible{outline:1.5px solid var(--ds-primary);outline-offset:1px}
+.builder-floating-toolbar{left:0;right:auto;top:-32px}
+.builder-item::before{left:-13px}
+.builder-drop-placeholder{background:color-mix(in srgb,var(--ds-primary) 6%,transparent)}
