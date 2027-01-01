@@ -8380,3 +8380,28 @@ body.builder-dragging .builder-grid-column{
   padding:0 4px}
 .builder-toolbar-name small{display:none}
 .builder-toolbar-grip{padding:0 1px;font-size:12px}
+
+/* R77 FormEngine left/right/device chọn lọc (Robert 19:40):
+   left Components/Tree/Settings, right properties theo
+   component, device desktop/tablet/mobile khung giữa. */
+.builder-device-switch{display:inline-flex;align-items:center;gap:1px;
+  padding:2px;border-radius:999px;background:var(--ds-surface-2,#eef6f3)}
+.builder-device-switch button{border-radius:999px}
+.builder-device-width{font-size:11px;font-weight:600;color:var(--ds-text-muted);
+  padding:0 7px 0 4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.builder-left-tabs{display:flex;align-items:center}
+.builder-left-settings{margin-left:auto;min-width:32px}
+.builder-palette .builder-search-row{position:sticky;top:0;z-index:5;
+  background:var(--ds-surface,#fff);padding:2px 0 6px}
+.builder-properties>h3{position:sticky;top:0;z-index:5;
+  background:var(--ds-surface,#fff);padding:2px 0 6px}
+.builder-paper.device-tablet,.builder-paper.device-mobile{
+  margin-inline:auto;box-shadow:0 12px 36px rgba(15,60,55,.16);
+  border:1px solid var(--ds-frame)}
+.builder-paper.device-mobile{border-radius:20px;padding-inline:14px}
+.builder-paper.device-mobile .builder-canvas{
+  grid-template-columns:minmax(0,1fr)!important;row-gap:14px}
+.builder-paper.device-mobile .builder-canvas>.builder-item{
+  flex:1 1 100%!important;width:100%!important;max-width:100%}
+.builder-paper.device-mobile .builder-item-label{text-align:left!important}
+.builder-paper.device-tablet .builder-canvas{row-gap:16px}

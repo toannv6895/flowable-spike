@@ -1687,6 +1687,8 @@ export function FormBuilder({
           <DsIconBtn label={tr('formBuilder.undoCtrlZ')} disabled={historyCounts.undo === 0} onClick={undo} icon={<UndoOutlined />} dataIcon="undo" />
           <DsIconBtn label={tr('formBuilder.redoCtrlY')} disabled={historyCounts.redo === 0} onClick={redo} icon={<RedoOutlined />} dataIcon="redo" />
           <span className="builder-topbar-sep" aria-hidden />
+          <span className="builder-device-switch" role="group"
+            aria-label="Desktop Tablet Mobile" data-device={previewDevice}>
           {([['desktop', 'Desktop', <DesktopOutlined key="d" />],
              ['tablet', 'Tablet', <TabletOutlined key="t" />],
              ['mobile', 'Mobile', <MobileOutlined key="m" />]] as const)
@@ -1694,6 +1696,10 @@ export function FormBuilder({
               <DsIconBtn key={id} label={label} active={previewDevice === id}
                 onClick={() => setPreviewDevice(id)} icon={icon} dataIcon={`domain:device-${id}`} />
             ))}
+          <span className="builder-device-width" aria-hidden>
+            {previewDevice === 'mobile' ? '390' : previewDevice === 'tablet' ? '640' : '12 cột'}
+          </span>
+          </span>
           <span className="builder-topbar-sep" aria-hidden />
           <DsIconBtn label={previewMode ? tr('formBuilder.backToEditing') : tr('common.preview')}
             active={previewMode} onClick={() => setPreviewMode((v) => !v)} icon={previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />} dataIcon={previewMode ? 'eyeOff' : 'eye'} />
@@ -1737,6 +1743,7 @@ export function FormBuilder({
             <div className="builder-left-tabs" role="tablist" aria-label={tr('formBuilder.paletteOrStructureTree')}>
               <Btn variant="ghost" role="tab" aria-selected={leftTab === 'palette'} className={`builder-left-tab${leftTab === 'palette' ? ' active' : ''}`} onClick={() => setLeftTab('palette')}>{tr('formBuilder.palette')}</Btn>
               <Btn variant="ghost" role="tab" aria-selected={leftTab === 'tree'} className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`} onClick={() => setLeftTab('tree')}>{tr('formBuilder.tree')}</Btn>
+              <Btn variant="ghost" className="builder-left-tab builder-left-settings" aria-label={tr('formBuilder.formSettings')} title={tr('formBuilder.formSettings')} onClick={() => setSettingsOpen(true)}><SettingOutlined aria-hidden /></Btn>
             </div>
             {leftTab === 'tree' ? (
               <div className="builder-tree">
