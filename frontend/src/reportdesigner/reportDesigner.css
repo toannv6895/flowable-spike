@@ -2190,3 +2190,9 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-outline-item:hover{background:var(--ds-surface-2)}
 .rd-outline-label{flex:1;min-width:0;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+
+/* UI loop R42 visible-first: nut Lap trang full-width khong lap
+   nhan trai trung chu; outline item cao hon de inspector day viec. */
+.rd-row:has(.rd-fit-btn){grid-template-columns:minmax(0,1fr)}
+.rd-row:has(.rd-fit-btn)>span:first-child{display:none}
+.rd-outline-item{min-height:36px}

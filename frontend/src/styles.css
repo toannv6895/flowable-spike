@@ -7243,3 +7243,47 @@ body.builder-dragging{cursor:grabbing;user-select:none}
   margin:6px 0}
 .builder-palette-advanced{border:none!important;background:transparent!important;
   box-shadow:none!important}
+
+/* UI loop R42 visible-first theo mockup Stitch: tab inspector luoi
+   4 cot het cat "Hien th...", tile palette nhan 2 dong het
+   ellipsis, vung tha net dut day giay, the tom tat inspector,
+   heading/KPI focal ro hon. Giu DnD + element phang R36-R38. */
+.builder-properties .builder-prop-tabs{display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
+  overflow:visible;padding-bottom:8px}
+.builder-properties button.builder-prop-tab{flex:none;min-width:0;
+  padding:5px 2px;font-size:12px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;border-radius:6px}
+.builder-properties button.builder-prop-tab.active{
+  background:color-mix(in srgb,var(--ds-primary) 14%,transparent);
+  color:var(--ds-primary);font-weight:650}
+@media (min-width:761px){
+  .ds-btn.builder-palette-tile{height:56px;min-height:56px;
+    padding:5px 2px;gap:2px}
+  .builder-palette-tile-icon{font-size:17px}
+  .builder-palette-tile-label{white-space:normal;
+    display:-webkit-box;-webkit-line-clamp:2;
+    -webkit-box-orient:vertical;overflow:hidden;
+    font-size:11px;line-height:13px;max-width:100%}
+}
+.builder-drop-hint{margin:14px 6px 4px;padding:18px 12px;
+  border:1.5px dashed var(--ds-border-mid);border-radius:10px;
+  text-align:center;font-size:12.5px;font-weight:550;
+  color:var(--ds-text-muted);pointer-events:none;
+  background:color-mix(in srgb,var(--ds-surface-2) 55%,transparent)}
+.builder-overview-stats{display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;
+  margin:12px 0 4px}
+.builder-overview-stat{display:flex;flex-direction:column;gap:1px;
+  padding:9px 10px;border:1px solid var(--ds-frame);border-radius:8px;
+  background:var(--ds-surface-2)}
+.builder-overview-stat strong{font-size:19px;line-height:1.15;
+  color:var(--ds-primary);font-variant-numeric:tabular-nums}
+.builder-overview-stat span{font-size:11px;font-weight:600;
+  letter-spacing:.03em;text-transform:uppercase;
+  color:var(--ds-text-muted)}
+.ds-btn.builder-overview-item{min-height:38px;height:38px}
+.builder-overview-item-type{padding:1px 7px;border-radius:999px;
+  background:var(--ds-surface-2);border:1px solid var(--ds-frame)}
+.builder-item .mock-heading{font-size:19px;letter-spacing:-.01em}
+.builder-item .mock-kpi{color:var(--ds-primary)}

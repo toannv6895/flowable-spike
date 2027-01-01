@@ -2404,7 +2404,7 @@ export default function ReportDesigner({
           </Button>
         </Dropdown>
       </div>
-      <ScrollCue className="rd-panel-body"
+      <ScrollCue chip={false} className="rd-panel-body"
         label={t('reportDesigner.elementsTab')}>
       {catalogEntries.length === 0 && (
         <div className="rd-empty">
@@ -2465,7 +2465,7 @@ export default function ReportDesigner({
   );
 
   const dataPanel = (
-    <ScrollCue className="rd-panel-body"
+    <ScrollCue chip={false} className="rd-panel-body"
       label={t('reportDesigner.data')}>
       <div className="rd-group-title">{t('reportDesigner.realSourceRecordType')}</div>
       {dataSources.length > 0 ? (
@@ -3105,7 +3105,7 @@ export default function ReportDesigner({
           value={structureQuery}
           onChange={(e) => setStructureQuery(e.target.value)} />
       </div>
-      <ScrollCue className="rd-panel-body"
+      <ScrollCue chip={false} className="rd-panel-body"
         label={t('reportDesigner.structure')}>
       <div className="rd-tree" role="tree" aria-label={t('reportDesigner.reportStructure')}
         onKeyDown={(e) => {
@@ -3336,7 +3336,7 @@ export default function ReportDesigner({
   );
 
   const templatesPanel = (
-    <ScrollCue className="rd-panel-body"
+    <ScrollCue chip={false} className="rd-panel-body"
       label={t('reportDesigner.templatesTab')}>
       {(Object.keys(TEMPLATE_LABEL) as TemplateKey[]).map((key) => (
         <button key={key} type="button" className="rd-template"
@@ -3403,7 +3403,7 @@ export default function ReportDesigner({
   );
 
   const sourcePanel = onValidateSource && onApplySource ? (
-    <ScrollCue className="rd-panel-body"
+    <ScrollCue chip={false} className="rd-panel-body"
       label={t('reportDesigner.source')}>
       {sourceHash === null ? (
         <div className="rd-empty">
@@ -7744,6 +7744,7 @@ export default function ReportDesigner({
           ]} />
         {propRow(t('reportDesigner.fitToPage'), (
           <Button size="small" block disabled={locked}
+            className="rd-fit-btn"
             aria-label={t('reportDesigner.fitToPage')}
             onClick={() => emit(fitContentToPage(value))}>
             {t('reportDesigner.fitToPage')}

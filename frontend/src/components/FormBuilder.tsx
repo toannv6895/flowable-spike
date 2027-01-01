@@ -1374,6 +1374,15 @@ export function FormBuilder({
                 }
               }}
             />
+            {/* R42 vùng thả gợi ý đáy giấy: khoảng trống dưới nội
+                dung đọc là chỗ thả có chủ đích (mockup Stitch trang
+                trống), không phải vùng chết; pointer-events none
+                để DnD thả xuyên qua theo điểm gần nhất như cũ. */}
+            {schema.components.length > 0 && (
+              <div className="builder-drop-hint" aria-hidden="true">
+                {tr('formBuilder.dropHint')}
+              </div>
+            )}
             </div>
             </div>
             {/* Footer trạng thái ít chữ dưới canvas (combo dock
@@ -1688,6 +1697,17 @@ export function FormBuilder({
 }
 
 
+/** Đếm trường bắt buộc đệ quy cho thẻ tóm tắt tổng quan R42. */
+function countRequired(components: FormComponent[]): number {
+  return components.reduce((sum, component) => sum
+    + (component.required ? 1 : 0)
+    + countRequired(component.components ?? [])
+    + countRequired(component.detailComponents ?? [])
+    + sectionListOf(component).reduce(
+      (inner, section) => inner + countRequired(section.components), 0),
+  0);
+}
+
 /** Đếm thành phần đệ quy (kể cả trong khung/bảng/thẻ) cho tổng quan. */
 function countComponents(components: FormComponent[]): number {
   return components.reduce((sum, component) => sum + 1
@@ -1758,6 +1778,25 @@ function FormOverviewPanel({ schema, isPage, locale, onPatch,
         onChange={(event) => onPatch({
           favorite: event.target.checked || undefined,
         })} />
+      {/* R42 thẻ tóm tắt: inspector có việc thật thay đáy trống,
+          số đếm từ schema thật, ít chữ. */}
+      <div className="builder-overview-stats" aria-label={tr(
+        isPage ? 'formBuilder.pageOverview' : 'formBuilder.formOverview')}>
+        <div className="builder-overview-stat">
+          <strong>{countComponents(schema.components)}</strong>
+          <span>{tr('formBuilder.componentCount')}</span>
+        </div>
+        <div className="builder-overview-stat">
+          <strong>{countRequired(schema.components)}</strong>
+          <span>{tr('common.required')}</span>
+        </div>
+        {(schema.outcomes?.length ?? 0) > 0 && (
+          <div className="builder-overview-stat">
+            <strong>{schema.outcomes?.length}</strong>
+            <span>{tr('formBuilder.outcomeCount')}</span>
+          </div>
+        )}
+      </div>
       {schema.components.length > 0 && (<>
         <h4 className="builder-overview-title builder-overview-list-title">
           {tr('formBuilder.componentCount')}
