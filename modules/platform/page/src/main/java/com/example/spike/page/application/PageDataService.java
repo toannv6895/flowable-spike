@@ -140,6 +140,7 @@ public class PageDataService implements PageData {
     private Map<String, Object> componentData(String userId, String tenantId, Set<String> groups,
                                               JsonNode definition, JsonNode component,
                                               PageDataQuery query) {
+        requireComponentAccess(component, groups);
         JsonNode datasource = datasourceOf(component);
         ArrayNode rows = resolveRows(userId, tenantId, groups, datasource, query);
         List<JsonNode> rowList = new ArrayList<>();
@@ -240,6 +241,7 @@ public class PageDataService implements PageData {
                             String pageKey, String componentId, PageDataQuery query) {
         JsonNode definition = definitionService.getRequired(tenantId, pageKey, null);
         JsonNode component = resolveComponent(definition, pageKey, componentId);
+        requireComponentAccess(component, groups);
         JsonNode datasource = datasourceOf(component);
         ArrayNode rows = resolveRows(userId, tenantId, groups, datasource, query);
         List<JsonNode> rowList = new ArrayList<>();
@@ -270,6 +272,23 @@ public class PageDataService implements PageData {
     }
 
     /**
+     * Robert L11: component-level permissionGroups gate the whole
+     * datatable (data, widget and CSV), not only individual
+     * columns. Admin passes, as with column groups; a component
+     * without groups stays open to the page data gate.
+     */
+    private void requireComponentAccess(JsonNode component,
+                                        Set<String> groups) {
+        if (component == null
+                || !permissionGroupsDenied(component, groups)) {
+            return;
+        }
+        throw new PageException(ErrorCodes.FORBIDDEN, 403,
+                ProblemIds.COMPONENT_PERMISSION_DENIED,
+                "Component is restricted to other groups");
+    }
+
+    /**
      * Robert L11: hidden columns are hidden for everyone and
      * permissionGroups columns only for members (admin passes
      * permissionGroups, never hidden). Stripped server-side from
@@ -280,7 +299,12 @@ public class PageDataService implements PageData {
         if (column.path("hidden").asBoolean(false)) {
             return true;
         }
-        JsonNode permissionGroups = column.get("permissionGroups");
+        return permissionGroupsDenied(column, groups);
+    }
+
+    private boolean permissionGroupsDenied(JsonNode node,
+                                           Set<String> groups) {
+        JsonNode permissionGroups = node.get("permissionGroups");
         if (permissionGroups == null || !permissionGroups.isArray()
                 || permissionGroups.isEmpty()) {
             return false;
