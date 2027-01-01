@@ -1070,11 +1070,29 @@ export function solveTableLayout(
   const authoredMode = table?.widthMode === "AUTHORED";
   let effectiveProfile = contentProfile;
   if (authoredMode && effectiveProfile && effectiveProfile.size > 0) {
-    // Surplus only (BE mirror): no spare width -> authored
-    // geometry stands exactly, header funding never steals.
+    // Surplus only for measured content (BE mirror): no
+    // spare width -> authored geometry stands exactly,
+    // header funding never steals from money. A header-only
+    // profile (no sample rows) instead funds feasible
+    // one-line headers from donor room inside the authored
+    // total (S8 fclose), fixed/total exact.
+    const headerOnly = [...effectiveProfile.values()]
+      .every((c) => c.headerOnly);
     const surplus = usableLeaves0
       - authoredWidths.reduce((a, b) => a + b, 0);
-    if (surplus <= 0.05) {
+    if (headerOnly) {
+      const adjusted = new Map(effectiveProfile);
+      specs.forEach((spec, i) => {
+        const c = adjusted.get(spec.column.key);
+        if (!c) return;
+        const authored = authoredWidths[i];
+        adjusted.set(spec.column.key, { ...c,
+          desiredMm: Math.max(authored,
+            Math.min(c.headerMm ?? 0, 45), c.headerFitMm ?? 0),
+          floorMm: Math.min(c.floorMm, authored) });
+      });
+      effectiveProfile = adjusted;
+    } else if (surplus <= 0.05) {
       effectiveProfile = undefined;
     } else {
       const headerNeed = specs.reduce((total, spec, i) => {

@@ -588,9 +588,14 @@ public final class ReportTableLayout {
         if (content == null || content.isEmpty()) {
             return Map.of();
         }
-        // Surplus only: with no spare width the authored
-        // geometry stands exactly (money test 2026-12-26);
-        // header funding must never steal below authored.
+        // Header-only profile (no sample rows) funds
+        // feasible headers from donor room inside the
+        // authored total (S8 fclose, FE mirror); measured
+        // content is surplus-only: with no spare width the
+        // authored geometry stands exactly (money test
+        // 2026-12-26), never steal below authored.
+        boolean headerOnly = content.values().stream()
+                .allMatch(c -> c.headerOnly());
         double authoredTotal = 0;
         for (Map<String, Object> column : list(table.get("columns"))) {
             authoredTotal += column.get("preferredWidth") != null
@@ -598,7 +603,7 @@ public final class ReportTableLayout {
                     : lengthMm(map(column.get("width")));
         }
         double surplus = usableMm - authoredTotal;
-        if (surplus <= 0.05) {
+        if (!headerOnly && surplus <= 0.05) {
             return Map.of();
         }
         double headerNeed = 0;
@@ -615,8 +620,9 @@ public final class ReportTableLayout {
                     Math.min(c.headerMm(), 45), c.headerFitMm())
                     - authored);
         }
-        double scale = headerNeed > surplus
-                ? surplus / headerNeed : 1;
+        double scale = headerOnly ? 1
+                : headerNeed > surplus
+                        ? surplus / headerNeed : 1;
         Map<String, ReportContentProfile.ColumnContent> out =
                 new LinkedHashMap<>();
         for (Map<String, Object> column : list(table.get("columns"))) {
@@ -628,9 +634,13 @@ public final class ReportTableLayout {
             double authored = column.get("preferredWidth") != null
                     ? lengthMm(map(column.get("preferredWidth")))
                     : lengthMm(map(column.get("width")));
-            double desired = authored + scale * Math.max(0,
-                    Math.max(Math.min(c.headerMm(), 45),
-                            c.headerFitMm()) - authored);
+            double desired = headerOnly
+                    ? Math.max(authored, Math.max(
+                            Math.min(c.headerMm(), 45),
+                            c.headerFitMm()))
+                    : authored + scale * Math.max(0,
+                            Math.max(Math.min(c.headerMm(), 45),
+                                    c.headerFitMm()) - authored);
             out.put(key, new ReportContentProfile.ColumnContent(
                     desired, Math.min(c.floorMm(), authored),
                     c.numeric(), c.headerMm(), c.headerFloorMm(),
