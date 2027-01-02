@@ -8,4 +8,6 @@ public interface TablePreferenceRepository
         extends JpaRepository<TablePreferenceEntity, Long> {
     Optional<TablePreferenceEntity> findByTenantIdAndUserIdAndScopeKeyAndComponentId(
             String tenantId, String userId, String scopeKey, String componentId);
+    Optional<TablePreferenceEntity> findByTenantIdAndUserId(
+            String tenantId, String userId);
 }

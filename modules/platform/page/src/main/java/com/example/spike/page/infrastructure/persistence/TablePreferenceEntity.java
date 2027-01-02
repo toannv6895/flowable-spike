@@ -55,4 +55,7 @@ public class TablePreferenceEntity {
     }
 
     public String getPreferenceJson() { return preferenceJson; }
+    public String getScopeKey() { return scopeKey; }
+    public String getComponentId() { return componentId; }
+    public Instant getUpdatedAt() { return updatedAt; }
 }
