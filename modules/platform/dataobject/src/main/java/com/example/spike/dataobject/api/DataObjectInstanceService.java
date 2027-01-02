@@ -36,6 +36,25 @@ public interface DataObjectInstanceService {
 
     void delete(String definitionKey, Long id);
 
+    /**
+     * Version-conditional update (QA Q2 S3): the write only lands
+     * when the stored version still equals {@code expectedVersion}
+     * (the version the caller read); otherwise 409 and nothing is
+     * written. Joins the caller's transaction, so a batch of these
+     * commits or rolls back as one unit.
+     */
+    default DataObjectInstance updateExpected(String definitionKey, Long id,
+                                              JsonNode data,
+                                              int expectedVersion) {
+        return update(definitionKey, id, data);
+    }
+
+    /** Version-conditional delete; see {@link #updateExpected}. */
+    default void deleteExpected(String definitionKey, Long id,
+                                int expectedVersion) {
+        delete(definitionKey, id);
+    }
+
     DataObjectInstance.IdentityLink addLink(Long instanceId, String linkType,
                                             String targetType, String targetId);
 

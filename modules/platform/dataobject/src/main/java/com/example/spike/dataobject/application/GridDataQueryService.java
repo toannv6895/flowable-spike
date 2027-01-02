@@ -212,6 +212,13 @@ public class GridDataQueryService implements GridDataQuery {
                 used.add(m.field());
             }
         });
+        for (String field : request.searchFields()) {
+            if (field == null || !FIELD.matcher(field).matches()
+                    || ctx.masked().contains(field.split("\\.")[0])) {
+                throw new DataObjectException("GRID_VALIDATION", 400,
+                        "Invalid or masked search field " + field);
+            }
+        }
         for (String field : used) {
             if (field == null || !FIELD.matcher(field).matches()) {
                 throw new DataObjectException("GRID_VALIDATION", 400,
@@ -332,16 +339,32 @@ public class GridDataQueryService implements GridDataQuery {
         if (request.keyword() != null && !request.keyword().isBlank()) {
             String needle = "%" + escapeLike(
                     request.keyword().toLowerCase(Locale.ROOT)) + "%";
-            if (request.searchFields().isEmpty()) {
+            if (request.searchFields().isEmpty()
+                    && ctx.fields().isEmpty()) {
+                // No dictionary: no field is known sensitive, legacy
+                // full-text behaviour is kept.
                 sql.append(" AND LOWER(data_json) LIKE ? ESCAPE '\\'");
                 params.add(needle);
                 ctx.warnings().add(new Warning("KEYWORD_FULL_SCAN",
                         "Tìm theo từ khoá không khai trường tìm kiếm; "
                                 + "quét toàn văn ở cơ sở dữ liệu"));
             } else {
+                // QA Q2: default keyword search runs over declared
+                // non-masked fields only; searching the whole
+                // data_json made masked values a keyword oracle.
+                List<String> keywordFields = request.searchFields()
+                        .isEmpty()
+                        ? ctx.fields().keySet().stream()
+                                .filter(f -> !ctx.masked().contains(f))
+                                .toList()
+                        : request.searchFields();
+                if (keywordFields.isEmpty()) {
+                    sql.append(" AND (1=0)");
+                    return sql.toString();
+                }
                 sql.append(" AND (");
-                for (int i = 0; i < request.searchFields().size(); i++) {
-                    String field = request.searchFields().get(i);
+                for (int i = 0; i < keywordFields.size(); i++) {
+                    String field = keywordFields.get(i);
                     if (!FIELD.matcher(field).matches()
                             || ctx.masked().contains(field.split("\\.")[0])) {
                         throw new DataObjectException("GRID_VALIDATION", 400,
@@ -804,7 +827,8 @@ public class GridDataQueryService implements GridDataQuery {
 
     private RecordQuery.FilterNode recordFilter(Filter filter) {
         JsonNode value = filter.value();
-        Object scalar = value == null || value.isNull() ? null
+        Object scalar = value == null || value.isNull()
+                || value.isArray() || value.isObject() ? null
                 : value.isNumber() ? value.decimalValue().toPlainString()
                 : value.asString();
         return switch (filter.operator()) {
@@ -889,7 +913,7 @@ public class GridDataQueryService implements GridDataQuery {
                 "Truy vấn không đẩy xuống được (" + reason
                         + "); quét có trần " + SCAN_CAP + " dòng"));
         List<Row> rows = all.stream()
-                .filter(i -> matches(i, request))
+                .filter(i -> matches(ctx, i, request))
                 .map(i -> new Row(i.id(), i.version(), i.externalId(),
                         i.businessKey(), i.data()))
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
@@ -941,7 +965,8 @@ public class GridDataQueryService implements GridDataQuery {
         return rows.size();
     }
 
-    private boolean matches(DataObjectInstance instance, Request request) {
+    private boolean matches(Ctx ctx, DataObjectInstance instance,
+                            Request request) {
         JsonNode data = instance.data();
         for (Filter filter : request.filters()) {
             JsonNode value = path(data, filter.field());
@@ -951,11 +976,16 @@ public class GridDataQueryService implements GridDataQuery {
         }
         if (request.keyword() != null && !request.keyword().isBlank()) {
             String needle = request.keyword().toLowerCase(Locale.ROOT);
-            if (request.searchFields().isEmpty()) {
+            if (request.searchFields().isEmpty()
+                    && ctx.fields().isEmpty()) {
                 return data != null && data.toString()
                         .toLowerCase(Locale.ROOT).contains(needle);
             }
-            return request.searchFields().stream().anyMatch(field -> {
+            List<String> keywordFields = request.searchFields().isEmpty()
+                    ? ctx.fields().keySet().stream()
+                            .filter(f -> !ctx.masked().contains(f)).toList()
+                    : request.searchFields();
+            return keywordFields.stream().anyMatch(field -> {
                 JsonNode value = path(data, field);
                 return value != null && !value.isNull()
                         && value.asString().toLowerCase(Locale.ROOT)

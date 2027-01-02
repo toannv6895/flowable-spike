@@ -30,12 +30,13 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Optimistic lock: each edit carries the {@code version} the
  * client saw (query-table rows expose it); a mismatch is a 409
- * listing every conflicting row, with nothing written. Known
- * partial: the legacy instance entity has no JPA {@code @Version},
- * so the check-then-write window inside the transaction is not
- * fully race-proof against a concurrent writer that commits
- * between check and write; presence (GridPresenceService) is the
- * cooperative guard until the entity gains a version column.
+ * listing every conflicting row, with nothing written. Writes are
+ * version-conditional (updateExpected/deleteExpected) inside the
+ * single batch transaction — no per-row REQUIRES_NEW — so a race
+ * loser rolls the whole batch back: no lost update, no partial
+ * commit (QA Q2 S3). Rows write in id order (deterministic lock
+ * order). Service-backed definitions have no version column to
+ * condition on (documented partial in the instance service).
  *
  * <p>Fail-closed: unknown definition / row outside the tenant /
  * detail row not belonging to the master all reject the batch;
@@ -66,56 +67,70 @@ public class GridBatchEditService {
     }
 
     /**
-     * Each row write in its own transaction: an optimistic-lock
-     * failure on one row must surface as a clean 409, not poison the
-     * batch transaction into UnexpectedRollbackException (500).
-     * Planning already validated/version-checked every row; a race
-     * loser gets conflicts[] and earlier rows of the same batch may
-     * already be committed (documented, presence is the guard).
+     * One row write inside the batch transaction. A version race
+     * (409 from the conditional write, optimistic-lock flush
+     * failure, or a deadlock loser) becomes a clean 409 conflicts[]
+     * and propagates, rolling back every earlier row of the batch.
      */
     private DataObjectInstance writeRow(
             java.util.function.Supplier<DataObjectInstance> write,
             PlannedEdit edit, String scope, String definitionKey) {
-        var template = new org.springframework.transaction.support.TransactionTemplate(txManager);
-        template.setPropagationBehavior(
-                org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         try {
-            return template.execute(status -> write.get());
+            return write.get();
         } catch (DataObjectException e) {
             if (e.getStatus() == 409 && edit != null) {
-                Map<String, Object> conflict = new LinkedHashMap<>();
-                conflict.put("id", edit.current().id());
-                conflict.put("expectedVersion", edit.current().version());
-                conflict.put("currentVersion", null);
-                if (scope != null) {
-                    conflict.put("scope", scope);
-                }
-                conflict.put("current", null);
-                conflict.put("diff", List.of());
-                throw new FormException(GridTypes.VERSION_CONFLICT, 409,
-                        ProblemIds.INVALID_QUERY,
-                        "Dòng dữ liệu đã thay đổi từ lúc đọc, chưa lưu thay đổi nào",
-                        Map.of("conflicts", List.of(conflict)));
+                throw raceConflict(edit, scope);
             }
             throw e;
-        } catch (org.springframework.transaction.UnexpectedRollbackException e) {
+        } catch (org.springframework.orm.ObjectOptimisticLockingFailureException
+                | jakarta.persistence.OptimisticLockException
+                | org.springframework.dao.PessimisticLockingFailureException e) {
             if (edit != null) {
-                Map<String, Object> conflict = new LinkedHashMap<>();
-                conflict.put("id", edit.current().id());
-                conflict.put("expectedVersion", edit.current().version());
-                conflict.put("currentVersion", null);
-                if (scope != null) {
-                    conflict.put("scope", scope);
-                }
-                conflict.put("current", null);
-                conflict.put("diff", List.of());
-                throw new FormException(GridTypes.VERSION_CONFLICT, 409,
-                        ProblemIds.INVALID_QUERY,
-                        "Dòng dữ liệu đã thay đổi từ lúc đọc, chưa lưu thay đổi nào",
-                        Map.of("conflicts", List.of(conflict)));
+                throw raceConflict(edit, scope);
             }
             throw e;
         }
+    }
+
+    private void deleteRow(Runnable delete, PlannedEdit edit, String scope) {
+        try {
+            delete.run();
+        } catch (DataObjectException e) {
+            if (e.getStatus() == 409 && edit != null) {
+                throw raceConflict(edit, scope);
+            }
+            throw e;
+        } catch (org.springframework.orm.ObjectOptimisticLockingFailureException
+                | jakarta.persistence.OptimisticLockException
+                | org.springframework.dao.PessimisticLockingFailureException e) {
+            if (edit != null) {
+                throw raceConflict(edit, scope);
+            }
+            throw e;
+        }
+    }
+
+    private FormException raceConflict(PlannedEdit edit, String scope) {
+        Map<String, Object> conflict = new LinkedHashMap<>();
+        conflict.put("id", edit.current().id());
+        conflict.put("expectedVersion", edit.current().version());
+        conflict.put("currentVersion", null);
+        if (scope != null) {
+            conflict.put("scope", scope);
+        }
+        conflict.put("current", null);
+        conflict.put("diff", List.of());
+        return new FormException(GridTypes.VERSION_CONFLICT, 409,
+                ProblemIds.INVALID_QUERY,
+                "Dòng dữ liệu đã thay đổi từ lúc đọc, chưa lưu thay đổi nào",
+                Map.of("conflicts", List.of(conflict)));
+    }
+
+    private List<PlannedEdit> byId(List<PlannedEdit> edits) {
+        return edits.stream()
+                .sorted(java.util.Comparator.comparingLong(
+                        e -> e.current().id()))
+                .toList();
     }
 
     private record PlannedEdit(DataObjectInstance current, ObjectNode mergedData,
@@ -150,23 +165,34 @@ public class GridBatchEditService {
                     creates, null);
             throwIfInvalid(validator, conflicts);
 
-            ArrayNode updated = GridRowValues.MAPPER.createArrayNode();
-            for (PlannedEdit edit : edits) {
+            Map<Long, ObjectNode> savedById = new LinkedHashMap<>();
+            for (PlannedEdit edit : byId(edits)) {
                 if (edit.conflicted()) {
                     continue;
                 }
                 DataObjectInstance saved = writeRow(
-                        () -> instances.update(definitionKey,
-                                edit.current().id(), edit.mergedData()),
+                        () -> instances.updateExpected(definitionKey,
+                                edit.current().id(), edit.mergedData(),
+                                edit.current().version()),
                         edit, null, definitionKey);
-                updated.add(rowView(definitionKey, saved));
+                savedById.put(edit.current().id(),
+                        rowView(definitionKey, saved));
+            }
+            ArrayNode updated = GridRowValues.MAPPER.createArrayNode();
+            for (PlannedEdit edit : edits) {
+                ObjectNode row = savedById.get(edit.current().id());
+                if (row != null) {
+                    updated.add(row);
+                }
             }
             ArrayNode created = GridRowValues.MAPPER.createArrayNode();
             for (ObjectNode data : creates) {
                 created.add(rowView(definitionKey, instances.create(definitionKey, data)));
             }
-            for (PlannedEdit delete : deletes) {
-                instances.delete(definitionKey, delete.current().id());
+            for (PlannedEdit delete : byId(deletes)) {
+                deleteRow(() -> instances.deleteExpected(definitionKey,
+                        delete.current().id(), delete.current().version()),
+                        delete, null);
             }
             audit(userId, tenantId, "grid.batch-edit", definitionKey,
                     "updated=" + edits.size() + " created=" + creates.size()
@@ -260,22 +286,39 @@ public class GridBatchEditService {
             throwIfInvalid(validator, conflicts);
 
             DataObjectInstance savedMaster = masterChanged
-                    ? instances.update(masterKey,
-                            masterEdit.current().id(), masterEdit.mergedData())
+                    ? writeRow(() -> instances.updateExpected(masterKey,
+                            masterEdit.current().id(),
+                            masterEdit.mergedData(),
+                            masterEdit.current().version()),
+                            masterEdit, "master", masterKey)
                     : masterEdit.current();
-            ArrayNode updatedDetails = GridRowValues.MAPPER.createArrayNode();
-            for (PlannedEdit edit : detailEdits) {
+            Map<Long, ObjectNode> savedDetails = new LinkedHashMap<>();
+            for (PlannedEdit edit : byId(detailEdits)) {
                 ObjectNode merged = edit.mergedData();
                 merged.put(parentField, parentValue);
-                updatedDetails.add(rowView(detailKey, instances.update(detailKey,
-                        edit.current().id(), merged)));
+                DataObjectInstance saved = writeRow(
+                        () -> instances.updateExpected(detailKey,
+                                edit.current().id(), merged,
+                                edit.current().version()),
+                        edit, "detail", detailKey);
+                savedDetails.put(edit.current().id(),
+                        rowView(detailKey, saved));
+            }
+            ArrayNode updatedDetails = GridRowValues.MAPPER.createArrayNode();
+            for (PlannedEdit edit : detailEdits) {
+                ObjectNode row = savedDetails.get(edit.current().id());
+                if (row != null) {
+                    updatedDetails.add(row);
+                }
             }
             ArrayNode createdDetails = GridRowValues.MAPPER.createArrayNode();
             for (ObjectNode data : detailCreates) {
                 createdDetails.add(rowView(detailKey, instances.create(detailKey, data)));
             }
-            for (PlannedEdit delete : detailDeletes) {
-                instances.delete(detailKey, delete.current().id());
+            for (PlannedEdit delete : byId(detailDeletes)) {
+                deleteRow(() -> instances.deleteExpected(detailKey,
+                        delete.current().id(), delete.current().version()),
+                        delete, "detail");
             }
             audit(userId, tenantId, "grid.master-detail",
                     masterKey + "/" + detailKey,

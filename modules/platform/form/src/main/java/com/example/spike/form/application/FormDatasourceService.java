@@ -123,6 +123,17 @@ public class FormDatasourceService implements FormDatasources {
         String labelField = textOf(ds, FormFields.LABEL_FIELD);
         String valueField = textOf(ds, FormFields.VALUE_FIELD);
         List<String> searchFields = searchFields(ds, labelField, valueField);
+        // QA Q2 S6/S9: data-object lookup pushes down (exact total,
+        // no 200-row fetch cap reported as total) and masked fields
+        // are rejected/stripped on every lookup surface.
+        if (DatasourceTypes.DATA_OBJECT.equals(type)) {
+            Map<String, Object> pushed = dataObjectLookup(userId, tenantId,
+                    groups, body, ds, parameters, query, searchFields,
+                    labelField, valueField, limit);
+            if (pushed != null) {
+                return pushed;
+            }
+        }
         Map<String, Object> result = switch (type == null ? "" : type) {
             case DatasourceTypes.MASTER_DATA -> masterDataItems(tenantId,
                     textOf(ds, FormFields.COLLECTION_KEY), labelField, valueField,
@@ -153,16 +164,23 @@ public class FormDatasourceService implements FormDatasources {
                 ? body.get("cursor").asString() : null;
         int offset = decodeLookupCursor(cursor);
         ArrayNode items;
-        long total;
+        Long total;
         if (DatasourceTypes.RECORD.equals(type)
                 || DatasourceTypes.REGISTRY.equals(type)) {
             items = (ArrayNode) result.get("items");
             total = result.get("total") instanceof Number number
-                    ? number.longValue() : items.size();
+                    ? number.longValue() : null;
         } else {
-            ArrayNode filtered = filterItems(result.get("items"), query,
+            ArrayNode source = result.get("items") instanceof ArrayNode array
+                    ? array : objectMapper.createArrayNode();
+            ArrayNode filtered = filterItems(source, query,
                     searchFields, 1000);
-            total = filtered.size();
+            // Honest total: when a fetch/filter cap may have cut the
+            // set, total is absent instead of the cap value.
+            boolean capped = filtered.size() >= 1000
+                    || DatasourceTypes.DATA_OBJECT.equals(type)
+                            && source.size() >= DataObjectDefaults.MAX_PAGE_SIZE;
+            total = capped ? null : (long) filtered.size();
             items = filtered;
         }
         validateLookupColumns(columns, items, type, ds, userId, tenantId,
@@ -179,11 +197,161 @@ public class FormDatasourceService implements FormDatasources {
         if (!columns.isEmpty()) {
             out.put("columns", columns);
         }
-        out.put("total", total);
-        if (to < total && to < items.size()) {
+        if (total != null) {
+            out.put("total", total);
+        }
+        if (to < items.size()) {
             out.put("nextCursor", encodeLookupCursor(to));
         }
         return out;
+    }
+
+    /**
+     * Data-object lookup via GridDataQuery pushdown: exact total,
+     * offset paging in the database, masked (sensitive) fields
+     * rejected as label/value/search/column/parameter and stripped
+     * from raw. Returns null to fall back to the legacy item path
+     * (no grid bean, dotted/empty parameters whose equality
+     * semantics the pushdown cannot express, or a set too broad to
+     * count — then total is absent, never the fetch cap).
+     */
+    private Map<String, Object> dataObjectLookup(String userId,
+            String tenantId, Set<String> groups, JsonNode body, JsonNode ds,
+            JsonNode parameters, String query, List<String> searchFields,
+            String labelField, String valueField, int limit) {
+        var grid = gridQuery.getIfAvailable();
+        String definitionKey = textOf(ds, FormFields.DEFINITION_KEY);
+        if (grid == null || definitionKey == null) {
+            return null;
+        }
+        Map<String, Object> paramFilters = parameterFilters(parameters);
+        boolean useFallback = paramFilters.entrySet().stream().anyMatch(
+                entry -> entry.getKey().contains(".")
+                        || entry.getValue() == null
+                        || String.valueOf(entry.getValue()).isBlank());
+        JsonNode columnsNode = body.get("columns");
+        if (columnsNode == null || columnsNode.isNull()) {
+            columnsNode = ds.get("columns");
+        }
+        List<Map<String, Object>> columns = parseLookupColumns(columnsNode);
+        String cursor = body.hasNonNull("cursor")
+                && body.get("cursor").isString()
+                ? body.get("cursor").asString() : null;
+        int offset = decodeLookupCursor(cursor);
+        Set<String> masked = new java.util.HashSet<>(
+                queryTableService.effectiveMasked(userId, tenantId, groups,
+                        body, definitionKey));
+        // Schema gate: cross-tenant/nonexistent 404 and allowedGroups
+        // surface synchronously, same as the item path.
+        Set<String> known = new LinkedHashSet<>(Set.of("value", "label",
+                "id", "externalId", "businessKey", "version"));
+        userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                groups == null ? Set.of() : groups));
+        com.example.spike.dataobject.api.GridDataQuery.Result result;
+        try {
+            grid.schema(definitionKey).fields().forEach(f -> {
+                known.add(f.field());
+                if (f.masked()) {
+                    masked.add(f.field());
+                }
+            });
+            requireLookupNotMasked(labelField, masked, "labelField");
+            requireLookupNotMasked(valueField, masked, "valueField");
+            searchFields.forEach(f -> requireLookupNotMasked(f, masked,
+                    "searchFields"));
+            columns.forEach(c -> requireLookupNotMasked(
+                    String.valueOf(c.get("field")), masked, "columns"));
+            paramFilters.keySet().forEach(f -> requireLookupNotMasked(f,
+                    masked, "parameters"));
+            if (useFallback) {
+                return null;
+            }
+            if (known.size() > 6) {
+                for (Map<String, Object> column : columns) {
+                    String field = String.valueOf(column.get("field"));
+                    if (!known.contains(field) && !known.contains(
+                            field.split("\\.")[0])) {
+                        throw lookupValidation(field, "Trường " + field
+                                + " không có trong nguồn dữ liệu");
+                    }
+                }
+                for (String field : paramFilters.keySet()) {
+                    if (!known.contains(field)) {
+                        throw lookupValidation(field, "Trường lọc " + field
+                                + " không có trong nguồn dữ liệu");
+                    }
+                }
+            }
+            List<com.example.spike.dataobject.api.GridDataQuery.Filter>
+                    filters = new ArrayList<>();
+            if (parameters != null && parameters.isObject()) {
+                parameters.properties().forEach(entry -> filters.add(
+                        new com.example.spike.dataobject.api
+                                .GridDataQuery.Filter(entry.getKey(), "eq",
+                                        entry.getValue())));
+            }
+            List<String> keywordFields = searchFields.stream()
+                    .filter(f -> !"label".equals(f) && !"value".equals(f)
+                            || f.equals(labelField) || f.equals(valueField))
+                    .distinct().toList();
+            result = grid.query(new com.example.spike.dataobject.api
+                    .GridDataQuery.Request(definitionKey, filters,
+                            query == null || query.isBlank() ? null : query,
+                            keywordFields, List.of(), offset, limit, null,
+                            List.of(), List.of()));
+        } catch (DataObjectException e) {
+            if ("GRID_QUERY_TOO_BROAD".equals(e.getErrorCode())) {
+                return null;
+            }
+            throw FormQueryTableService.mapDataObjectError(e);
+        } finally {
+            userContext.clear();
+        }
+        ArrayNode page = objectMapper.createArrayNode();
+        for (var row : result.rows()) {
+            ObjectNode item = row.data() != null && row.data().isObject()
+                    ? (ObjectNode) row.data().deepCopy()
+                    : objectMapper.createObjectNode();
+            masked.forEach(item::remove);
+            JsonNode value = !isBlank(valueField)
+                    ? path(item, valueField)
+                    : firstPresent(item, "value", "id", "key");
+            JsonNode label = !isBlank(labelField)
+                    ? path(item, labelField)
+                    : firstPresent(item, "label", "name", "title");
+            Object fallback = row.externalId() != null
+                    ? row.externalId() : row.id();
+            Object valueObject = value != null
+                    ? ConditionEvaluator.toJava(value) : fallback;
+            Object labelObject = label != null
+                    ? ConditionEvaluator.toJava(label) : valueObject;
+            item.put("label", labelObject == null ? ""
+                    : String.valueOf(labelObject));
+            item.set("value", objectMapper.valueToTree(valueObject));
+            page.add(lookupItem(item, columns));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", page);
+        if (!columns.isEmpty()) {
+            out.put("columns", columns);
+        }
+        out.put("total", result.total());
+        if (offset + page.size() < result.total()) {
+            out.put("nextCursor", encodeLookupCursor(offset + page.size()));
+        }
+        return out;
+    }
+
+    private void requireLookupNotMasked(String field, Set<String> masked,
+                                        String what) {
+        if (field == null || field.isBlank()) {
+            return;
+        }
+        String root = field.split("\\.")[0];
+        if (masked.contains(field) || masked.contains(root)) {
+            throw lookupValidation(field, "Trường " + field
+                    + " bị che và không dùng được ở " + what);
+        }
     }
 
     private List<Map<String, Object>> parseLookupColumns(JsonNode node) {
@@ -527,11 +695,18 @@ public class FormDatasourceService implements FormDatasources {
                     new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
                             "record type not found"));
             Set<String> declared = new java.util.LinkedHashSet<>();
+            Set<String> sensitive = new java.util.LinkedHashSet<>();
             definition.safeFields().forEach(field -> {
                 if (!field.sensitive()) {
                     declared.add(field.name());
+                } else {
+                    sensitive.add(field.name());
                 }
             });
+            requireLookupNotMasked(labelField, sensitive, "labelField");
+            requireLookupNotMasked(valueField, sensitive, "valueField");
+            searchFields.forEach(f -> requireLookupNotMasked(f, sensitive,
+                    "searchFields"));
             List<RecordQuery.FilterNode> filters = new ArrayList<>();
             parameterFilters(parameters).forEach((field, value) -> {
                 if (declared.contains(field)) {
@@ -560,6 +735,7 @@ public class FormDatasourceService implements FormDatasources {
             for (RecordView record : page.items()) {
                 ObjectNode item = (ObjectNode) objectMapper.valueToTree(
                         record.data() == null ? Map.of() : record.data());
+                sensitive.forEach(item::remove);
                 Object value = pick(record, valueField, "code", "id", "key");
                 Object label = pick(record, labelField, "name", "label", "title");
                 if (label == null) {
@@ -570,7 +746,10 @@ public class FormDatasourceService implements FormDatasources {
                 item.put("recordId", record.id().toString());
                 items.add(item);
             }
-            return Map.of("items", items);
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("items", items);
+            view.put("total", page.totalCount());
+            return view;
         } catch (RecordStoreException e) {
             boolean notFound = e.errorCode() != null
                     && e.errorCode().contains("NOT_FOUND");
@@ -709,6 +888,13 @@ public class FormDatasourceService implements FormDatasources {
                     "definitionKey is required");
         }
         Map<String, Object> filters = parameterFilters(parameters);
+        Set<String> masked = queryTableService.effectiveMasked(userId,
+                tenantId, groups, objectMapper.createObjectNode(),
+                definitionKey);
+        requireLookupNotMasked(labelField, masked, "labelField");
+        requireLookupNotMasked(valueField, masked, "valueField");
+        filters.keySet().forEach(f -> requireLookupNotMasked(f, masked,
+                "parameters"));
         userContext.set(new CurrentUserContext.Principal(userId, tenantId,
                 groups == null ? Set.of() : groups));
         try {
@@ -729,7 +915,10 @@ public class FormDatasourceService implements FormDatasources {
                 }
                 if (matchesFilters(filters,
                         key -> ConditionEvaluator.toJava(path(instance.data(), key)))) {
-                    items.add(dataObjectItem(instance, labelField, valueField));
+                    ObjectNode item = dataObjectItem(instance, labelField,
+                            valueField);
+                    masked.forEach(item::remove);
+                    items.add(item);
                 }
             }
             return Map.of("items", items);

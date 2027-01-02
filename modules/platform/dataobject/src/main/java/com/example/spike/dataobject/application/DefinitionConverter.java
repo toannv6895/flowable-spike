@@ -48,7 +48,9 @@ public class DefinitionConverter {
     public record Result(RecordTypeDefinition definition,
                          List<String> warnings,
                          Set<String> numericFields,
-                         Set<String> knownFields) {
+                         Set<String> knownFields,
+                         Set<String> derivedFields,
+                         Set<String> uniqueFields) {
     }
 
     public Result convert(DataObjectDefinition definition,
@@ -57,6 +59,8 @@ public class DefinitionConverter {
         List<FieldDef> fields = new ArrayList<>();
         Set<String> numericFields = new LinkedHashSet<>();
         Set<String> knownFields = new LinkedHashSet<>();
+        Set<String> derivedFields = new LinkedHashSet<>();
+        Set<String> uniqueFields = new LinkedHashSet<>();
 
         DataDictionaryDefinition.TypeDef type = null;
         if (definition.dictionaryKey() == null || definition.typeName() == null) {
@@ -84,6 +88,15 @@ public class DefinitionConverter {
                 knownFields.add(field.name());
                 if (RecordDataConverter.NUMERIC_TYPE_REFS.contains(field.typeRef())) {
                     numericFields.add(field.name());
+                }
+                if (field.computedExpression() != null
+                        && !field.computedExpression().isBlank()
+                        || field.defaultExpression() != null
+                        && !field.defaultExpression().isBlank()) {
+                    derivedFields.add(field.name());
+                }
+                if (field.uniqueOrFalse()) {
+                    uniqueFields.add(field.name());
                 }
                 if (SYSTEM_FIELD_NAMES.contains(field.name())) {
                     warnings.add("SYSTEM_FIELD_NAME: field '" + field.name()
@@ -138,7 +151,8 @@ public class DefinitionConverter {
                 List.copyOf(allowedGroups), INITIAL_STATUS, null,
                 Map.of("en", label));
         return new Result(converted, List.copyOf(warnings),
-                Set.copyOf(numericFields), Set.copyOf(knownFields));
+                Set.copyOf(numericFields), Set.copyOf(knownFields),
+                Set.copyOf(derivedFields), Set.copyOf(uniqueFields));
     }
 
     private FieldDef toRecordField(DataDictionaryDefinition.FieldDef field) {

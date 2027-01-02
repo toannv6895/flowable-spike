@@ -194,6 +194,24 @@ class GridPushdownTest {
                 && !f.masked() && f.editable() && f.unique());
     }
 
+    /** QA Q2 seeded: masked salary is not a keyword oracle. */
+    @Test
+    void keywordDefaultExcludesMaskedAndSearchFieldMaskedRejected() {
+        var oracle = service.query(new GridDataQuery.Request("order",
+                List.of(), "1049", List.of(), List.of(), 0, 50, null,
+                List.of(), List.of()));
+        assertThat(oracle.total()).isZero();
+        var byCode = service.query(new GridDataQuery.Request("order",
+                List.of(), "c-49", List.of(), List.of(), 0, 50, null,
+                List.of(), List.of()));
+        assertThat(byCode.total()).isEqualTo(1);
+        assertThatThrownBy(() -> service.query(new GridDataQuery.Request(
+                "order", List.of(), "1049", List.of("salary"), List.of(),
+                0, 50, null, List.of(), List.of())))
+                .isInstanceOf(DataObjectException.class)
+                .hasMessageContaining("masked");
+    }
+
     @Test
     void keywordAndContainsPushdown() {
         var result = service.query(new GridDataQuery.Request("order",

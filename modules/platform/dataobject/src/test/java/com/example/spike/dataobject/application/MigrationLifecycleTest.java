@@ -288,6 +288,41 @@ class MigrationLifecycleTest {
                 .findFirst().orElseThrow().getDataJson()).contains("11");
     }
 
+    /** QA Q2 seeded: excludeDirty completes, rollback restores all. */
+    @Test
+    void excludeDirtyCompletesAndRollbackRestoresExcluded() throws Exception {
+        legacyRows.add(row(1, "A-1", "{\"code\":\"A-1\",\"amount\":10}", 1));
+        legacyRows.add(row(2, "A-2", "{\"code\":\"A-2\",\"amount\":20}", 1));
+        legacyRows.add(row(3, "A-2", "{\"code\":\"A-2\",\"amount\":99}", 1));
+
+        MigrationReport applied = migration.apply(TENANT, KEY, "admin", true);
+        assertThat(applied.state()).isEqualTo(CutoverState.RECORD);
+        assertThat(applied.migratedCount()).isEqualTo(2);
+        assertThat(applied.excludedLegacyIds()).containsExactly(3L);
+        assertThat(migration.verify(TENANT, KEY).checksumMatch()).isTrue();
+
+        MigrationReport rolledBack = migration.rollback(TENANT, KEY, "admin");
+        assertThat(rolledBack.state()).isEqualTo(CutoverState.LEGACY);
+        assertThat(rolledBack.checksumMatch()).isTrue();
+        assertThat(rolledBack.excludedLegacyIds()).containsExactly(3L);
+        assertThat(legacyRows).hasSize(3);
+    }
+
+    /** QA Q2 seeded: rollback from MIGRATING aborts, never bricks. */
+    @Test
+    void rollbackFromMigratingAbortsToLegacy() throws Exception {
+        legacyRows.add(row(1, "A-1", "{\"code\":\"A-1\",\"amount\":10}", 1));
+        flags.put(KEY, new CutoverFlagEntity(TENANT, KEY, "MIGRATING"));
+        assertThat(migration.state(TENANT, KEY))
+                .isEqualTo(CutoverState.MIGRATING);
+        MigrationReport rolledBack = migration.rollback(TENANT, KEY, "admin");
+        assertThat(rolledBack.state()).isEqualTo(CutoverState.LEGACY);
+        assertThat(migration.state(TENANT, KEY)).isEqualTo(CutoverState.LEGACY);
+        // and apply can run again from the escaped state
+        assertThat(migration.apply(TENANT, KEY, "admin", false).state())
+                .isEqualTo(CutoverState.RECORD);
+    }
+
     private DataObjectInstanceEntity row(long id, String code, String data,
                                          int version) throws Exception {
         DataObjectInstanceEntity row = new DataObjectInstanceEntity(

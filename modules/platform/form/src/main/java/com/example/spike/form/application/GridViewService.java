@@ -18,6 +18,9 @@ import org.springframework.stereotype.Service;
  * reads through {@link FormQueryTableService#filteredView} so
  * tenant, allowedGroups, component permission (controller) and
  * filter semantics are identical to the grid the user sees.
+ * Masked fields come from the server-side effectiveMasked set
+ * (dictionary sensitive, S9) merged with client maskedFields —
+ * never from the client list alone (QA Q2 mask bypass).
  */
 @Service
 public class GridViewService {
@@ -28,6 +31,18 @@ public class GridViewService {
         this.queryTableService = queryTableService;
     }
 
+    /** Cross-tenant/nonexistent definition is 404 before field checks. */
+    private void requireDefinition(String userId, String tenantId,
+                                   Set<String> groups, JsonNode body) {
+        String source = GridRowValues.text(body, "source");
+        String definitionKey = GridRowValues.text(body, "definitionKey");
+        if (definitionKey != null && (source == null
+                || "dataObject".equals(source))) {
+            queryTableService.requireGridDefinition(userId, tenantId,
+                    groups, definitionKey);
+        }
+    }
+
     /**
      * Distinct values + counts for one column header checklist.
      * Excel semantics: the field's own flat filter is excluded so
@@ -36,9 +51,12 @@ public class GridViewService {
      */
     public Map<String, Object> headerValues(String userId, String tenantId,
                                             Set<String> groups, JsonNode body) {
+        requireDefinition(userId, tenantId, groups, body);
         String field = GridRowValues.requireField(
                 GridRowValues.text(body, GridTypes.FIELD), "field");
-        Set<String> masked = GridRowValues.parseMaskedFields(body);
+        Set<String> masked = queryTableService.effectiveMasked(userId,
+                tenantId, groups, body,
+                GridRowValues.text(body, "definitionKey"));
         GridRowValues.requireNotMasked(field, masked, "header-values");
         ObjectNode viewBody = (ObjectNode) body.deepCopy();
         JsonNode filters = viewBody.get("filters");
@@ -71,7 +89,10 @@ public class GridViewService {
     /** Pivot: rowFields x colField, one measure, totals, bucket caps. */
     public Map<String, Object> pivot(String userId, String tenantId,
                                      Set<String> groups, JsonNode body) {
-        Set<String> masked = GridRowValues.parseMaskedFields(body);
+        requireDefinition(userId, tenantId, groups, body);
+        Set<String> masked = queryTableService.effectiveMasked(userId,
+                tenantId, groups, body,
+                GridRowValues.text(body, "definitionKey"));
         List<String> rowFields = GridRowValues.parseFieldList(
                 body.get("rowFields"), "rowFields", GridTypes.MAX_PIVOT_ROW_FIELDS);
         if (rowFields.isEmpty()) {
@@ -108,6 +129,7 @@ public class GridViewService {
      */
     public Map<String, Object> treeChildren(String userId, String tenantId,
                                             Set<String> groups, JsonNode body) {
+        requireDefinition(userId, tenantId, groups, body);
         String parentField = GridRowValues.requireField(
                 GridRowValues.text(body, "parentField"), "parentField");
         String idField = GridRowValues.text(body, "idField");
@@ -115,7 +137,11 @@ public class GridViewService {
             idField = "id";
         }
         GridRowValues.requireField(idField, "idField");
-        Set<String> masked = GridRowValues.parseMaskedFields(body);
+        Set<String> masked = queryTableService.effectiveMasked(userId,
+                tenantId, groups, body,
+                GridRowValues.text(body, "definitionKey"));
+        GridRowValues.requireNotMasked(parentField, masked, "tree");
+        GridRowValues.requireNotMasked(idField, masked, "tree");
         JsonNode parentIdNode = body.get("parentId");
         String parentId = parentIdNode == null || parentIdNode.isNull()
                 ? null : parentIdNode.asString();

@@ -72,7 +72,7 @@ public class DataObjectController {
     }
 
     @PostMapping(ApiPaths.CUTOVER_ACTION)
-    public DataObjectMigrationService.MigrationReport cutover(
+    public ResponseEntity<DataObjectMigrationService.MigrationReport> cutover(
             @PathVariable String key, @PathVariable String action,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
@@ -86,7 +86,7 @@ public class DataObjectController {
         definitionService.getRequired(tenantId, key);
         String actor = identity.userId() == null
                 ? DataObjectDefaults.ANONYMOUS_USER : identity.userId();
-        return switch (action) {
+        var report = switch (action) {
             case "dry-run" -> migration().dryRun(tenantId, key);
             case "verify" -> migration().verify(tenantId, key);
             case "apply" -> migration().apply(tenantId, key, actor, excludeDirty);
@@ -97,6 +97,16 @@ public class DataObjectController {
                     "cutover action must be dry-run, verify, apply, "
                             + "rollback or abort");
         };
+        // A blocked/incomplete apply is a conflict, not a success:
+        // 409 with the full report body (dirty list included).
+        boolean blockedApply = "apply".equals(action)
+                && (report.state()
+                        == DataObjectMigrationService.CutoverState.MIGRATING
+                        || report.message() != null
+                                && report.message().startsWith("Apply blocked"));
+        return blockedApply
+                ? ResponseEntity.status(409).body(report)
+                : ResponseEntity.ok(report);
     }
 
     private DataObjectMigrationService migration() {

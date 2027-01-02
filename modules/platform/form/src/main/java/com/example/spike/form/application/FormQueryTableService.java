@@ -159,6 +159,67 @@ public class FormQueryTableService {
     }
 
     /**
+     * QA Q2 mask bypass fix: one server-side effectiveMasked set
+     * guards every grid surface. A masked field may not be filtered,
+     * sorted, searched (keyword/searchFields/filterTree) or used as
+     * a selection key — each would be a value oracle even when the
+     * row output itself shows ***.
+     */
+    void requireMaskedUsageAllowed(Query query, Set<String> masked) {
+        if (masked.isEmpty()) {
+            return;
+        }
+        query.filters().forEach(f -> GridRowValues.requireNotMasked(
+                f.field(), masked, "filter"));
+        query.sorts().forEach(sort -> GridRowValues.requireNotMasked(
+                sort.field(), masked, "sort"));
+        query.searchFields().forEach(f -> GridRowValues.requireNotMasked(
+                f, masked, "search"));
+        requireTreeNotMasked(query.filterTree(), masked);
+    }
+
+    private void requireTreeNotMasked(JsonNode node, Set<String> masked) {
+        if (node == null || !node.isObject()) {
+            return;
+        }
+        String field = text(node, FormFields.FIELD);
+        if (field != null) {
+            GridRowValues.requireNotMasked(field, masked, "filter");
+        }
+        JsonNode children = node.get("children");
+        if (children != null && children.isArray()) {
+            children.forEach(child -> requireTreeNotMasked(child, masked));
+        }
+        requireTreeNotMasked(node.get("child"), masked);
+    }
+
+    /**
+     * Synchronous definition gate for surfaces that used to accept
+     * first and fail later (export jobs, presence): unknown or
+     * cross-tenant definition is 404, allowedGroups exclusion keeps
+     * its status, before any job/presence row is written.
+     */
+    public void requireGridDefinition(String userId, String tenantId,
+                               Set<String> groups, String definitionKey) {
+        if (definitionKey == null || definitionKey.isBlank()) {
+            throw invalid("definitionKey is required");
+        }
+        GridDataQuery grid = gridQuery.getIfAvailable();
+        if (grid == null) {
+            return;
+        }
+        userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                groups == null ? Set.of() : groups));
+        try {
+            grid.schema(definitionKey);
+        } catch (DataObjectException e) {
+            throw mapDataObjectError(e);
+        } finally {
+            userContext.clear();
+        }
+    }
+
+    /**
      * Q2 S4/S5 pushdown path. Returns null when the request needs
      * the in-memory funnel (computed columns, filterTree, selection,
      * process variables); the caller then applies the scan cap.
@@ -196,6 +257,7 @@ public class FormQueryTableService {
         }
         Set<String> masked = effectiveMasked(userId, tenantId, groups, body,
                 query.definitionKey());
+        requireMaskedUsageAllowed(query, masked);
         List<String> groupBy = GridRowValues.parseFieldList(
                 body.get(GridTypes.GROUP_BY), "groupBy",
                 GridTypes.MAX_GROUP_FIELDS);
@@ -316,6 +378,8 @@ public class FormQueryTableService {
     public long filteredCount(String userId, String tenantId, Set<String> groups,
                        JsonNode body) {
         Query query = parse(body);
+        requireMaskedUsageAllowed(query, effectiveMasked(userId, tenantId,
+                groups, body, query.definitionKey()));
         GridDataQuery grid = gridQuery.getIfAvailable();
         if (grid == null
                 || !QueryTypes.SOURCE_DATA_OBJECT.equals(query.source())
@@ -351,6 +415,7 @@ public class FormQueryTableService {
         }
         Set<String> masked = effectiveMasked(userId, tenantId, groups, body,
                 query.definitionKey());
+        requireMaskedUsageAllowed(query, masked);
         List<ObjectNode> rows = new ArrayList<>();
         String cursor = null;
         userContext.set(new CurrentUserContext.Principal(userId, tenantId,
@@ -461,7 +526,7 @@ public class FormQueryTableService {
             result.put("summary", GridFormulaJson.summaryNode(
                     view.summary(), objectMapper));
         }
-        ObjectNode selection = selection(body, filtered);
+        ObjectNode selection = selection(body, filtered, masked);
         if (selection != null) {
             result.put(GridTypes.SELECTION, selection);
         }
@@ -477,6 +542,9 @@ public class FormQueryTableService {
     FilteredView filteredView(String userId, String tenantId, Set<String> groups,
                               JsonNode body) {
         Query query = parse(body);
+        Set<String> masked = effectiveMasked(userId, tenantId, groups, body,
+                query.definitionKey());
+        requireMaskedUsageAllowed(query, masked);
         if (QueryTypes.SOURCE_DATA_OBJECT.equals(query.source())) {
             long count = filteredCount(userId, tenantId, groups, body);
             if (count > GridTypes.SCAN_CAP) {
@@ -489,6 +557,16 @@ public class FormQueryTableService {
             }
         }
         List<GridColumnDef> computedColumns = computedColumns(body);
+        for (GridColumnDef column : computedColumns) {
+            String formula = String.valueOf(column);
+            for (String field : masked) {
+                if (formula.matches("(?s).*\\b" + java.util.regex.Pattern
+                        .quote(field) + "\\b.*")) {
+                    throw invalid("computed column field is masked and "
+                            + "cannot be used here");
+                }
+            }
+        }
         List<ObjectNode> rows = switch (query.source()) {
             case QueryTypes.SOURCE_DATA_OBJECT ->
                     dataObjectRows(userId, tenantId, groups, query.definitionKey());
@@ -513,7 +591,7 @@ public class FormQueryTableService {
         for (ObjectNode row : rows) {
             if (matchesAll(row, query.filters())
                     && matchesTree(row, query.filterTree())
-                    && matchesKeyword(row, query)) {
+                    && matchesKeyword(row, query, masked)) {
                 filtered.add(row);
             }
         }
@@ -554,7 +632,8 @@ public class FormQueryTableService {
      * stale keys (deleted / no longer matching) drop out and the
      * count is exact. Keys are capped; truncation is reported.
      */
-    private ObjectNode selection(JsonNode body, List<ObjectNode> filtered) {
+    private ObjectNode selection(JsonNode body, List<ObjectNode> filtered,
+                                 Set<String> masked) {
         boolean allFiltered = body.has(GridTypes.SELECT_ALL_FILTERED)
                 && body.get(GridTypes.SELECT_ALL_FILTERED).asBoolean(false);
         if (!allFiltered && !body.has(GridTypes.SELECTED_KEYS)) {
@@ -565,6 +644,7 @@ public class FormQueryTableService {
             keyField = "id";
         }
         GridRowValues.requireField(keyField, "rowKeyField");
+        GridRowValues.requireNotMasked(keyField, masked, "selection");
         Set<String> wanted = parseKeySet(body.get(
                 allFiltered ? GridTypes.EXCLUDED_KEYS : GridTypes.SELECTED_KEYS));
         ArrayNode keys = objectMapper.createArrayNode();
@@ -867,8 +947,12 @@ public class FormQueryTableService {
         return fields;
     }
 
-    /** Keyword search over searchFields (all scalar fields when empty). */
-    private boolean matchesKeyword(ObjectNode row, Query query) {
+    /**
+     * Keyword search over searchFields (all non-masked scalar fields
+     * when empty — a masked value must never be a keyword oracle).
+     */
+    private boolean matchesKeyword(ObjectNode row, Query query,
+                                   Set<String> masked) {
         if (query.keyword() == null) {
             return true;
         }
@@ -885,7 +969,11 @@ public class FormQueryTableService {
             }
             return false;
         }
-        for (JsonNode value : row.values()) {
+        for (var entry : row.properties()) {
+            if (masked.contains(entry.getKey())) {
+                continue;
+            }
+            JsonNode value = entry.getValue();
             if (value != null && !value.isNull() && !value.isObject()
                     && !value.isArray()
                     && value.asString().toLowerCase(Locale.ROOT)

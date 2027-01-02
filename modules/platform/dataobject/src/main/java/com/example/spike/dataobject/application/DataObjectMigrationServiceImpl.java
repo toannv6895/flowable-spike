@@ -107,6 +107,34 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                               Map<Long, String> checksumById) {
     }
 
+    /**
+     * Checksum excluding derived (computed/default) fields: the
+     * record store recomputes them on copy, legacy rows may lack or
+     * stale them, so including them made every excludeDirty apply
+     * with a computed field checksum-mismatch and brick in
+     * MIGRATING (QA Q2).
+     */
+    private String checksumLegacy(JsonNode data, LegacyScan scan) {
+        return checksumLegacy(data, scan.converted());
+    }
+
+    private String checksumLegacy(JsonNode data,
+                                  DefinitionConverter.Result converted) {
+        if (data == null || !data.isObject()
+                || converted.derivedFields().isEmpty()) {
+            return dataConverter.checksum(data, converted.numericFields());
+        }
+        var copy = (tools.jackson.databind.node.ObjectNode) data.deepCopy();
+        converted.derivedFields().forEach(copy::remove);
+        return dataConverter.checksum(copy, converted.numericFields());
+    }
+
+    private String checksumRecord(Map<String, Object> data, LegacyScan scan) {
+        JsonNode legacy = dataConverter.toLegacyData(data,
+                scan.converted().numericFields());
+        return checksumLegacy(legacy, scan);
+    }
+
     @Override
     public MigrationReport dryRun(String tenantId, String definitionKey) {
         LegacyScan scan = scanLegacy(tenantId, definitionKey);
@@ -132,7 +160,11 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
             return verify(tenantId, definitionKey);
         }
         if (current == CutoverState.ROLLING_BACK) {
-            throw conflict(definitionKey, current);
+            // Escape hatch: abandon the rollback (record stays the
+            // single writer) and report the verified state instead
+            // of bricking writes in ROLLING_BACK.
+            abort(tenantId, definitionKey, actorId);
+            return verify(tenantId, definitionKey);
         }
         LegacyScan scan = scanLegacy(tenantId, definitionKey);
         if (scan.definition().serviceBacked()) {
@@ -211,7 +243,10 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
             return dryRun(tenantId, definitionKey);
         }
         if (current == CutoverState.MIGRATING) {
-            throw conflict(definitionKey, current);
+            // Rollback of an unfinished cutover is an abort: legacy
+            // becomes the single writer again, copied records are
+            // orphaned, writes unpause (QA Q2 bricked MIGRATING).
+            return abort(tenantId, definitionKey, actorId);
         }
         if (!adapter.available()) {
             throw new DataObjectException(ErrorCodes.RECORD_STORE_UNAVAILABLE, 503,
@@ -236,8 +271,8 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
         byLegacyId.sort(Map.Entry.comparingByKey());
         for (Map.Entry<Long, RecordView> entry : byLegacyId) {
             writeBackToLegacy(tenantId, scan, entry.getKey(), entry.getValue());
-            recordSums.add(entry.getKey(), dataConverter.checksumOfRecord(
-                    entry.getValue().data(), scan.converted().numericFields()));
+            recordSums.add(entry.getKey(),
+                    checksumRecord(entry.getValue().data(), scan));
         }
         // Bản ghi đã xoá mềm phía record thành xoá hàng phía cũ.
         // Ánh xạ không có bản ghi sống chỉ sinh ra từ xoá sau cắt
@@ -250,27 +285,47 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
             }
         }
         LegacyScan after = scanLegacy(tenantId, definitionKey);
-        boolean match = after.cleanChecksum().equals(recordSums.aggregate())
-                && after.dirtyTotal() == 0;
+        // Dirty rows excluded at cutover never left the legacy table;
+        // their presence after rollback is the expected restore, not
+        // divergence. Match on the clean subset checksum.
+        boolean match = after.cleanChecksum().equals(recordSums.aggregate());
+        List<Long> excluded = after.dirtyIds().stream().sorted().toList();
         if (!match) {
             return report(tenantId, definitionKey, CutoverState.ROLLING_BACK, false,
                     after, live.size(), live.size(), after.warnings(),
-                    recordSums.aggregate(), false, List.of(),
+                    recordSums.aggregate(), false, excluded,
                     "Rollback checksum mismatch; state stays ROLLING_BACK, "
-                            + "run verify to locate divergence");
+                            + "rerun rollback to resume or abort to RECORD");
         }
+        advanceLegacyIdSequence();
         cutoverState.transition(tenantId, definitionKey, CutoverState.LEGACY, actorId);
         return report(tenantId, definitionKey, CutoverState.LEGACY, false, after,
                 live.size(), live.size(), after.warnings(),
-                recordSums.aggregate(), true, List.of(),
-                "Rollback complete: legacy table is the single writer again, "
-                        + "record data retained for a future cutover");
+                recordSums.aggregate(), true, excluded,
+                "Rollback complete: legacy table is the single writer again "
+                        + "(including " + excluded.size() + " excluded dirty "
+                        + "row(s)), record data retained for a future cutover");
     }
 
     @Override
     public MigrationReport abort(String tenantId, String definitionKey,
                                  String actorId) {
         CutoverState current = state(tenantId, definitionKey);
+        if (current == CutoverState.ROLLING_BACK) {
+            cutoverState.transition(tenantId, definitionKey,
+                    CutoverState.RECORD, actorId);
+            MigrationReport report = verify(tenantId, definitionKey);
+            return new MigrationReport(report.tenantId(),
+                    report.definitionKey(), CutoverState.RECORD, false,
+                    report.legacyCount(), report.recordCount(),
+                    report.migratedCount(), report.dirty(),
+                    report.dirtyTotal(), report.warnings(),
+                    report.transformations(), report.legacyChecksum(),
+                    report.recordChecksum(), report.checksumMatch(),
+                    report.excludedLegacyIds(),
+                    "Rollback aborted: record store is the single writer "
+                            + "again; rerun rollback to copy back");
+        }
         if (current != CutoverState.MIGRATING) {
             throw conflict(definitionKey, current);
         }
@@ -327,8 +382,7 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
         Set<Long> mappedLegacyIds = new HashSet<>();
         for (Map.Entry<Long, RecordView> entry : mapped) {
             mappedLegacyIds.add(entry.getKey());
-            String recordSum = dataConverter.checksumOfRecord(entry.getValue().data(),
-                    scan.converted().numericFields());
+            String recordSum = checksumRecord(entry.getValue().data(), scan);
             recordSums.add(entry.getKey(), recordSum);
             String legacySum = scan.checksumById().get(entry.getKey());
             if (legacySum == null) {
@@ -356,7 +410,7 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                     + " record(s) without legacy mapping (created via new API); "
                     + "adapter allocates legacy ids when surfacing them");
         }
-        boolean match = divergence.isEmpty() && scan.dirtyTotal() == 0
+        boolean match = divergence.isEmpty()
                 && scan.cleanChecksum().equals(recordSums.aggregate());
         List<DirtyInstance> dirty = new ArrayList<>(scan.dirty());
         dirty.addAll(divergence);
@@ -365,8 +419,13 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                 live.size(), mapped.size(), cap(dirty),
                 scan.dirtyTotal() + divergence.size(), warnings,
                 scan.transformations(), scan.cleanChecksum(),
-                recordSums.aggregate(), match, List.of(),
+                recordSums.aggregate(), match,
+                scan.dirtyIds().stream().sorted().toList(),
                 match ? "Dual-read verify clean: both sides agree"
+                        + (scan.dirtyTotal() > 0
+                                ? " (" + scan.dirtyTotal()
+                                        + " dirty row(s) excluded in legacy)"
+                                : "")
                         : state(tenantId, definitionKey) == CutoverState.RECORD
                                 ? "Dual-read verify divergence in RECORD state "
                                         + "is writes since cutover against the "
@@ -391,6 +450,7 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                 new RecordDataConverter.ChecksumAccumulator();
         Map<String, Long> seenExternal = new HashMap<>();
         Map<String, Long> seenBusiness = new HashMap<>();
+        Map<String, Map<String, Long>> seenUnique = new HashMap<>();
         long total = 0;
         long afterId = 0;
         boolean validationUnavailableWarned = false;
@@ -445,8 +505,29 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                             }
                         });
                     }
-                    checksumById.put(entity.getId(), dataConverter.checksum(
-                            data, converted.numericFields()));
+                    checksumById.put(entity.getId(),
+                            checksumLegacy(data, converted));
+                    // Unique-field duplicates are dirty (first row
+                    // wins): copying them would fail on the record
+                    // unique constraint mid-apply and brick the
+                    // definition in MIGRATING (QA Q2 excludeDirty).
+                    for (String uniqueField : converted.uniqueFields()) {
+                        JsonNode value = data.get(uniqueField);
+                        if (value == null || value.isNull()) {
+                            continue;
+                        }
+                        Map<String, Long> seen = seenUnique.computeIfAbsent(
+                                uniqueField, k -> new HashMap<>());
+                        Long first = seen.putIfAbsent(value.toString(),
+                                entity.getId());
+                        if (first != null) {
+                            problems.add(new DirtyInstance(entity.getId(),
+                                    "DUPLICATE_UNIQUE",
+                                    uniqueField + " value " + value
+                                            + " already used by instance "
+                                            + first));
+                        }
+                    }
                 }
                 if (entity.getExternalId() != null
                         && seenExternal.putIfAbsent(entity.getExternalId(),
@@ -564,6 +645,7 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
         }
         Map<String, Object> recordData = dataConverter.toRecordData(
                 data, scan.converted().numericFields());
+        scan.converted().derivedFields().forEach(recordData::remove);
         MigrationMapEntity mapping = mapRepository
                 .findByLegacyId(tenantId, definitionKey, Long.toString(entity.getId()))
                 .orElseGet(() -> mapRepository.save(new MigrationMapEntity(
@@ -579,8 +661,7 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                 view = adapter.store().restore(actor,
                         new RecordCommands.RestoreRecordCommand(view.id()));
             }
-            String existingSum = dataConverter.checksumOfRecord(
-                    view.data(), scan.converted().numericFields());
+            String existingSum = checksumRecord(view.data(), scan);
             if (!existingSum.equals(scan.checksumById().get(entity.getId()))) {
                 view = adapter.store().update(actor,
                         new RecordCommands.UpdateRecordCommand(view.id(),
@@ -614,14 +695,34 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
         RecordDataConverter.ChecksumAccumulator sums =
                 new RecordDataConverter.ChecksumAccumulator();
         mapped.forEach(entry -> sums.add(entry.getKey(),
-                dataConverter.checksumOfRecord(entry.getValue().data(),
-                        scan.converted().numericFields())));
+                checksumRecord(entry.getValue().data(), scan)));
         long extra = live.size() - mapped.size();
         if (extra > 0) {
             warnings.add("EXTRA_IN_RECORD: " + extra
                     + " record(s) not part of this migration");
         }
         return sums.aggregate();
+    }
+
+    /**
+     * Rollback inserts rows with explicit legacy ids; advance the
+     * identity sequence past them or the next legacy create collides
+     * on the primary key (QA Q2 write-after-rollback 500).
+     */
+    private void advanceLegacyIdSequence() {
+        try {
+            String product = jdbcTemplate.execute(
+                    (java.sql.Connection c) -> c.getMetaData()
+                            .getDatabaseProductName());
+            if (product != null && product.toLowerCase(
+                    java.util.Locale.ROOT).contains("postgres")) {
+                jdbcTemplate.execute("SELECT setval(pg_get_serial_sequence("
+                        + "'do_instance', 'id'), (SELECT COALESCE(MAX(id), 1) "
+                        + "FROM do_instance))");
+            }
+        } catch (RuntimeException ignored) {
+            // Non-PostgreSQL stores manage identity differently.
+        }
     }
 
     private void writeBackToLegacy(String tenantId, LegacyScan scan, long legacyId,

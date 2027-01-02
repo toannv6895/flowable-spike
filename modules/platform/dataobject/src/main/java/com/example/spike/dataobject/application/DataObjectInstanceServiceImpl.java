@@ -311,6 +311,42 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
 
     @Transactional
     @Override
+    public DataObjectInstance updateExpected(String definitionKey, Long id,
+                                             JsonNode data,
+                                             int expectedVersion) {
+        return routed("instance.updateExpected", definitionKey, true,
+                routing -> {
+                    if (routing.record()) {
+                        checkAllowed(routing.definition());
+                        JsonNode prepared = validateData(routing.tenant(),
+                                routing.definition(), data, id);
+                        return recordAdapter.updateExpected(routing.tenant(),
+                                routing.definition(), id, prepared,
+                                expectedVersion);
+                    }
+                    return legacyUpdateExpected(definitionKey, id, data,
+                            expectedVersion);
+                });
+    }
+
+    @Transactional
+    @Override
+    public void deleteExpected(String definitionKey, Long id,
+                               int expectedVersion) {
+        routed("instance.deleteExpected", definitionKey, true, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                recordAdapter.deleteExpected(routing.tenant(),
+                        routing.definition(), id, expectedVersion);
+            } else {
+                legacyDeleteExpected(definitionKey, id, expectedVersion);
+            }
+            return null;
+        });
+    }
+
+    @Transactional
+    @Override
     public void delete(String definitionKey, Long id) {
         routed("instance.delete", definitionKey, true, routing -> {
             if (routing.record()) {
@@ -522,6 +558,77 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         }
         audit(tenant, definitionKey, id, Actions.UPDATE, "updated " + entity.getExternalId());
         return toInstance(entity);
+    }
+
+    /**
+     * Version-conditional legacy update: the managed entity's
+     * version must equal the caller's expected version, and the
+     * flush is a JPA @Version conditional UPDATE (WHERE version =
+     * loaded), so a concurrent commit between planning and flush
+     * loses with 409 instead of silently overwriting (lost update).
+     */
+    private DataObjectInstance legacyUpdateExpected(String definitionKey,
+            Long id, JsonNode data, int expectedVersion) {
+        String tenant = userContext.tenantOrDefault();
+        DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
+        checkAllowed(definition);
+        data = validateData(tenant, definition, data, id);
+        if (definition.serviceBacked()) {
+            // External service owns its rows; no version column to
+            // condition on. Documented partial: check-then-write.
+            return legacyUpdate(definitionKey, id, data);
+        }
+        DataObjectInstanceEntity entity = requireEntity(tenant, definitionKey, id);
+        if (entity.getVersion() != expectedVersion) {
+            throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
+                    "Data object instance " + id + " was modified concurrently");
+        }
+        entity.update(textField(data, definition.externalIdField()),
+                textField(data, definition.lookupKeyField()), data.toString(), actor());
+        try {
+            instanceRepository.saveAndFlush(entity);
+        } catch (org.springframework.orm.ObjectOptimisticLockingFailureException
+                | jakarta.persistence.OptimisticLockException e) {
+            throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
+                    "Data object instance " + id + " was modified concurrently");
+        }
+        audit(tenant, definitionKey, id, Actions.UPDATE, "updated " + entity.getExternalId());
+        return toInstance(entity);
+    }
+
+    private void legacyDeleteExpected(String definitionKey, Long id,
+                                      int expectedVersion) {
+        String tenant = userContext.tenantOrDefault();
+        DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
+        checkAllowed(definition);
+        if (definition.serviceBacked()) {
+            legacyDelete(definitionKey, id);
+            return;
+        }
+        DataObjectInstanceEntity entity = requireEntity(tenant, definitionKey, id);
+        if (entity.getVersion() != expectedVersion) {
+            throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
+                    "Data object instance " + id + " was modified concurrently");
+        }
+        java.util.List<String> deletedKeys = new ArrayList<>();
+        deletedKeys.add(String.valueOf(id));
+        if (entity.getExternalId() != null) {
+            deletedKeys.add(entity.getExternalId());
+        }
+        if (entity.getBusinessKey() != null) {
+            deletedKeys.add(entity.getBusinessKey());
+        }
+        constraints.beforeDelete(tenant, definition, deletedKeys);
+        linkRepository.deleteByTenantIdAndInstanceId(tenant, id);
+        instanceRepository.delete(entity);
+        try {
+            instanceRepository.flush();
+        } catch (org.springframework.orm.ObjectOptimisticLockingFailureException
+                | jakarta.persistence.OptimisticLockException e) {
+            throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
+                    "Data object instance " + id + " was modified concurrently");
+        }
+        audit(tenant, definitionKey, id, Actions.DELETE, "deleted " + entity.getExternalId());
     }
 
     private void legacyDelete(String definitionKey, Long id) {

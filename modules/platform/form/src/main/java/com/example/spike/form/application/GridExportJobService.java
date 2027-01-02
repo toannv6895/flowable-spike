@@ -34,6 +34,14 @@ import org.springframework.stereotype.Service;
  * URL is HMAC-signed and expires — after expiry the client creates
  * a new job, never a silent extension. A job belongs to its
  * tenant+user; anyone else gets 404 (no existence oracle).
+ *
+ * <p><b>Production requirement:</b> {@code spike.grid.export
+ * .signing-secret} MUST be set (from the secret store, identical
+ * on every node) before production/multi-node use. When unset, a
+ * per-boot random secret is used: download URLs issued before a
+ * restart or by another node fail signature check (404) and the
+ * client must re-read the job status for a fresh URL. Rotating
+ * the secret invalidates outstanding download URLs the same way.
  */
 @Service
 public class GridExportJobService {
@@ -50,6 +58,9 @@ public class GridExportJobService {
                 thread.setDaemon(true);
                 return thread;
             });
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(GridExportJobService.class);
+
     private volatile boolean tableReady;
     private volatile Boolean postgres;
 
@@ -66,6 +77,16 @@ public class GridExportJobService {
         this.exportService = exportService;
         this.jdbc = jdbc;
         this.auditTrail = auditTrail;
+    }
+
+    @jakarta.annotation.PostConstruct
+    void warnIfSigningSecretUnset() {
+        if (signingSecret == null || signingSecret.isBlank()) {
+            LOG.warn("spike.grid.export.signing-secret is not set: "
+                    + "export download URLs use a per-boot secret and "
+                    + "will not survive restart or work across nodes; "
+                    + "set it from the secret store before production");
+        }
     }
 
     private boolean postgres() {

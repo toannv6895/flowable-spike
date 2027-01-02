@@ -227,6 +227,7 @@ public class FormQueryTableController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = authorize(user, tenant, groups, body, false);
+        requireExportJobDefinition(identity, body);
         Map<String, Object> job = exportJobService.create(identity.userId(),
                 identity.effectiveTenant(), identity.groups(), body);
         audit(identity, "grid.export-job.create", body, "success",
@@ -337,6 +338,7 @@ public class FormQueryTableController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = authorize(user, tenant, groups, body, true);
+        requirePresenceDefinition(identity, body);
         return presenceService.heartbeat(identity.userId(),
                 identity.effectiveTenant(), body);
     }
@@ -348,6 +350,7 @@ public class FormQueryTableController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = authorize(user, tenant, groups, body, false);
+        requirePresenceDefinition(identity, body);
         return presenceService.list(identity.userId(),
                 identity.effectiveTenant(), body);
     }
@@ -359,8 +362,46 @@ public class FormQueryTableController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = authorize(user, tenant, groups, body, true);
+        requirePresenceDefinition(identity, body);
         return presenceService.release(identity.userId(),
                 identity.effectiveTenant(), body);
+    }
+
+    /**
+     * QA Q2 minor: export-jobs POST validates the definition
+     * synchronously — cross-tenant, allowedGroups-excluded and
+     * nonexistent definitions are all 404, never 202 then an async
+     * failed job (no existence oracle).
+     */
+    private void requireExportJobDefinition(
+            HeaderAccessService.Identity identity, JsonNode body) {
+        String definitionKey = body != null && body.isObject()
+                && body.get("definitionKey") != null
+                && body.get("definitionKey").isString()
+                ? body.get("definitionKey").asString() : null;
+        try {
+            queryTableService.requireGridDefinition(identity.userId(),
+                    identity.effectiveTenant(), identity.groups(),
+                    definitionKey);
+        } catch (FormException e) {
+            throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                    ProblemIds.INVALID_QUERY, "definition not found");
+        }
+    }
+
+    /** Presence on a cross-tenant/nonexistent definition is 404. */
+    private void requirePresenceDefinition(
+            HeaderAccessService.Identity identity, JsonNode body) {
+        String definitionKey = body != null && body.isObject()
+                && body.get("definitionKey") != null
+                && body.get("definitionKey").isString()
+                ? body.get("definitionKey").asString() : null;
+        if (definitionKey == null || definitionKey.isBlank()) {
+            return;
+        }
+        queryTableService.requireGridDefinition(identity.userId(),
+                identity.effectiveTenant(), identity.groups(),
+                definitionKey);
     }
 
     private void audit(HeaderAccessService.Identity identity, String action,

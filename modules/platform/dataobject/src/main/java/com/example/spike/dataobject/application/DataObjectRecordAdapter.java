@@ -263,6 +263,66 @@ public class DataObjectRecordAdapter {
         throw mapError(lastConflict, id);
     }
 
+    /**
+     * Version-conditional record update (QA Q2 S3): no retry onto
+     * the fresh row — a version mismatch or a rowVersion conflict
+     * is a 409, so a batch loser never overwrites the winner.
+     */
+    public DataObjectInstance updateExpected(String tenantId,
+            DataObjectDefinition definition, Long id, JsonNode data,
+            int expectedVersion) {
+        ActorContext actor = actor(tenantId, definition);
+        RecordView current = requireRecord(tenantId, definition, id);
+        int currentVersion = toInstance(tenantId, definition, current, id)
+                .version();
+        if (currentVersion != expectedVersion) {
+            throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
+                    "Data object instance " + id + " was modified concurrently");
+        }
+        try {
+            RecordView updated = store().update(actor,
+                    new RecordCommands.UpdateRecordCommand(current.id(),
+                            current.rowVersion(),
+                            converter.toRecordData(data,
+                                    numericFields(tenantId, definition))));
+            audit(tenantId, definition.key(), id, Actions.UPDATE,
+                    "updated " + updated.externalId());
+            return toInstance(tenantId, definition, updated, id);
+        } catch (RecordStoreException e) {
+            if (com.example.spike.recordstore.api.ErrorCodes.VERSION_CONFLICT
+                    .equals(e.errorCode())) {
+                throw new DataObjectException(ErrorCodes.INSTANCE_INVALID,
+                        409, "Data object instance " + id
+                                + " was modified concurrently");
+            }
+            throw mapError(e, id);
+        }
+    }
+
+    public void deleteExpected(String tenantId, DataObjectDefinition definition,
+                               Long id, int expectedVersion) {
+        ActorContext actor = actor(tenantId, definition);
+        RecordView current = requireRecord(tenantId, definition, id);
+        int currentVersion = toInstance(tenantId, definition, current, id)
+                .version();
+        if (currentVersion != expectedVersion) {
+            throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
+                    "Data object instance " + id + " was modified concurrently");
+        }
+        try {
+            call(() -> store().delete(actor,
+                    new RecordCommands.DeleteRecordCommand(current.id(),
+                            current.rowVersion())));
+        } catch (DataObjectException e) {
+            if (e.getStatus() == 409) {
+                throw e;
+            }
+            throw e;
+        }
+        audit(tenantId, definition.key(), id, Actions.DELETE,
+                "deleted " + current.externalId());
+    }
+
     public void delete(String tenantId, DataObjectDefinition definition, Long id) {
         ActorContext actor = actor(tenantId, definition);
         RecordView current = requireRecord(tenantId, definition, id);
@@ -434,7 +494,9 @@ public class DataObjectRecordAdapter {
             case com.example.spike.recordstore.api.ErrorCodes.REQUIRES_POSTGRES ->
                     new DataObjectException(ErrorCodes.RECORD_STORE_UNAVAILABLE, 503,
                             "Record store requires PostgreSQL");
-            case com.example.spike.recordstore.api.ErrorCodes.VERSION_CONFLICT ->
+            case com.example.spike.recordstore.api.ErrorCodes.VERSION_CONFLICT,
+                    com.example.spike.recordstore.api.ErrorCodes
+                            .ACTION_LOCK_CONFLICT ->
                     new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
                             "Data object instance " + id
                                     + " was modified concurrently");
