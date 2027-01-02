@@ -48,6 +48,34 @@ public interface DataObjectInstanceService {
         return body.get();
     }
 
+    /**
+     * Chinh sach resolve/previous cho grid batch/master-detail
+     * (QA Q2 vong 5): caller non-steward chi resolve bang numeric
+     * id khi externalId/businessKey suy tu truong taint (khop dung
+     * gia tri doan la oracle guess-confirm sensitive, ghi/xoa
+     * duoc), va previous cua truong taint bi bo qua khi so sanh
+     * (dung/sai/*** deu khong tao oracle, client masked gui
+     * previous day du van luu duoc). Steward giu nguyen ngu nghia
+     * cu. maskAll = dictionary khai nhung khong giai duoc
+     * (fail-closed nhu egress mask).
+     */
+    record BatchResolvePolicy(boolean steward, boolean maskAll,
+                              java.util.Set<String> taintedFields,
+                              String externalIdField,
+                              String lookupKeyField) {
+        public BatchResolvePolicy {
+            taintedFields = taintedFields == null
+                    ? java.util.Set.of()
+                    : java.util.Set.copyOf(taintedFields);
+        }
+    }
+
+    /** Mac dinh steward (impl khong co du lieu sensitive). */
+    default BatchResolvePolicy batchResolvePolicy(String definitionKey) {
+        return new BatchResolvePolicy(true, false, java.util.Set.of(),
+                null, null);
+    }
+
     void delete(String definitionKey, Long id);
 
     /**

@@ -467,6 +467,21 @@ class InstanceEgressMaskingTest {
                 jsonUnchecked("{\"code\":\"V-1\",\"salary\":1}")));
     }
 
+    /** QA Q2 vong 5: policy resolve/previous cho batch/md. */
+    @Test
+    void batchResolvePolicyTaintNonStewardStewardUnchanged() {
+        as("t1", "access-design");
+        var policy = service.batchResolvePolicy("extorder");
+        assertThat(policy.steward()).isFalse();
+        assertThat(policy.maskAll()).isFalse();
+        assertThat(policy.taintedFields()).contains("salary", "pay2");
+        assertThat(policy.externalIdField()).isEqualTo("pay2");
+        assertThat(policy.lookupKeyField()).isEqualTo("code");
+        as("t1", "access-design", "data-steward");
+        assertThat(service.batchResolvePolicy("extorder").steward())
+                .isTrue();
+    }
+
     private JsonNode jsonUnchecked(String text) {
         try {
             return json(text);

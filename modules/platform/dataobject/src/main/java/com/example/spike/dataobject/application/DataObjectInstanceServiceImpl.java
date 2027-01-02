@@ -366,6 +366,24 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         return InstanceEgressScope.guardedWrite(changedFields, body);
     }
 
+    @Override
+    public BatchResolvePolicy batchResolvePolicy(String definitionKey) {
+        String tenant = userContext.tenantOrDefault();
+        DataObjectDefinition definition =
+                definitionService.getRequired(tenant, definitionKey);
+        checkAllowed(definition);
+        if (steward()) {
+            return new BatchResolvePolicy(true, false,
+                    java.util.Set.of(),
+                    effectiveExternalIdField(definition),
+                    definition.lookupKeyField());
+        }
+        Taint taint = taintFor(tenant, definition);
+        return new BatchResolvePolicy(false, taint.maskAll(),
+                taint.masked(), effectiveExternalIdField(definition),
+                definition.lookupKeyField());
+    }
+
     @Transactional
     @Override
     public DataObjectInstance update(String definitionKey, Long id, JsonNode data) {

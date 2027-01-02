@@ -155,11 +155,12 @@ public class GridBatchEditService {
         String definitionKey = requireDefinitionKey(body);
         return withContext(userId, tenantId, groups, () -> {
             List<DataObjectInstance> existing = listAll(definitionKey);
+            var policy = policy(definitionKey);
             List<Map<String, Object>> conflicts = new ArrayList<>();
             List<PlannedEdit> edits = planEdits(definitionKey, existing,
-                    body.get("edits"), false, null, conflicts);
+                    body.get("edits"), false, null, conflicts, policy);
             List<PlannedEdit> deletes = planDeletes(definitionKey, existing,
-                    body.get("deletes"), null, conflicts);
+                    body.get("deletes"), null, conflicts, policy);
             List<ObjectNode> creates = planCreates(body.get("creates"));
             GridSchemaValidator validator = validate(definitionKey, edits,
                     creates, null);
@@ -180,7 +181,7 @@ public class GridBatchEditService {
                                         edit.current().version())),
                         edit, null, definitionKey);
                 savedById.put(edit.current().id(),
-                        rowView(definitionKey, saved));
+                        rowView(definitionKey, saved, policy));
             }
             ArrayNode updated = GridRowValues.MAPPER.createArrayNode();
             for (PlannedEdit edit : edits) {
@@ -191,7 +192,8 @@ public class GridBatchEditService {
             }
             ArrayNode created = GridRowValues.MAPPER.createArrayNode();
             for (ObjectNode data : creates) {
-                created.add(rowView(definitionKey, instances.create(definitionKey, data)));
+                created.add(rowView(definitionKey,
+                        instances.create(definitionKey, data), policy));
             }
             for (PlannedEdit delete : byId(deletes)) {
                 deleteRow(() -> instances.deleteExpected(definitionKey,
@@ -237,13 +239,14 @@ public class GridBatchEditService {
                 GridRowValues.text(detail, "parentField"), "parentField");
         return withContext(userId, tenantId, groups, () -> {
             List<DataObjectInstance> masters = listAll(masterKey);
+            var masterPolicy = policy(masterKey);
             boolean masterChanged = master.get("changes") != null
                     && master.get("changes").isObject()
                     && !master.get("changes").isEmpty();
             List<Map<String, Object>> conflicts = new ArrayList<>();
             List<PlannedEdit> masterPlanned = planEdits(masterKey, masters,
                     singleEditArray(master), !masterChanged, "master",
-                    conflicts);
+                    conflicts, masterPolicy);
             if (masterPlanned.isEmpty()) {
                 throwIfInvalid(new GridSchemaValidator(), conflicts);
                 throw GridRowValues.invalid("master row not found");
@@ -252,19 +255,28 @@ public class GridBatchEditService {
             String masterIdText = String.valueOf(masterEdit.current().id());
 
             List<DataObjectInstance> details = listAll(detailKey);
+            var detailPolicy = policy(detailKey);
             List<PlannedEdit> detailEdits = planEdits(detailKey, details,
-                    detail.get("updates"), false, "detail", conflicts);
+                    detail.get("updates"), false, "detail", conflicts,
+                    detailPolicy);
             List<PlannedEdit> detailDeletes = planDeletes(detailKey, details,
-                    detail.get("deletes"), "detail", conflicts);
+                    detail.get("deletes"), "detail", conflicts,
+                    detailPolicy);
+            // QA Q2 vong 5: khoa suy tu truong taint khong dung de
+            // khop belonging/parent cho non-steward (oracle + lo gia
+            // tri qua detail creates); chi numeric id + khoa sach.
             Set<String> masterIds = new java.util.HashSet<>(List.of(masterIdText));
-            if (masterEdit.current().externalId() != null) {
+            if (masterEdit.current().externalId() != null
+                    && !externalTainted(masterPolicy)) {
                 masterIds.add(masterEdit.current().externalId());
             }
-            if (masterEdit.current().businessKey() != null) {
+            if (masterEdit.current().businessKey() != null
+                    && !businessTainted(masterPolicy)) {
                 masterIds.add(masterEdit.current().businessKey());
             }
-            if (idText(masterEdit.current()) != null) {
-                masterIds.add(idText(masterEdit.current()));
+            if (usableIdText(masterPolicy, masterEdit.current()) != null) {
+                masterIds.add(usableIdText(masterPolicy,
+                        masterEdit.current()));
             }
             for (PlannedEdit planned : concat(detailEdits, detailDeletes)) {
                 String parent = GridRowValues.bucketText(GridRowValues.path(
@@ -277,8 +289,10 @@ public class GridBatchEditService {
             }
             // parentField giu khoa nghiep vu cua master (id text) neu
             // co, de truy van con theo khoa do van khop sau khi luu.
-            String parentValue = idText(masterEdit.current()) != null
-                    ? idText(masterEdit.current()) : masterIdText;
+            String parentValue = usableIdText(masterPolicy,
+                    masterEdit.current()) != null
+                    ? usableIdText(masterPolicy, masterEdit.current())
+                    : masterIdText;
             List<ObjectNode> detailCreates = planCreates(detail.get("creates"));
             detailCreates.forEach(data -> data.put(parentField, parentValue));
             GridSchemaValidator validator = new GridSchemaValidator();
@@ -310,7 +324,7 @@ public class GridBatchEditService {
                                         edit.current().version())),
                         edit, "detail", detailKey);
                 savedDetails.put(edit.current().id(),
-                        rowView(detailKey, saved));
+                        rowView(detailKey, saved, detailPolicy));
             }
             ArrayNode updatedDetails = GridRowValues.MAPPER.createArrayNode();
             for (PlannedEdit edit : detailEdits) {
@@ -321,7 +335,8 @@ public class GridBatchEditService {
             }
             ArrayNode createdDetails = GridRowValues.MAPPER.createArrayNode();
             for (ObjectNode data : detailCreates) {
-                createdDetails.add(rowView(detailKey, instances.create(detailKey, data)));
+                createdDetails.add(rowView(detailKey,
+                        instances.create(detailKey, data), detailPolicy));
             }
             for (PlannedEdit delete : byId(detailDeletes)) {
                 deleteRow(() -> instances.deleteExpected(detailKey,
@@ -335,7 +350,7 @@ public class GridBatchEditService {
                             + detailCreates.size() + " detailDeleted="
                             + detailDeletes.size());
             Map<String, Object> out = new LinkedHashMap<>();
-            out.put("master", rowView(masterKey, savedMaster));
+            out.put("master", rowView(masterKey, savedMaster, masterPolicy));
             out.put("detailUpdated", updatedDetails);
             out.put("detailCreated", createdDetails);
             out.put("detailDeletedCount", detailDeletes.size());
@@ -365,7 +380,9 @@ public class GridBatchEditService {
                                         JsonNode editsNode,
                                         boolean allowEmptyChanges,
                                         String scope,
-                                        List<Map<String, Object>> conflicts) {
+                                        List<Map<String, Object>> conflicts,
+                                        DataObjectInstanceService
+                                                .BatchResolvePolicy policy) {
         List<PlannedEdit> planned = new ArrayList<>();
         if (editsNode == null || editsNode.isNull()) {
             return planned;
@@ -378,10 +395,10 @@ public class GridBatchEditService {
         for (JsonNode edit : editsNode) {
             int currentRow = rowIndex++;
             DataObjectInstance current = resolve(existing, edit, scope,
-                    conflicts, definitionKey);
+                    conflicts, definitionKey, policy);
             boolean conflicted = current == null;
             if (conflicted) {
-                current = findIgnoringVersion(existing, edit);
+                current = findIgnoringVersion(existing, edit, policy);
                 if (current == null) {
                     continue;
                 }
@@ -400,6 +417,15 @@ public class GridBatchEditService {
                 boolean stale = false;
                 while (fields.hasNext()) {
                     var field = fields.next();
+                    // QA Q2 vong 5: previous truong taint cua
+                    // non-steward bo qua so sanh moi gia tri (dung/
+                    // sai/*** deu nhu nhau, khong oracle doan-xac-
+                    // nhan; client masked gui *** van luu duoc).
+                    if (!policy.steward() && (policy.maskAll()
+                            || policy.taintedFields()
+                                    .contains(field.getKey()))) {
+                        continue;
+                    }
                     JsonNode now = currentData.get(field.getKey());
                     JsonNode seen = field.getValue();
                     boolean equal;
@@ -419,7 +445,8 @@ public class GridBatchEditService {
                     }
                 }
                 if (stale) {
-                    conflicts.add(conflict(edit, current, scope, definitionKey));
+                    conflicts.add(conflict(edit, current, scope,
+                            definitionKey, policy));
                     conflicted = true;
                 }
             }
@@ -438,23 +465,104 @@ public class GridBatchEditService {
     }
 
     private DataObjectInstance findIgnoringVersion(
-            List<DataObjectInstance> existing, JsonNode edit) {
+            List<DataObjectInstance> existing, JsonNode edit,
+            DataObjectInstanceService.BatchResolvePolicy policy) {
         String idText = edit.get("id").asString();
         for (DataObjectInstance instance : existing) {
-            if (idText.equals(String.valueOf(instance.id()))
-                    || idText.equals(instance.externalId())
-                    || idText.equals(instance.businessKey())
-                    || idText.equals(idText(instance))) {
+            if (idText.equals(String.valueOf(instance.id()))) {
+                return instance;
+            }
+        }
+        for (DataObjectInstance instance : existing) {
+            if (matchesAlternateKey(policy, instance, idText)) {
                 return instance;
             }
         }
         return null;
     }
 
+    // ---------- QA Q2 vong 5: resolve/previous theo taint ----------
+
+    private DataObjectInstanceService.BatchResolvePolicy policy(
+            String definitionKey) {
+        var policy = instances.batchResolvePolicy(definitionKey);
+        return policy == null
+                ? new DataObjectInstanceService.BatchResolvePolicy(
+                        true, false, Set.of(), null, null)
+                : policy;
+    }
+
+    private static boolean externalTainted(
+            DataObjectInstanceService.BatchResolvePolicy policy) {
+        return !policy.steward() && (policy.maskAll()
+                || (policy.externalIdField() != null
+                        && policy.taintedFields()
+                                .contains(policy.externalIdField())));
+    }
+
+    private static boolean businessTainted(
+            DataObjectInstanceService.BatchResolvePolicy policy) {
+        return !policy.steward() && (policy.maskAll()
+                || (policy.lookupKeyField() != null
+                        && policy.taintedFields()
+                                .contains(policy.lookupKeyField())));
+    }
+
+    private static boolean idFieldTainted(
+            DataObjectInstanceService.BatchResolvePolicy policy) {
+        return !policy.steward() && (policy.maskAll()
+                || policy.taintedFields().contains("id"));
+    }
+
+    /**
+     * Khoa thay the (externalId/businessKey/data.id) chi khop khi
+     * truong nguon khong taint doi voi non-steward; steward giu
+     * nguyen. Khong khop = nhu id khong ton tai (conflict
+     * current=null dong nhat dung/sai, khong oracle).
+     */
+    private boolean matchesAlternateKey(
+            DataObjectInstanceService.BatchResolvePolicy policy,
+            DataObjectInstance instance, String idText) {
+        if (policy.steward()) {
+            return idText.equals(instance.externalId())
+                    || idText.equals(instance.businessKey())
+                    || idText.equals(idText(instance));
+        }
+        return (!externalTainted(policy)
+                        && idText.equals(instance.externalId()))
+                || (!businessTainted(policy)
+                        && idText.equals(instance.businessKey()))
+                || usableIdText(policy, instance) != null
+                        && idText.equals(usableIdText(policy, instance));
+    }
+
+    /**
+     * data.id dung lam khoa/parent duoc khi khong taint va khong
+     * trung gia tri externalId/businessKey suy tu truong taint.
+     */
+    private String usableIdText(
+            DataObjectInstanceService.BatchResolvePolicy policy,
+            DataObjectInstance instance) {
+        String value = idText(instance);
+        if (value == null || policy.steward()) {
+            return value;
+        }
+        if (idFieldTainted(policy)
+                || (externalTainted(policy)
+                        && value.equals(instance.externalId()))
+                || (businessTainted(policy)
+                        && value.equals(instance.businessKey()))) {
+            return null;
+        }
+        return value;
+    }
+
     private List<PlannedEdit> planDeletes(String definitionKey,
                                           List<DataObjectInstance> existing,
                                           JsonNode deletesNode, String scope,
-                                          List<Map<String, Object>> conflicts) {
+                                          List<Map<String, Object>> conflicts,
+                                          DataObjectInstanceService
+                                                  .BatchResolvePolicy policy) {
         List<PlannedEdit> planned = new ArrayList<>();
         if (deletesNode == null || deletesNode.isNull()) {
             return planned;
@@ -466,7 +574,7 @@ public class GridBatchEditService {
         }
         for (JsonNode delete : deletesNode) {
             DataObjectInstance current = resolve(existing, delete, scope,
-                    conflicts, definitionKey);
+                    conflicts, definitionKey, policy);
             if (current != null) {
                 planned.add(new PlannedEdit(current, null));
             }
@@ -502,7 +610,9 @@ public class GridBatchEditService {
     private DataObjectInstance resolve(List<DataObjectInstance> existing,
                                        JsonNode edit, String scope,
                                        List<Map<String, Object>> conflicts,
-                                       String definitionKey) {
+                                       String definitionKey,
+                                       DataObjectInstanceService
+                                               .BatchResolvePolicy policy) {
         if (edit == null || !edit.isObject() || edit.get("id") == null
                 || edit.get("id").isNull()) {
             throw GridRowValues.invalid("each edit/delete requires an id");
@@ -513,26 +623,39 @@ public class GridBatchEditService {
             throw GridRowValues.invalid(
                     "each edit/delete requires the row version it saw");
         }
+        // Numeric id truoc (khoa duy nhat non-steward duoc dung khi
+        // khoa thay the suy tu truong taint), khoa thay the sau va
+        // chi khi nguon sach/steward (QA Q2 vong 5).
         for (DataObjectInstance instance : existing) {
-            if (idText.equals(String.valueOf(instance.id()))
-                    || idText.equals(instance.externalId())
-                    || idText.equals(instance.businessKey())
-                    || idText.equals(idText(instance))) {
+            if (idText.equals(String.valueOf(instance.id()))) {
                 if (instance.version() != versionNode.asInt()) {
-                    conflicts.add(conflict(edit, instance, scope, definitionKey));
+                    conflicts.add(conflict(edit, instance, scope,
+                            definitionKey, policy));
                     return null;
                 }
                 return instance;
             }
         }
-        conflicts.add(conflict(edit, null, scope, definitionKey));
+        for (DataObjectInstance instance : existing) {
+            if (matchesAlternateKey(policy, instance, idText)) {
+                if (instance.version() != versionNode.asInt()) {
+                    conflicts.add(conflict(edit, instance, scope,
+                            definitionKey, policy));
+                    return null;
+                }
+                return instance;
+            }
+        }
+        conflicts.add(conflict(edit, null, scope, definitionKey, policy));
         return null;
     }
 
     /** Q2 S2 structured conflict: current row + per-field diff. */
     private Map<String, Object> conflict(JsonNode edit,
                                          DataObjectInstance current,
-                                         String scope, String definitionKey) {
+                                         String scope, String definitionKey,
+                                         DataObjectInstanceService
+                                                 .BatchResolvePolicy policy) {
         Map<String, Object> conflict = new LinkedHashMap<>();
         JsonNode idNode = edit.get("id");
         conflict.put("id", idNode != null && idNode.isNumber()
@@ -550,7 +673,7 @@ public class GridBatchEditService {
             conflict.put("diff", List.of());
             return conflict;
         }
-        ObjectNode currentRow = rowView(definitionKey, current);
+        ObjectNode currentRow = rowView(definitionKey, current, policy);
         conflict.put("current", currentRow);
         List<Map<String, Object>> diff = new ArrayList<>();
         JsonNode changes = edit.get("changes");
@@ -647,7 +770,9 @@ public class GridBatchEditService {
     }
 
     private ObjectNode rowView(String definitionKey,
-                               DataObjectInstance instance) {
+                               DataObjectInstance instance,
+                               DataObjectInstanceService
+                                       .BatchResolvePolicy policy) {
         ObjectNode row = dataOf(instance);
         // Server-side ABAC mask (S9): sensitive fields never leave
         // unmasked in batch/conflict responses either.
@@ -662,6 +787,24 @@ public class GridBatchEditService {
                 }
             } catch (RuntimeException ignored) {
                 // schema unavailable: keep legacy row shape
+            }
+        }
+        // Mask theo taint policy ke ca khi schema khong khai masked
+        // (creates/conflict/batch response khong lo sensitive).
+        if (policy != null && !policy.steward()) {
+            if (policy.maskAll()) {
+                row.propertyNames().forEach(field -> {
+                    if (!"id".equals(field)
+                            && !"version".equals(field)) {
+                        row.put(field, "***");
+                    }
+                });
+            } else {
+                policy.taintedFields().forEach(field -> {
+                    if (row.has(field)) {
+                        row.put(field, "***");
+                    }
+                });
             }
         }
         if (!row.has("id")) {
