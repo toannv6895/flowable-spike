@@ -303,6 +303,18 @@ function childListsOf(component: FormComponent): FormComponent[][] {
  * (biến ngoài + dòng hiện tại + $temp/$currentUser/$route). Không ghi
  * đè giá trị đã có, không mutate input.
  */
+/** R120: hôm nay (YYYY-MM-DD) theo timezone của user — không dùng
+ *  toISOString (UTC) vì lệch ngày gần nửa đêm. timeZone/now tiêm
+ *  được cho test. */
+export function todayInUserTimezone(
+  now: Date = new Date(),
+  timeZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+}
+
 export function applyDefaultValues(
   components: FormComponent[],
   values: Record<string, unknown>,
@@ -326,6 +338,9 @@ export function applyDefaultValues(
         || (isDisplayComponent(component.type)
           && component.displayKind !== 'calculated')) continue;
       if (target[component.variable] === undefined
+        && component.type === 'date' && component.defaultToday) {
+        target[component.variable] = todayInUserTimezone();
+      } else if (target[component.variable] === undefined
         && effectiveDefaultValue(component) !== undefined) {
         const scope = scopeForExpression({
           ...extraScope, ...outer, ...target, $temp: target,
@@ -570,4 +585,37 @@ export function computeComputedValues(
     }
   }
   return diff;
+}
+
+/**
+ * R107 context của openForm/exportReport: designer nhập dạng
+ * "recordId={{recordId}}, branch={{branch}}, status=APPROVED" —
+ * lưu vào parameters (executor resolve {{...}} theo biến Page/dòng).
+ * Giá trị chứa dấu phẩy trong {{...}} không hỗ trợ (dùng biến trung gian).
+ */
+export function parseContextParams(
+  text: string,
+): Record<string, unknown> | undefined {
+  const entries = text.split(',').map((part) => part.trim())
+    .filter(Boolean).flatMap((part) => {
+      const eq = part.indexOf('=');
+      if (eq <= 0) return [];
+      const key = part.slice(0, eq).trim();
+      const value = part.slice(eq + 1).trim();
+      return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && value
+        ? [[key, value] as const] : [];
+    });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+export function formatContextParams(
+  parameters: Record<string, unknown> | undefined,
+): string {
+  return Object.entries(parameters ?? {})
+    .map(([key, value]) => `${key}=${String(value)}`).join(', ');
+}
+
+/** R107: Form/Report trong menu là legacy (menu chính là Page). */
+export function isLegacyMenuTargetKind(kind: string | null | undefined): boolean {
+  return kind === 'form' || kind === 'report';
 }

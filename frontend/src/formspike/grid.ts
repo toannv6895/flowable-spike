@@ -1,4 +1,4 @@
-import type { FormComponent, GridColumnConfig } from './schema';
+import type { FormComponent, GridColumnConfig, GridDirtyIndicatorStyle, GridEditingConfig } from './schema';
 import { resolveLabel, type Locale } from './schema';
 
 // Logic thuần cho grid master-detail (subform repeat, display=grid):
@@ -10,10 +10,23 @@ export interface ResolvedGridColumn {
   variable: string;
   label: string;
   width?: number;
+  widthMode?: 'fixed' | 'auto' | 'star';
+  minWidth?: number;
+  maxWidth?: number;
+  resizable?: boolean;
+  pinned?: 'none' | 'left' | 'right';
   align?: 'left' | 'center' | 'right';
   total: boolean;
   required: boolean;
   component: FormComponent;
+}
+
+/** Một loại dirty indicator duy nhất; legacy boolean false = tắt. */
+export function resolveDirtyIndicatorStyle(
+  editing?: GridEditingConfig,
+): GridDirtyIndicatorStyle {
+  if (editing?.dirtyIndicatorStyle) return editing.dirtyIndicatorStyle;
+  return editing?.dirtyIndicator === false ? 'none' : 'triangle';
 }
 
 export function resolveGridColumns(
@@ -31,7 +44,9 @@ export function resolveGridColumns(
         label: over?.label !== undefined
           ? resolveLabel(over.label, locale)
           : resolveLabel(child.label, locale) || variable,
-        width: over?.width,
+        width: over?.width, widthMode: over?.widthMode,
+        minWidth: over?.minWidth, maxWidth: over?.maxWidth,
+        resizable: over?.resizable, pinned: over?.pinned,
         align: over?.align
           ?? (child.type === 'number' ? 'right' as const : undefined),
         total: Boolean(over?.total),
@@ -266,4 +281,17 @@ export async function parseGridXlsx(
   } catch {
     return [];
   }
+}
+
+
+/** R126 auto width theo nhãn + mẫu dữ liệu (ước lượng ký tự),
+ *  kẹp min/max designer cấu hình. */
+export function autoGridColumnWidth(
+  column: ResolvedGridColumn, rows: readonly Record<string, unknown>[],
+): number {
+  const longest = rows.slice(0, 100).reduce((max, row) => Math.max(
+    max, String(row[column.variable] ?? '').length), column.label.length);
+  const estimated = Math.ceil(longest * 7.5) + 36;
+  return Math.min(column.maxWidth ?? 420,
+    Math.max(column.minWidth ?? 72, estimated));
 }

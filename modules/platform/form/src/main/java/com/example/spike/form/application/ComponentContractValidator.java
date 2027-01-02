@@ -91,7 +91,8 @@ public class ComponentContractValidator {
         if (isBlank(kind) || !ValidationActionTypes.ACTION_KINDS.contains(kind)) {
             problems.add(problem(ProblemIds.INVALID_ACTION,
                     label + " kind must be one of script, service, event, assign, "
-                            + "createInstance, navigation, reload, action, "
+                            + "createInstance, navigation, reload, openForm, "
+                            + "exportReport, action, "
                             + "work-action"));
             return problems;
         }
@@ -153,6 +154,32 @@ public class ComponentContractValidator {
                             label + " reload requires targetComponentId"));
                 }
             }
+            case ValidationActionTypes.ACTION_OPEN_FORM -> {
+                if (isBlank(text(action, "formKey"))) {
+                    problems.add(problem(ProblemIds.INVALID_ACTION,
+                            label + " openForm requires formKey"));
+                }
+                String presentation = text(action, "presentation");
+                if (presentation != null && !presentation.isBlank()
+                        && !"modal".equals(presentation)
+                        && !"drawer".equals(presentation)) {
+                    problems.add(problem(ProblemIds.INVALID_ACTION,
+                            label + " openForm presentation must be modal or drawer"));
+                }
+            }
+            case ValidationActionTypes.ACTION_EXPORT_REPORT -> {
+                if (isBlank(text(action, "reportKey"))) {
+                    problems.add(problem(ProblemIds.INVALID_ACTION,
+                            label + " exportReport requires reportKey"));
+                }
+                String format = text(action, "exportFormat");
+                if (format != null && !format.isBlank()
+                        && !java.util.Set.of("PDF", "XLSX", "DOCX", "HTML", "CSV")
+                                .contains(format)) {
+                    problems.add(problem(ProblemIds.INVALID_ACTION,
+                            label + " exportReport exportFormat must be PDF, XLSX, DOCX, HTML or CSV"));
+                }
+            }
             default -> {
                 // unreachable: kind checked above
             }
@@ -166,7 +193,8 @@ public class ComponentContractValidator {
                 FormFields.TARGET_VARIABLE,
                 FormFields.TARGET_COMPONENT_ID, FormFields.DEFINITION_KEY,
                 FormFields.SERVICE_KEY, FormFields.OPERATION_KEY,
-                FormFields.CHANNEL_KEY, FormFields.EVENT_KEY)) {
+                FormFields.CHANNEL_KEY, FormFields.EVENT_KEY,
+                "formKey", "reportKey")) {
             JsonNode value = action.get(field);
             if (value != null && !value.isNull()
                     && (!value.isString() || value.asString().isBlank())) {

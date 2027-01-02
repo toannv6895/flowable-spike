@@ -172,6 +172,10 @@ export interface RecordListConfig {
   fixedFilter?: { field: string; value: string };
   /** Nhãn trạng thái theo locale từ recordBinding.statusLabels. */
   statusLabels?: Record<string, import('./schema').LocalizedText>;
+  chrome?: 'full' | 'embedded';
+  hideRowActions?: boolean;
+  searchVariable?: string;
+  hideSearch?: boolean;
 }
 
 /** Giải recordBinding.filter theo biến form hiện tại. */
@@ -208,6 +212,10 @@ export function effectiveRecordListConfig(
       ?? (selectionVariable ? 'single' : 'none'),
     excelMode: component.excelMode,
     statusLabels: binding?.statusLabels,
+    chrome: binding?.chrome,
+    hideRowActions: binding?.hideRowActions,
+    searchVariable: binding?.searchVariable,
+    hideSearch: binding?.hideSearch,
   };
 }
 

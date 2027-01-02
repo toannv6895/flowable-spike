@@ -12,6 +12,7 @@ export interface SubmitResult {
   status: number;
   body: unknown;
   problems: FormProblem[];
+  outcome?: string;
 }
 
 export interface OpenWorkItem {

@@ -3,7 +3,7 @@ import {
   can, canWriteSecurityTab, hasPermission, hubSearchTypeVisible,
   permissionMatches, visibleAreas, visibleDesignViews,
   visibleHubSections, visibleSecurityTabs, visibleWorkSearchTypes,
-  visibleWorkSections,
+  visibleWorkSections, runtimeShellMode, isStudioUser,
 } from './rbacPermissions';
 
 const set = (...keys: string[]) => new Set(keys);
@@ -189,5 +189,20 @@ describe('admin và wildcard', () => {
     expect(visibleSecurityTabs(perms))
       .toEqual(['roles', 'oauth', 'secret']);
     expect(canWriteSecurityTab(perms, 'secret')).toBe(true);
+  });
+});
+
+describe('R111 runtime shell theo role', () => {
+  it('admin/dev/designer = studio, preview ép app', () => {
+    const admin = set('design:model:view', 'work:case:view',
+      'work:case:create');
+    expect(runtimeShellMode(admin)).toBe('studio');
+    expect(isStudioUser(admin)).toBe(true);
+    expect(runtimeShellMode(admin, '', true)).toBe('app');
+  });
+  it('app user chỉ Work = app, không quyền = none', () => {
+    expect(runtimeShellMode(set('work:case:view'))).toBe('app');
+    expect(runtimeShellMode(set())).toBe('none');
+    expect(runtimeShellMode(set(), 'admin,access-design')).toBe('none');
   });
 });

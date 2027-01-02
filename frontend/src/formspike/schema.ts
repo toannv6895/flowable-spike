@@ -220,6 +220,8 @@ export interface TableConfig {
   searchEnabled?: boolean;
   /** R71 mật độ dòng. */
   density?: 'compact' | 'default';
+  /** R123 container dock/height như GridControl Form. */
+  container?: GridContainerConfig;
 }
 
 export interface FormTab {
@@ -236,6 +238,9 @@ export interface FormTab {
   /** Cho đóng tab lúc chạy (chỉ khi tabConfig.type editable-card). */
   closable?: boolean;
   description?: LocalizedText;
+  /** R120 icon cạnh nhãn tab (XAF detail tabs), cùng allowlist
+   *  CommandIcon của Toolbar. */
+  icon?: CommandIcon;
   /** Điều kiện hiện tab (backend tôn trọng khi submit: ẩn = loại biến con). */
   visibleWhen?: Condition;
   /** Bật khi điều kiện đúng; sai thì con chỉ đọc, không bắt required. */
@@ -363,11 +368,24 @@ export const VALIDATION_TYPES: readonly ValidationType[] = [
 /** Hành động của nút/input: script gán biểu thức an toàn (xem
  *  expression.parseAssignments), assign (targetVariable = expression),
  *  service/event/createInstance gọi backend, navigation chuyển trang,
- *  reload tải lại datasource của component đích. Chuỗi actions[] chạy
+ *  reload tải lại datasource của component đích. R107 model ứng dụng:
+ *  menu chính là Page — openForm mở Form từ Page dạng modal/drawer
+ *  (parameters = context record/biến truyền vào), exportReport xuất
+ *  Report từ Page (parameters = filter context). Chuỗi actions[] chạy
  *  tuần tự, dừng khi lỗi. */
 export interface FormAction {
   kind: 'script' | 'service' | 'event' | 'assign' | 'createInstance'
-    | 'navigation' | 'reload';
+    | 'navigation' | 'reload' | 'openForm' | 'exportReport' | 'submit';
+  /** openForm: key định nghĩa Form mở trong modal/drawer. */
+  formKey?: string;
+  /** submit: outcome chạy (mặc định primary), vd saveAndNew. */
+  outcomeValue?: string;
+  /** exportReport: key định nghĩa Report xuất từ Page. */
+  reportKey?: string;
+  /** openForm: cách trình bày (mặc định modal). */
+  presentation?: 'modal' | 'drawer';
+  /** exportReport: định dạng xuất (mặc định PDF, có preview). */
+  exportFormat?: 'PDF' | 'XLSX' | 'DOCX' | 'HTML' | 'CSV';
   script?: string;
   serviceKey?: string;
   operationKey?: string;
@@ -402,7 +420,7 @@ export type FormActionKind = FormAction['kind'];
 
 export const FORM_ACTION_KINDS: readonly FormActionKind[] = [
   'script', 'assign', 'service', 'event', 'createInstance', 'navigation',
-  'reload',
+  'reload', 'openForm', 'exportReport', 'submit',
 ];
 
 export interface ChartPoint {
@@ -466,6 +484,21 @@ export function resolveLabel(label: LocalizedText | undefined, locale: Locale): 
  *  limit = số gợi ý tối đa. parameters lọc phụ thuộc biến form. */
 export interface AutocompleteFields {
   searchFields?: string[];
+  /** R124 cách khớp chuỗi gõ phía server (debounce + limit/paging):
+   *  contains = LIKE %x% (mặc định, không dùng B-tree index thường,
+   *  bảng lớn cần trigram/full-text), prefix/startsWith = LIKE x%
+   *  (dùng được index), endsWith = LIKE %x, exact = =. */
+  matchMode?: 'contains' | 'prefix' | 'startsWith' | 'endsWith' | 'exact';
+  /** R116 lookup grid (DevExpress/Telerik): cột hiển thị trong
+   *  dropdown listview/grid nhiều cột khi gõ autocomplete. */
+  displayColumns?: { field: string; label: LocalizedText;
+    width?: number; align?: 'left' | 'right' | 'center' }[];
+  /** R125 vị trí popup autocomplete (designer cấu hình): auto neo
+   *  trái-dưới tự lật khi tràn mép; bottomLeft/Right, topLeft/Right
+   *  cố định. popupWidth px, clamp trong viewport. */
+  popupPlacement?: 'auto' | 'bottomLeft' | 'bottomRight'
+    | 'topLeft' | 'topRight';
+  popupWidth?: number;
   fill?: Record<string, string>;
   limit?: number;
   parameters?: Record<string, unknown>;
@@ -474,7 +507,8 @@ export interface AutocompleteFields {
 }
 
 export type Datasource =
-  | { type: 'static'; options: { label: LocalizedText; value: string }[] }
+  | { type: 'static'; options: { label: LocalizedText; value: string }[];
+      matchMode?: AutocompleteFields['matchMode'] }
   | ({ type: 'masterData'; collectionKey: string } & AutocompleteFields)
   | ({ type: 'serviceRegistry'; serviceKey: string; operationKey: string }
       & AutocompleteFields)
@@ -650,6 +684,14 @@ export interface RecordBinding {
   showTotal?: boolean;
   /** view list: cách chọn dòng. */
   selectable?: RecordSelectable;
+  /** view list: embedded = grid trong Page, Page sở hữu toolbar/title/create. */
+  chrome?: 'full' | 'embedded';
+  hideRowActions?: boolean;
+  /** R119: biến từ khoá do Toolbar của Page sở hữu; grid không hiện
+   *  ô tìm kiếm riêng, lọc theo biến này. */
+  searchVariable?: string;
+  /** R119: ẩn ô tìm kiếm của grid (Toolbar Page đã có search). */
+  hideSearch?: boolean;
   /** view detail: trường hiện theo thứ tự; trống = mọi trường thấy được. */
   fields?: RecordBindingField[];
   /** view detail: view chỉ xem, edit sửa được, create tạo mới. */
@@ -690,9 +732,28 @@ export interface GridColumnConfig {
   variable: string;
   label?: LocalizedText;
   width?: number;
+  /** R126 kiểu UWP/MAUI/DevExpress: fixed px, auto theo nội dung,
+   *  star chia phần còn lại theo tỉ lệ width (mặc định 1). */
+  widthMode?: 'fixed' | 'auto' | 'star';
+  minWidth?: number;
+  maxWidth?: number;
+  resizable?: boolean;
+  pinned?: 'none' | 'left' | 'right';
   align?: 'left' | 'center' | 'right';
   /** Cộng tổng cột ở chân bảng. */
   total?: boolean;
+}
+
+export type GridDirtyIndicatorStyle = 'triangle' | 'dot' | 'none';
+
+export interface GridEditingConfig {
+  bulkEdit?: boolean;
+  fillHandle?: boolean;
+  /** Legacy bật/tắt; dirtyIndicatorStyle ưu tiên hơn khi có. */
+  dirtyIndicator?: boolean;
+  /** Một loại chỉ báo đã sửa duy nhất cho cả ô và dòng. */
+  dirtyIndicatorStyle?: GridDirtyIndicatorStyle;
+  columnResize?: boolean;
 }
 
 export interface GridToolbarButtonConfig {
@@ -723,14 +784,50 @@ export interface GridRowActionsConfig {
 }
 
 /** Grid master-detail trên subform repeat (chứng từ nhiều detail). */
+/** R123 container GridControl kiểu DockPanel UWP/MAUI: designer
+ *  chọn dock + chiều cao cố định/% form-page thay vì grid tự co
+ *  theo nội dung. Áp cả lưới sửa Form lẫn GridControl Page. */
+export interface GridContainerConfig {
+  dock?: 'none' | 'fill' | 'top' | 'bottom' | 'left' | 'right';
+  heightMode?: 'auto' | 'fixed' | 'percent';
+  heightPx?: number;
+  heightPercent?: number;
+  widthPx?: number;
+  widthPercent?: number;
+  minHeightPx?: number;
+  maxHeightPx?: number;
+}
+
+export interface GridStyleConfig {
+  zebra?: boolean;
+  oddRowColor?: string;
+  evenRowColor?: string;
+  headerBackgroundColor?: string;
+  headerColor?: string;
+  density?: 'compact' | 'comfortable';
+  selectedRowColor?: string;
+  hoverRowColor?: string;
+  editingRowColor?: string;
+  selectedCellColor?: string;
+  selectedRowTextColor?: string;
+  selectedBorderWidth?: number;
+  selectedBorderColor?: string;
+  /** Theme kiểu Syncfusion: nền toolbar + màu chỉ báo lọc header. */
+  toolbarBackgroundColor?: string;
+  filterIndicatorColor?: string;
+}
+
 export interface SubformGridConfig {
   display?: 'cards' | 'grid';
+  style?: GridStyleConfig;
+  container?: GridContainerConfig;
   columns?: GridColumnConfig[];
   /** Cho nhập dòng từ CSV/TSV (dán hoặc file). Legacy của toolbar.import. */
   importable?: boolean;
   toolbar?: GridToolbarConfig;
   keyboard?: GridKeyboardConfig;
   rowActions?: GridRowActionsConfig;
+  editing?: GridEditingConfig;
   minRows?: number;
   maxRows?: number;
   /** Binding child record: loại bản ghi detail + trường cha trên
@@ -1290,7 +1387,10 @@ export interface CalendarConfig {
 export type CommandIcon =
   | 'plus' | 'refresh' | 'search' | 'filter' | 'download' | 'upload'
   | 'print' | 'check' | 'close' | 'edit' | 'delete' | 'more'
-  | 'settings' | 'home' | 'file' | 'menu';
+  | 'settings' | 'home' | 'file' | 'menu'
+  // R120 tab detail XAF: icon mỗi tab (grid/thanh toán/ghi chú/
+  // đính kèm/ngày/khách hàng).
+  | 'grid' | 'card' | 'note' | 'paperclip' | 'calendar' | 'user';
 /** Tông màu badge đếm: mặc định trung tính, đỏ chỉ khi danger
  *  (adopt ngữ nghĩa CounterBadge của Fluent/antd Badge color,
  *  schema riêng là nguồn sự thật, không thêm dependency). */
@@ -1318,6 +1418,9 @@ export interface CommandItem {
   id: string; label: LocalizedText;
   kind?: 'action' | 'menu' | 'toggle' | 'separator' | 'search' | 'filter';
   icon?: CommandIcon; action?: CommandAction;
+  /** R119 Toolbar root: chuỗi FormAction như nút bấm (openForm/
+   *  exportReport/reload/submit...) chạy qua runActions của Page/Form. */
+  actions?: FormAction[];
   primary?: boolean; danger?: boolean; disabled?: boolean;
   disabledReason?: LocalizedText; confirm?: LocalizedText;
   badge?: string; badgeTone?: BadgeTone;
@@ -1328,6 +1431,8 @@ export interface CommandBarConfig {
   variant?: 'toolbar' | 'menu' | 'floating';
   position?: 'top' | 'inline' | 'sticky-top' | 'sticky-bottom';
   items?: CommandItem[]; maxVisible?: number; searchVariable?: string;
+  /** R119: panel bao bọc toolbar (mặc định bật với variant toolbar). */
+  panel?: boolean;
 }
 export interface SidePanelConfig {
   side?: 'left' | 'right';
@@ -1701,11 +1806,17 @@ export interface FormComponent {
   /** Button types + modal trigger: variant/size nút (mặc định default/middle). */
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** R115 icon nút toolbar (print/plus/...), cùng allowlist commandBar. */
+  icon?: CommandIcon;
   /** Rule validation cấu hình thêm (pattern/min/max/độ dài/email/url/custom). */
   validations?: ComponentValidation[];
   /** Giá trị mặc định lúc khởi tạo khi chưa có giá trị; chuỗi chứa
    *  {{expr}} là biểu thức ({{expr}} đơn lẻ giữ kiểu kết quả). */
   defaultValue?: unknown;
+  /** R120 date: mặc định hôm nay theo timezone của user lúc mở
+   *  form (chỉ khi chưa có giá trị; defaultValue tĩnh bị bỏ qua
+   *  vì ngày đóng băng trong definition là sai). */
+  defaultToday?: boolean;
   /** Biểu thức an toàn tự tính lại khi biến nguồn đổi; field read-only. */
   computed?: string;
   /** R48 fx từng property kiểu Appsmith JS toggle / SurveyJS
@@ -1968,6 +2079,9 @@ export interface FormSchema {
    *  onPageLoad / SurveyJS onAfterRender): gán mặc định, reload
    *  datasource, gọi service. Sửa ở panel tổng quan designer. */
   onLoad?: FormAction[];
+  /** Hiển thị lỗi validation khi Lưu: toast popup giữa màn hình
+   *  (mặc định), inline chen hàng, hoặc cả hai. Designer cấu hình. */
+  validationDisplay?: 'toast' | 'inline' | 'both';
   /**
    * Phiên bản ngữ nghĩa biểu thức của định nghĩa (core generic GĐ1):
    * vắng mặt/1 = evaluator v1 cũ (form đang chạy giữ nguyên kết quả),

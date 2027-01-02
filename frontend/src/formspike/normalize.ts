@@ -185,6 +185,10 @@ export function normalizeFormDefinition(
     // R100 onLoad cấp form/page: giữ nguyên chuỗi hành động.
     ...(Array.isArray(record.onLoad) && record.onLoad.length > 0
       ? { onLoad: record.onLoad as FormSchema['onLoad'] } : {}),
+    ...(record.validationDisplay === 'toast'
+      || record.validationDisplay === 'inline'
+      || record.validationDisplay === 'both'
+      ? { validationDisplay: record.validationDisplay } : {}),
   };
 }
 
@@ -885,6 +889,9 @@ function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
           ...(Array.isArray(section.permissionGroups)
             ? { permissionGroups: section.permissionGroups } : {}),
           ...(section.closable === true ? { closable: true } : {}),
+          // R120 icon tab detail XAF.
+          ...(typeof section.icon === 'string'
+            ? { icon: section.icon } : {}),
           components: (Array.isArray(section.components) ? section.components : [])
             .map(normalizeUnifiedComponent)
             .filter((c): c is FormComponent => c !== null),
@@ -946,5 +953,9 @@ export function normalizeUnifiedPageDefinition(
     // R100 onLoad cấp form/page: giữ nguyên chuỗi hành động.
     ...(Array.isArray(record.onLoad) && record.onLoad.length > 0
       ? { onLoad: record.onLoad as FormSchema['onLoad'] } : {}),
+    ...(record.validationDisplay === 'toast'
+      || record.validationDisplay === 'inline'
+      || record.validationDisplay === 'both'
+      ? { validationDisplay: record.validationDisplay } : {}),
   };
 }

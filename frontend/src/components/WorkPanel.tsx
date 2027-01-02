@@ -128,9 +128,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const slaAllowed = useSlaAllowed(identity);
   const { permissions } = usePermissions(identity);
   const workSections = visibleWorkSections(permissions);
-  const canCreate = can(permissions, 'workCreate');
-  const canWrite = can(permissions, 'workWrite');
-  const searchTypes = visibleWorkSearchTypes(permissions);
+  const canCreate = !ordinaryUser && can(permissions, 'workCreate');
+  const canWrite = !ordinaryUser && can(permissions, 'workWrite');
+  const searchTypes = ordinaryUser ? [] : visibleWorkSearchTypes(permissions);
   const [section, setSection] = useState<Section>(
     initialTaskLink ? 'tasks' : 'work');
   useEffect(() => {
@@ -894,12 +894,13 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           )}
         </div>
         )}
+        {!ordinaryUser && (
         <Btn variant="ghost"
           className={`work-nav${section === 'home' ? ' active' : ''}`}
           onClick={() => { setPinnedKey(null); setSection('home'); }}>
           <HomeOutlined aria-hidden /> {tr('common.home')}
-        </Btn>
-        {apps.length > 0 && (
+        </Btn>)}
+        {ordinaryUser && apps.length > 0 && (
           <>
             <div className="work-nav-group">
               {tr('work.apps')} · {apps.length}
@@ -920,8 +921,43 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 {apps
                   .filter((a) => a.appName.toLowerCase()
                     .includes(appSearch.toLowerCase()))
-                  .map((app) => (
-                    <Btn variant="ghost" key={app.appKey}
+                  .map((app) => {
+                    // R106/R107: menu app hiện ngay trong Work, tách
+                    // khỏi section hệ thống Work/Task; nhóm menu giữ
+                    // header nhóm, ẩn mục ngoài accessGroups của user,
+                    // Form/Report legacy vẫn render kèm badge cũ.
+                    const myGroups = new Set(identity.groups.split(',')
+                      .map((g) => g.trim()).filter(Boolean));
+                    const navItems: Array<{key:string;label:string;kind:string;targetKey?:string;path?:string;group?:string}> = [];
+                    const walk = (nodes: unknown[], group?: string) => nodes.forEach((raw) => {
+                      const n = raw as {type?:string;label?:{vi?:string;en?:string};targetKind?:string;targetKey?:string;path?:string;hidden?:boolean;accessGroups?:string[];accessPermissions?:string[];children?:unknown[]};
+                      const label = (locale === 'en' ? n.label?.en : n.label?.vi) || n.label?.vi || n.targetKey || 'Menu';
+                      // R109 khớp backend canSeeShellAccess: cả
+                      // accessGroups lẫn accessPermissions; node cha
+                      // hidden/không quyền chặn cả cây con (trước đây
+                      // con của menu ẩn vẫn lọt vào Work sidebar).
+                      const okList = (list?: string[]) => !list?.length
+                        || list.some((g) => myGroups.has(g));
+                      const allowed = !n.hidden && !(ordinaryUser && (n.targetKind==='caseList'||n.targetKind==='taskList')) && okList(n.accessGroups)
+                        && okList(n.accessPermissions);
+                      if (!allowed) return;
+                      if (n.type === 'item') navItems.push({
+                        key: `${n.targetKind}/${n.targetKey ?? n.path ?? navItems.length}`,
+                        label,
+                        kind: n.targetKind ?? 'page', targetKey: n.targetKey, path: n.path, group,
+                      });
+                      if (Array.isArray(n.children)) {
+                        walk(n.children, (n.type === 'menu' || n.type === 'submenu') ? label : group);
+                      }
+                    });
+                    walk(((app.layout as {shell?:{navigation?:unknown[]}})?.shell?.navigation) ?? []);
+                    const items = navItems.length ? navItems : app.pages.map((pg) => ({
+                      key: pg.pageKey, label: (typeof pg.label === 'string' ? pg.label : (locale === 'en' ? pg.label.en : pg.label.vi)) || pg.pageKey,
+                      kind: 'page', targetKey: pg.pageKey, path: pg.urlSegment,
+                    }));
+                    return (
+                    <div key={app.appKey}>
+                    <Btn variant="ghost"
                       className="work-nav" title={app.appName}
                       onClick={() => {
                         const pg = app.pages[0];
@@ -931,7 +967,57 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       <AppstoreOutlined aria-hidden />
                       <span>{app.appName}</span>
                     </Btn>
-                  ))}
+                    {items.map((item, itemIndex) => (
+                      <span key={item.key} style={{ display: 'contents' }}>
+                      {'group' in item && item.group
+                        && item.group !== (items[itemIndex - 1] as {group?:string} | undefined)?.group && (
+                        <div className="work-nav-group work-app-menu-group"
+                          style={{ paddingLeft: 34, fontSize: 10.5 }}>
+                          {item.group}
+                        </div>
+                      )}
+                      <Btn variant="ghost"
+                        className="work-nav work-app-menu-item"
+                        aria-current={pageRoute
+                          && pageRoute.appUrl === app.urlSegment
+                          && (item.path === pageRoute.pageUrl
+                            || app.pages.find((x) =>
+                              x.pageKey === item.targetKey)
+                              ?.urlSegment === pageRoute.pageUrl)
+                          ? 'page' : undefined}
+                        style={{ paddingLeft: 34, fontSize: 12.5 }}
+                        onClick={() => {
+                          const pg = app.pages.find((x) => x.pageKey === item.targetKey || x.urlSegment === item.path) ?? app.pages[0];
+                          if (!pg) return;
+                          if (item.kind === 'form' || item.kind === 'report') {
+                            sessionStorage.setItem('waPendingDestination', JSON.stringify({
+                              appUrl: app.urlSegment, targetKind: item.kind,
+                              targetKey: item.targetKey, label: item.label,
+                            }));
+                          }
+                          navigateHash(pageHash(app.urlSegment, pg.urlSegment));
+                        }}>
+                        <span>{item.label}</span>
+                        <span className="muted" style={{ marginLeft: 6, fontSize: 10.5 }}
+                          title={item.kind === 'form' || item.kind === 'report'
+                            ? (locale === 'en'
+                              ? 'Legacy menu item — open from a Page action'
+                              : 'Mục menu kiểu cũ — nên mở bằng hành động từ Trang')
+                            : undefined}>
+                          {item.kind === 'form'
+                            ? `Form · ${locale === 'en' ? 'legacy' : 'cũ'}`
+                            : item.kind === 'report'
+                              ? `Report · ${locale === 'en' ? 'legacy' : 'cũ'}`
+                              : item.kind === 'caseList' || item.kind === 'taskList'
+                                ? (locale === 'en' ? 'System' : 'Hệ thống')
+                                : 'Page'}
+                        </span>
+                      </Btn>
+                      </span>
+                    ))}
+                    </div>
+                    );
+                  })}
                 {apps.every((a) => !a.appName.toLowerCase()
                   .includes(appSearch.toLowerCase())) && (
                   <p className="muted work-empty">
@@ -942,6 +1028,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             </ScrollCue>
           </>
         )}
+        {!ordinaryUser && (<>
         <div className="work-nav-group">{tr('work.general')}</div>
         {([['work', <InboxOutlined aria-hidden />, 'Work'],
            ['tasks', <CheckSquareOutlined aria-hidden />, tr('work.taskLabel')],
@@ -956,6 +1043,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               {icon} {label}
             </Btn>
           ))}
+        </>)}
       </TabScrollCue>
       </div>
       <div className="work-main">

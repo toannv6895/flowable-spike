@@ -68,7 +68,67 @@ public class WorkspaceAppConfigService {
                 .orElseGet(() -> defaultView(app));
     }
 
+    /**
+     * R109 logo backend: validate data URI nhu validator shell
+     * (png/jpeg/gif, <=700k, base64 giai duoc), luu cot rieng V84,
+     * tra logoUrl runtime. Config chua ton tai -> 404 (luu shell
+     * truoc); FE fallback data URI inline co nhan khi loi.
+     */
     @Transactional
+    public Map<String, Object> storeLogo(String tenantId, String appKey,
+                                         String dataUri) {
+        String tenant = tenant(tenantId);
+        requireApp(tenant, appKey);
+        String contentType = logoContentType(dataUri);
+        var config = configs.findByTenantIdAndAppKeyForUpdate(
+                        tenant, appKey)
+                .orElseThrow(() -> new WorkspaceAppException(
+                        ErrorCodes.NOT_FOUND, 404,
+                        "WorkspaceApp config for '" + appKey
+                                + "' not found; save the shell first"));
+        config.updateLogo(dataUri, contentType, Instant.now());
+        configs.saveAndFlush(config);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put(WorkspaceAppFields.LOGO_URL,
+                "/api/workspace-apps/" + config.getUrlSegment()
+                        + "/logo");
+        result.put(WorkspaceAppFields.VERSION, config.getVersion());
+        return result;
+    }
+
+    static String logoContentType(String dataUri) {
+        if (dataUri == null || dataUri.length() > 700_000) {
+            throw new WorkspaceAppException(ErrorCodes.INVALID, 400,
+                    "logo dataUri must be at most 700000 chars");
+        }
+        String contentType;
+        String prefix;
+        if (dataUri.startsWith("data:image/png;base64,")) {
+            contentType = "image/png";
+            prefix = "data:image/png;base64,";
+        } else if (dataUri.startsWith("data:image/jpeg;base64,")) {
+            contentType = "image/jpeg";
+            prefix = "data:image/jpeg;base64,";
+        } else if (dataUri.startsWith("data:image/gif;base64,")) {
+            contentType = "image/gif";
+            prefix = "data:image/gif;base64,";
+        } else {
+            throw new WorkspaceAppException(ErrorCodes.INVALID, 400,
+                    "logo dataUri must be png/jpeg/gif data URI");
+        }
+        try {
+            byte[] bytes = java.util.Base64.getDecoder()
+                    .decode(dataUri.substring(prefix.length()));
+            if (bytes.length == 0) {
+                throw new IllegalArgumentException("empty");
+            }
+        } catch (IllegalArgumentException e) {
+            throw new WorkspaceAppException(ErrorCodes.INVALID, 400,
+                    "logo dataUri is not valid base64");
+        }
+        return contentType;
+    }
+
     public Map<String, Object> saveConfig(String tenantId, String appKey, JsonNode body) {
         return saveConfig(tenantId, appKey, body, null, Set.of());
     }
@@ -551,7 +611,13 @@ public class WorkspaceAppConfigService {
                 WorkspaceAppShell.VERSION,
                 current.shell() == null ? List.of()
                         : current.shell().header(),
-                mergedNav);
+                mergedNav,
+                current.shell() == null
+                        ? WorkspaceAppShell.NAVIGATION_MENU
+                        : current.shell().navigationMode(),
+                current.shell() == null
+                        ? WorkspaceAppShell.Appearance.DEFAULT
+                        : current.shell().appearance());
         pages = templatePageMounts(shellNode, placeholders,
                 codec.decodePages(config.getPagesJson()));
         layout = current.withTemplate(shell, placeholders, personas,

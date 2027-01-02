@@ -2,7 +2,8 @@ import { LocalizedText } from '../../formspike/schema';
 import {
   NavNode, NavTargetKind, PlaceholderBinding, PlaceholderTargetRef,
   ShellAction, ShellItem, ShellItemType,
-  ShellLayout, ShellNavigationMode, TargetModelOption, WorkspaceAppKind, WorkspaceAppLayout,
+  ShellAppearance, ShellLayout, ShellNavigationMode, TargetModelOption,
+  WorkspaceAppKind, WorkspaceAppLayout,
   WorkspaceAppPageMount,
 } from './api';
 import {
@@ -50,6 +51,89 @@ function normLabel(value: unknown): { vi: string; en: string } {
   const vi = typeof obj.vi === 'string' ? obj.vi : '';
   const en = typeof obj.en === 'string' ? obj.en : '';
   return { vi: vi || en, en: en || vi };
+}
+
+export const DEFAULT_SHELL_APPEARANCE: ShellAppearance = {
+  appbarSticky: true, accentColor: null, sidebarCollapsible: true,
+  sidebarShowIcons: true, sidebarShowBadges: true, sidebarGrouped: true,
+};
+const ACCENT_RE = /^#[0-9a-fA-F]{6}$/;
+export function normalizeShellAppearance(
+  raw: unknown,
+): ShellAppearance {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as
+    Record<string, unknown>;
+  const d = DEFAULT_SHELL_APPEARANCE;
+  return {
+    appbarSticky: typeof o.appbarSticky === 'boolean'
+      ? o.appbarSticky : d.appbarSticky,
+    accentColor: typeof o.accentColor === 'string'
+      && ACCENT_RE.test(o.accentColor)
+      ? o.accentColor.toLowerCase() : null,
+    sidebarCollapsible: typeof o.sidebarCollapsible === 'boolean'
+      ? o.sidebarCollapsible : d.sidebarCollapsible,
+    sidebarShowIcons: typeof o.sidebarShowIcons === 'boolean'
+      ? o.sidebarShowIcons : d.sidebarShowIcons,
+    sidebarShowBadges: typeof o.sidebarShowBadges === 'boolean'
+      ? o.sidebarShowBadges : d.sidebarShowBadges,
+    sidebarGrouped: typeof o.sidebarGrouped === 'boolean'
+      ? o.sidebarGrouped : d.sidebarGrouped,
+  };
+}
+export function appearanceOf(shell: ShellLayout): ShellAppearance {
+  return normalizeShellAppearance(shell.appearance);
+}
+export function withAppearance(
+  shell: ShellLayout, patch: Partial<ShellAppearance>,
+): ShellLayout {
+  return { ...shell, appearance: normalizeShellAppearance(
+    { ...appearanceOf(shell), ...patch }) };
+}
+/** Bật/tắt mục appbar singleton (logo/title/search/user) hoặc chuông
+ * thông báo (iconButton icon=bell, action inbox). Bật thì chèn đúng
+ * vị trí quy ước: logo/title đầu, search/bell/user cuối. */
+export function toggleAppbarItem(
+  shell: ShellLayout,
+  kind: 'logo' | 'title' | 'search' | 'user' | 'notification',
+  on: boolean, appName = '',
+): ShellLayout {
+  const isBell = (i: ShellItem) => i.type === 'iconButton'
+    && i.icon === 'bell';
+  const has = kind === 'notification'
+    ? shell.header.some(isBell)
+    : shell.header.some((i) => i.type === kind);
+  if (on === has) return shell;
+  if (!on) {
+    return { ...shell, header: shell.header.filter((i) => (
+      kind === 'notification' ? !isBell(i) : i.type !== kind)) };
+  }
+  const item: ShellItem = kind === 'notification'
+    ? { ...createShellItem('iconButton'),
+        label: label('Thông báo', 'Notifications'), icon: 'bell',
+        badge: 'myTasks',
+        action: { kind: 'inbox', path: null, targetKey: null } }
+    : createShellItem(kind);
+  if ((kind === 'logo' || kind === 'title') && appName) {
+    item.label = label(appName, appName);
+  }
+  const header = [...shell.header];
+  if (kind === 'logo') header.unshift(item);
+  else if (kind === 'title') {
+    header.splice(header[0]?.type === 'logo' ? 1 : 0, 0, item);
+  } else if (kind === 'user') header.push(item);
+  else {
+    const userAt = header.findIndex((i) => i.type === 'user');
+    header.splice(userAt < 0 ? header.length : userAt, 0, item);
+  }
+  return { ...shell, header: header.slice(0, MAX_HEADER_ITEMS) };
+}
+export function hasAppbarItem(
+  shell: ShellLayout,
+  kind: 'logo' | 'title' | 'search' | 'user' | 'notification',
+): boolean {
+  return kind === 'notification'
+    ? shell.header.some((i) => i.type === 'iconButton' && i.icon === 'bell')
+    : shell.header.some((i) => i.type === kind);
 }
 
 function normStrings(value: unknown): string[] {
@@ -143,6 +227,8 @@ function normHeaderItem(raw: unknown): ShellItem | null {
     accessPermissions: normStrings(obj.accessPermissions),
     variant: typeof obj.variant === 'string' && obj.variant
       ? obj.variant : null,
+    ...(typeof obj.logoUrl === 'string' && obj.logoUrl
+      ? { logoUrl: obj.logoUrl } : {}),
   };
 }
 
@@ -195,6 +281,7 @@ export function normalizeShell(raw: unknown): ShellLayout | null {
       .filter((n): n is NavNode => n !== null),
     navigationMode: obj.navigationMode === 'treeButtons'
       ? 'treeButtons' : 'menu',
+    appearance: normalizeShellAppearance(obj.appearance),
   };
 }
 
@@ -365,7 +452,32 @@ export function synthesizeShell(
   return {
     version: SHELL_VERSION, header, navigation,
     navigationMode: 'menu',
+    appearance: { ...DEFAULT_SHELL_APPEARANCE },
   };
+}
+
+/**
+ * R103 auto-seed: shell đã lưu nhưng navigation trống mà app đã có
+ * page/form/report thì seed menu từ chính các model đó (Appsmith/
+ * Retool tự tạo nav từ page), thay vì để designer trống trơn.
+ */
+export function seedNavigationIfEmpty(
+  shell: ShellLayout,
+  targets: TargetModelOption[],
+): ShellLayout {
+  if (shell.navigation.length > 0) return shell;
+  // R106 model: menu chính là Page (Appsmith/Retool/ToolJet/Budibase).
+  // Form mở từ Page/action/modal, Report là Page/action export —
+  // không tự seed Form/Report thành menu độc lập; legacy vẫn render.
+  const seedable = targets.filter((t) => t.type === 'page'
+    || t.type === 'dashboardComponent');
+  if (!seedable.length) return shell;
+  const navigation = seedable.slice(0, 12).map((t) => createNavNode(
+    'item',
+    t.type === 'dashboardComponent' ? 'dashboard' : t.type,
+    t,
+  ));
+  return { ...shell, navigation };
 }
 
 /** Shell hiệu lực: ưu tiên layout.shell hợp lệ, không có thì synthesize. */
@@ -462,6 +574,7 @@ export function cloneShell(shell: ShellLayout): ShellLayout {
     navigation: cloneNav(shell.navigation),
     navigationMode: shell.navigationMode === 'treeButtons'
       ? 'treeButtons' : 'menu',
+    appearance: appearanceOf(shell),
   };
 }
 
@@ -808,6 +921,10 @@ export function validateShell(
     ids.add(id);
   };
   if (shell.header.length > MAX_HEADER_ITEMS) err('headerTooMany');
+  if (shell.appearance?.accentColor
+    && !ACCENT_RE.test(shell.appearance.accentColor)) {
+    err('invalidAccentColor');
+  }
   for (const type of SINGLETON_HEADER_TYPES) {
     const items = shell.header.filter((i) => i.type === type);
     items.slice(1).forEach((i) => err('duplicateSingleton', i.id));
@@ -887,6 +1004,11 @@ export function validateShell(
           paths.add(node.path);
         }
         if (!node.targetKind) err('missingTargetKind', node.id);
+        // R107: menu chính là Page; Form/Report trong menu là legacy
+        // (vẫn render) — cảnh báo chuyển thành action mở từ Page.
+        if (node.targetKind === 'form' || node.targetKind === 'report') {
+          warn('legacyMenuTarget', node.id);
+        }
         const needsKey: NavTargetKind[] = [
           'page', 'form', 'report', 'dashboard', 'caseList', 'action',
         ];
@@ -1055,4 +1177,162 @@ export function presetShell(
     shell.navigation = [cases, ...shell.navigation];
   }
   return shell;
+}
+
+/**
+ * R107 bổ sung (Robert): Work/Task hệ thống vào template shell.
+ * Ba preset áp lên navigation hiện có, không phá menu app:
+ * - appOnly: chỉ menu ứng dụng (bỏ mục hệ thống caseList/taskList).
+ * - appWork: menu app + section "Hệ thống" riêng (Hồ sơ/Việc của tôi).
+ * - workPortal: section hệ thống lên đầu, menu app theo sau.
+ * Mục hệ thống nhận diện bằng targetKind caseList/taskList; preset
+ * idempotent (áp lại không nhân bản section).
+ */
+export type ShellTemplatePreset = 'appOnly' | 'appWork' | 'workPortal';
+
+const SYSTEM_TARGET_KINDS = new Set(['caseList', 'taskList']);
+
+function isSystemNavNode(node: NavNode): boolean {
+  if (node.type === 'item' && node.targetKind
+    && SYSTEM_TARGET_KINDS.has(node.targetKind)) return true;
+  return (node.type === 'menu' || node.type === 'submenu')
+    && node.children.length > 0
+    && node.children.every(isSystemNavNode);
+}
+
+function stripSystemNav(nodes: NavNode[]): NavNode[] {
+  return nodes.flatMap((node) => {
+    if (isSystemNavNode(node)) return [];
+    const children = stripSystemNav(node.children);
+    if ((node.type === 'menu' || node.type === 'submenu')
+      && node.children.length > 0 && children.length === 0) return [];
+    return [{ ...node, children }];
+  });
+}
+
+function systemSection(shell: ShellLayout): NavNode {
+  const taken = new Set(flattenNav(shell.navigation)
+    .map((f) => f.node.path)
+    .filter((path): path is string => Boolean(path)));
+  const item = (kind: 'caseList' | 'taskList', vi: string, en: string,
+    basePath: string): NavNode => ({
+    ...createNavNode('item', kind),
+    label: label(vi, en),
+    path: uniquePath(basePath, taken),
+  });
+  return {
+    ...createNavNode('menu'),
+    label: label('Hệ thống', 'System'),
+    icon: 'inbox',
+    children: [
+      item('caseList', 'Hồ sơ', 'Cases', 'ho-so'),
+      item('taskList', 'Việc của tôi', 'My tasks', 'viec'),
+    ],
+  };
+}
+
+export function applyShellTemplatePreset(
+  shell: ShellLayout, preset: ShellTemplatePreset,
+): ShellLayout {
+  const appNav = stripSystemNav(cloneNav(shell.navigation));
+  if (preset === 'appOnly') return { ...shell, navigation: appNav };
+  const system = systemSection({ ...shell, navigation: appNav });
+  return {
+    ...shell,
+    navigation: preset === 'workPortal'
+      ? [system, ...appNav] : [...appNav, system],
+  };
+}
+
+/** Preset hiện tại suy từ navigation (cho designer bật/tắt). */
+export function shellTemplatePresetOf(
+  shell: ShellLayout,
+): ShellTemplatePreset {
+  const firstSystem = shell.navigation.findIndex(isSystemNavNode);
+  if (firstSystem < 0) return 'appOnly';
+  const hasAppBefore = shell.navigation.slice(0, firstSystem)
+    .some((n) => !isSystemNavNode(n) && n.type !== 'divider');
+  return hasAppBefore ? 'appWork' : 'workPortal';
+}
+
+/** R113 checklist trước xuất bản app: gộp validateShell với điều
+ *  kiện cấp app (bật/tắt, URL slug, trang chủ, menu có Page, quyền
+ *  restricted trống, logo/tên). Error chặn Publish, warning không. */
+export interface PublishCheckInput {
+  enabled: boolean;
+  urlSegment: string;
+  landingPageUrl?: string | null;
+  accessMode?: 'inherit' | 'restricted';
+  accessSubjectCount?: number;
+}
+export function publishChecklist(
+  shell: ShellLayout,
+  input: PublishCheckInput,
+  targets: TargetModelOption[] = [],
+): ShellIssue[] {
+  const issues = [...validateShell(shell, targets)];
+  const err = (code: string) => issues.push(
+    { code, severity: 'error' });
+  const warn = (code: string) => issues.push(
+    { code, severity: 'warning' });
+  if (!input.enabled) warn('appDisabled');
+  if (!PATH_RE.test(input.urlSegment ?? '')) err('invalidAppUrl');
+  const flat = flattenNav(shell.navigation).map((f) => f.node);
+  const pageItems = flat.filter(
+    (n) => n.type === 'item' && n.targetKind === 'page');
+  if (pageItems.length === 0) err('noPageInMenu');
+  if (pageItems.length > 0
+    && pageItems.every((n) => n.hidden)) {
+    warn('allPagesHidden');
+  }
+  if (input.landingPageUrl) {
+    const landing = flat.find(
+      (n) => n.type === 'item' && n.path === input.landingPageUrl);
+    if (!landing) err('landingNotInMenu');
+    else if (landing.hidden) warn('landingHidden');
+  }
+  if (input.accessMode === 'restricted'
+    && !(input.accessSubjectCount ?? 0)) {
+    warn('restrictedNoSubjects');
+  }
+  if (!shell.header.some((i) => i.type === 'logo')) warn('noLogo');
+  if (!shell.header.some((i) => i.type === 'title')) warn('noAppTitle');
+  return issues;
+}
+
+export const PUBLISH_ISSUE_LABELS: Record<
+  string, { vi: string; en: string }> = {
+  appDisabled: { vi: 'Ứng dụng đang tắt — người dùng không mở được',
+    en: 'App is disabled — users cannot open it' },
+  invalidAppUrl: { vi: 'URL ứng dụng không hợp lệ (a-z, 0-9, gạch ngang)',
+    en: 'Invalid app URL (a-z, 0-9, hyphens)' },
+  noPageInMenu: { vi: 'Menu chưa có trang (Page) nào',
+    en: 'Menu has no page yet' },
+  allPagesHidden: { vi: 'Mọi trang trong menu đều đang ẩn',
+    en: 'Every page in the menu is hidden' },
+  landingNotInMenu: { vi: 'Trang chủ không nằm trong menu',
+    en: 'Landing page is not in the menu' },
+  landingHidden: { vi: 'Trang chủ đang ẩn khỏi menu',
+    en: 'Landing page is hidden from the menu' },
+  restrictedNoSubjects: {
+    vi: 'Quyền giới hạn nhưng chưa chọn người/nhóm nào',
+    en: 'Restricted access but no user/group selected' },
+  noLogo: { vi: 'Chưa có logo trên thanh ứng dụng',
+    en: 'No logo in the app bar' },
+  noAppTitle: { vi: 'Chưa hiện tên ứng dụng trên thanh ứng dụng',
+    en: 'App name not shown in the app bar' },
+  duplicatePath: { vi: 'Trùng đường dẫn menu', en: 'Duplicate menu path' },
+  missingPath: { vi: 'Mục menu thiếu đường dẫn', en: 'Menu item missing path' },
+  invalidPath: { vi: 'Đường dẫn menu không hợp lệ', en: 'Invalid menu path' },
+  missingTarget: { vi: 'Mục menu chưa gắn đích', en: 'Menu item has no target' },
+  unknownTarget: { vi: 'Đích menu không còn tồn tại', en: 'Menu target no longer exists' },
+  legacyMenuTarget: {
+    vi: 'Form/Report trong menu là kiểu cũ — nên mở từ Page',
+    en: 'Form/Report in menu is legacy — open from a page instead' },
+  missingLabel: { vi: 'Thiếu nhãn hiển thị', en: 'Missing display label' },
+  emptyMenu: { vi: 'Nhóm menu trống', en: 'Empty menu group' },
+};
+export function publishIssueLabel(code: string, en: boolean): string {
+  const label = PUBLISH_ISSUE_LABELS[code];
+  return label ? (en ? label.en : label.vi) : code;
 }

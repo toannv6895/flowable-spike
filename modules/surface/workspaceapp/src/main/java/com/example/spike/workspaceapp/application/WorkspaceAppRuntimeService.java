@@ -233,7 +233,8 @@ public class WorkspaceAppRuntimeService {
             return shell;
         }
         return new WorkspaceAppShell(shell.version(), shell.header(),
-                resolveNav(shell.navigation(), layout, groups));
+                resolveNav(shell.navigation(), layout, groups),
+                shell.navigationMode(), shell.appearance());
     }
 
     private List<WorkspaceAppShell.NavNode> resolveNav(
@@ -321,6 +322,43 @@ public class WorkspaceAppRuntimeService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put(WorkspaceAppFields.HOMEPAGE, null);
         return result;
+    }
+
+    /** R109 logo bytes + content type cho GET runtime. */
+    public record Logo(byte[] bytes, String contentType) {
+    }
+
+    /**
+     * Logo chi tra khi user thay duoc app (canSeeApp); khong quyen/
+     * chua upload/hong -> 404 fail-closed, khong lo ton tai app.
+     */
+    public Logo logo(String tenantId, String userId,
+                     Set<String> groups, String appUrl) {
+        String tenant = WorkspaceAppConfigService.tenant(tenantId);
+        String user = user(userId);
+        WorkspaceAppConfigEntity config = configs
+                .findByTenantIdAndUrlSegment(tenant, appUrl)
+                .filter(WorkspaceAppConfigEntity::isEnabled)
+                .orElseThrow(() -> new WorkspaceAppException(
+                        ErrorCodes.NOT_FOUND, 404,
+                        "WorkspaceApp '" + appUrl + "' not found"));
+        if (!canSeeApp(config, user, groups)
+                || config.getLogoDataUri() == null) {
+            throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
+                    "WorkspaceApp '" + appUrl + "' not found");
+        }
+        String dataUri = config.getLogoDataUri();
+        int comma = dataUri.indexOf(',');
+        try {
+            byte[] bytes = java.util.Base64.getDecoder()
+                    .decode(dataUri.substring(comma + 1));
+            String type = config.getLogoContentType() != null
+                    ? config.getLogoContentType() : "image/png";
+            return new Logo(bytes, type);
+        } catch (RuntimeException corrupt) {
+            throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
+                    "WorkspaceApp '" + appUrl + "' not found");
+        }
     }
 
     // --- internals ---

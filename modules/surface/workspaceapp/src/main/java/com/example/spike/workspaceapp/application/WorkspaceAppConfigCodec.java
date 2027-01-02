@@ -596,6 +596,8 @@ public class WorkspaceAppConfigCodec {
         node.put(WorkspaceAppFields.VERSION_FIELD, shell.version());
         node.put(WorkspaceAppFields.NAVIGATION_MODE,
                 shell.navigationMode());
+        node.set(WorkspaceAppFields.APPEARANCE,
+                encodeAppearance(shell.appearance()));
         ArrayNode header = node.putArray(WorkspaceAppFields.HEADER);
         for (WorkspaceAppShell.ShellItem item : shell.header()) {
             ObjectNode entry = header.addObject();
@@ -619,12 +621,48 @@ public class WorkspaceAppConfigCodec {
             putStrings(entry, WorkspaceAppFields.ACCESS_PERMISSIONS,
                     item.accessPermissions());
             putNullable(entry, WorkspaceAppFields.VARIANT, item.variant());
+            putNullable(entry, WorkspaceAppFields.LOGO_URL, item.logoUrl());
         }
         ArrayNode navigation = node.putArray(WorkspaceAppFields.NAVIGATION);
         for (WorkspaceAppShell.NavNode nav : shell.navigation()) {
             navigation.add(encodeNavNode(nav));
         }
         return node;
+    }
+
+    private ObjectNode encodeAppearance(
+            WorkspaceAppShell.Appearance appearance) {
+        var a = appearance == null
+                ? WorkspaceAppShell.Appearance.DEFAULT : appearance;
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put(WorkspaceAppFields.APPBAR_STICKY, a.appbarSticky());
+        putNullable(node, WorkspaceAppFields.ACCENT_COLOR,
+                a.accentColor());
+        node.put(WorkspaceAppFields.SIDEBAR_COLLAPSIBLE,
+                a.sidebarCollapsible());
+        node.put(WorkspaceAppFields.SIDEBAR_SHOW_ICONS,
+                a.sidebarShowIcons());
+        node.put(WorkspaceAppFields.SIDEBAR_SHOW_BADGES,
+                a.sidebarShowBadges());
+        node.put(WorkspaceAppFields.SIDEBAR_GROUPED, a.sidebarGrouped());
+        return node;
+    }
+
+    private Map<String, Object> appearanceView(
+            WorkspaceAppShell.Appearance appearance) {
+        var a = appearance == null
+                ? WorkspaceAppShell.Appearance.DEFAULT : appearance;
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.APPBAR_STICKY, a.appbarSticky());
+        view.put(WorkspaceAppFields.ACCENT_COLOR, a.accentColor());
+        view.put(WorkspaceAppFields.SIDEBAR_COLLAPSIBLE,
+                a.sidebarCollapsible());
+        view.put(WorkspaceAppFields.SIDEBAR_SHOW_ICONS,
+                a.sidebarShowIcons());
+        view.put(WorkspaceAppFields.SIDEBAR_SHOW_BADGES,
+                a.sidebarShowBadges());
+        view.put(WorkspaceAppFields.SIDEBAR_GROUPED, a.sidebarGrouped());
+        return view;
     }
 
     private ObjectNode encodeNavNode(WorkspaceAppShell.NavNode nav) {
@@ -686,6 +724,8 @@ public class WorkspaceAppConfigCodec {
         view.put(WorkspaceAppFields.VERSION_FIELD, shell.version());
         view.put(WorkspaceAppFields.NAVIGATION_MODE,
                 shell.navigationMode());
+        view.put(WorkspaceAppFields.APPEARANCE,
+                appearanceView(shell.appearance()));
         List<Map<String, Object>> header = new ArrayList<>();
         for (WorkspaceAppShell.ShellItem item : shell.header()) {
             Map<String, Object> entry = new LinkedHashMap<>();
@@ -708,6 +748,7 @@ public class WorkspaceAppConfigCodec {
             entry.put(WorkspaceAppFields.ACCESS_PERMISSIONS,
                     item.accessPermissions());
             entry.put(WorkspaceAppFields.VARIANT, item.variant());
+            entry.put(WorkspaceAppFields.LOGO_URL, item.logoUrl());
             header.add(entry);
         }
         view.put(WorkspaceAppFields.HEADER, header);

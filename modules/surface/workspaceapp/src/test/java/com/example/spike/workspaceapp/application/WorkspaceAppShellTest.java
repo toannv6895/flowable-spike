@@ -332,4 +332,37 @@ class WorkspaceAppShellTest {
                         ((WorkspaceAppException) e).getStatus())
                         .isEqualTo(400));
     }
+
+    @Test
+    void appearanceRoundTripsAndFailsClosed() throws Exception {
+        String withAppearance = SHELL.replace(
+                "\"navigationMode\":\"treeButtons\",",
+                "\"navigationMode\":\"treeButtons\","
+                + "\"appearance\":{\"appbarSticky\":false,"
+                + "\"accentColor\":\"#0F766E\","
+                + "\"sidebarShowIcons\":false},");
+        WorkspaceAppShell shell =
+                WorkspaceAppValidator.parseShell(json(withAppearance));
+        assertThat(shell.appearance().appbarSticky()).isFalse();
+        assertThat(shell.appearance().accentColor())
+                .isEqualTo("#0f766e");
+        assertThat(shell.appearance().sidebarShowIcons()).isFalse();
+        assertThat(shell.appearance().sidebarCollapsible()).isTrue();
+        WorkspaceAppLayout layout = WorkspaceAppLayout.DEFAULT
+                .withShell(shell);
+        assertThat(codec.decodeLayout(codec.encodeLayout(layout)))
+                .isEqualTo(layout);
+        // Dữ liệu cũ không appearance -> mặc định.
+        assertThat(shell().appearance())
+                .isEqualTo(WorkspaceAppShell.Appearance.DEFAULT);
+        // Màu sai / trường lạ bị từ chối toàn bộ.
+        assertThatThrownBy(() -> WorkspaceAppValidator.parseShell(json(
+                withAppearance.replace("#0F766E", "red"))))
+                .isInstanceOf(WorkspaceAppException.class);
+        assertThatThrownBy(() -> WorkspaceAppValidator.parseShell(json(
+                withAppearance.replace(
+                        "\"sidebarShowIcons\":false",
+                        "\"sidebarShowIcons\":false,\"x\":1"))))
+                .isInstanceOf(WorkspaceAppException.class);
+    }
 }

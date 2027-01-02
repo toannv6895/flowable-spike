@@ -34,6 +34,10 @@ public final class ValidationActionTypes {
     public static final String ACTION_CREATE_INSTANCE = "createInstance";
     public static final String ACTION_NAVIGATION = "navigation";
     public static final String ACTION_RELOAD = "reload";
+    /** R107: mở Form từ Page dạng modal/drawer (parameters = context). */
+    public static final String ACTION_OPEN_FORM = "openForm";
+    /** R107: xuất Report từ Page (parameters = filter context). */
+    public static final String ACTION_EXPORT_REPORT = "exportReport";
     /**
      * Executes an action model (action type đợt 1): requires
      * {@code actionKey} (or observed {@code actiondefinitionkey:{key}});
@@ -46,6 +50,7 @@ public final class ValidationActionTypes {
     public static final Set<String> ACTION_KINDS = Set.of(ACTION_SCRIPT,
             ACTION_SERVICE, ACTION_EVENT, ACTION_ASSIGN,
             ACTION_CREATE_INSTANCE, ACTION_NAVIGATION, ACTION_RELOAD,
+            ACTION_OPEN_FORM, ACTION_EXPORT_REPORT,
             ACTION_ACTION, ACTION_WORK_ACTION);
 
     /** modelType values of a componentRef sent with button action calls. */

@@ -8,7 +8,7 @@ import { DEFAULT_TENANT_ID, Identity, normalizeTenantId } from './api/types';
 import {
   PermissionsProvider, clearMyPermissionsCache, useMyPermissions,
   visibleAreas as selectVisibleAreas, visibleDesignViews,
-  visibleWorkSections,
+  visibleWorkSections, runtimeShellMode, isStudioUser,
 } from './api/rbacPermissions';
 import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
@@ -30,7 +30,8 @@ import {
 } from '@ant-design/icons';
 import { parseDesignHash } from './components/designHash';
 import { isHubHash } from './components/hub/logic';
-import { HashRoute, parsePageHash, resolveHashArea, WORK_HASH } from './components/workspaceapp/logic';
+import { HashRoute, landingPageUrl, pageHash, resolveHashArea, WORK_HASH } from './components/workspaceapp/logic';
+import { workspaceAppApi, WorkspaceAppSummary } from './components/workspaceapp/api';
 import { parseTaskHash } from './components/taskLogic';
 import { parseInspectHash } from './components/inspect/logic';
 import { EditorLoading, LocaleSelect, ToastHost } from './components/ui';
@@ -181,12 +182,28 @@ export default function App() {
   const [pendingDocument, setPendingDocument] =
     useState<DocumentItem | null>(null);
   const [designMenuOpen, setDesignMenuOpen] = useState(false);
-  const [hash, setHash] = useState(window.location.hash);
-  useEffect(() => {
-    const onHash = () => setHash(window.location.hash);
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+  // R111 admin/dev preview runtime như app user (ẩn hệ thống).
+  const [previewAppUser, setPreviewAppUser] = useState(
+    () => sessionStorage.getItem('previewAppUser') === '1');
+  const [appSwitcherOpen, setAppSwitcherOpen] = useState(false);
+  const [switcherApps, setSwitcherApps] = useState<WorkspaceAppSummary[]>([]);
+  const openAppRuntime = (app: WorkspaceAppSummary) => {
+    const landing = landingPageUrl(app) ?? app.pages[0]?.urlSegment;
+    if (!landing) return;
+    sessionStorage.setItem('previewAppUser', '1');
+    setPreviewAppUser(true);
+    setAppSwitcherOpen(false);
+    window.location.hash = pageHash(app.urlSegment, landing);
+    setArea('work');
+  };
+  const togglePreviewAppUser = () => {
+    setPreviewAppUser((v) => {
+      sessionStorage.setItem('previewAppUser', v ? '0' : '1');
+      return !v;
+    });
+    window.history.replaceState(null, '', WORK_HASH);
+    setArea('work');
+  };
   const designMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!designMenuOpen) return undefined;
@@ -384,11 +401,12 @@ export default function App() {
 
   // User thường (chỉ có Work) trong một Application: app chiếm toàn
   // UI, không header Studio/Work. Designer/admin giữ topbar như cũ.
-  const ordinaryUser = visibleAreas.work && !visibleAreas.design
-    && !visibleAreas.hub && !visibleAreas.inspect;
-  const inApplication = Boolean(parsePageHash(hash));
-  const hideStudioHeader = ordinaryUser && inApplication
-    && area === 'work';
+  const shellMode = runtimeShellMode(
+    permissionState.permissions, identity.groups, previewAppUser);
+  const studioUser = isStudioUser(
+    permissionState.permissions, identity.groups);
+  const ordinaryUser = shellMode === 'app';
+  const hideStudioHeader = ordinaryUser && area === 'work';
   return (
     <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
         theme={DS_ANTD_THEME}>
@@ -490,13 +508,67 @@ export default function App() {
           )}
         </nav>
         <div className="row topbar-actions">
+          {studioUser && (
+            <span style={{ position: 'relative' }}>
+              <Btn variant="ghost" size="sm" data-app-switcher
+                aria-haspopup="menu" aria-expanded={appSwitcherOpen}
+                onClick={() => {
+                  setAppSwitcherOpen((v) => !v);
+                  workspaceAppApi.list(identity)
+                    .then((l) => setSwitcherApps(l.apps))
+                    .catch(() => setSwitcherApps([]));
+                }}>
+                <AppstoreOutlined aria-hidden />
+                {locale === 'en' ? 'Apps' : 'Ứng dụng'} <DownOutlined aria-hidden />
+              </Btn>
+              {appSwitcherOpen && (
+                <span role="menu" data-app-switcher-menu style={{
+                  position: 'absolute', right: 0, top: 'calc(100% + 6px)',
+                  background: 'var(--surface)', border: '1px solid var(--border)',
+                  borderRadius: 10, padding: 6, minWidth: 240, zIndex: 10001,
+                  display: 'flex', flexDirection: 'column', gap: 2,
+                  boxShadow: '0 12px 32px rgb(15 40 50 / 14%)',
+                }}>
+                  {switcherApps.map((app) => (
+                    <Btn key={app.appKey} variant="ghost" size="sm"
+                      role="menuitem" data-open-app-runtime={app.appKey}
+                      style={{ justifyContent: 'flex-start' }}
+                      onClick={() => openAppRuntime(app)}>
+                      {app.appName}
+                      <span className="muted" style={{ marginLeft: 6 }}>
+                        {locale === 'en' ? 'Open runtime' : 'Mở runtime'}
+                      </span>
+                    </Btn>
+                  ))}
+                  {switcherApps.length === 0 && (
+                    <span className="muted" style={{ padding: 8 }}>
+                      {locale === 'en' ? 'No applications' : 'Chưa có ứng dụng'}
+                    </span>
+                  )}
+                  <Btn variant="ghost" size="sm" data-preview-app-user
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={togglePreviewAppUser}>
+                    {locale === 'en' ? 'Preview as app user'
+                      : 'Xem như user ứng dụng'}
+                  </Btn>
+                </span>
+              )}
+            </span>
+          )}
           <LocaleSelect value={locale} onChange={setLocale} />
           <IdentityBar identity={identity} onChange={setIdentity} session={session} />
         </div>
       </header>
       )}
 
-      {area === 'design' && visibleAreas.design && (
+      {hideStudioHeader && studioUser && (
+        <Btn variant="secondary" size="sm" data-exit-preview
+          style={{ position: 'fixed', right: 12, bottom: 12, zIndex: 10000 }}
+          onClick={togglePreviewAppUser}>
+          {locale === 'en' ? 'Exit app preview' : 'Thoát xem thử'}
+        </Btn>
+      )}
+      {area === 'design' && visibleAreas.design && !ordinaryUser && (
         <DesignShell identity={identity} utility={designView}
           onUtilityChange={setDesignView}
           onOpenDocument={(item) => {
@@ -515,12 +587,12 @@ export default function App() {
             onPendingDocumentConsumed={() => setPendingDocument(null)} />
         </Suspense>
       )}
-      {area === 'hub' && visibleAreas.hub && (
+      {area === 'hub' && visibleAreas.hub && !ordinaryUser && (
         <Suspense fallback={<EditorLoading centered />}>
           <HubShell identity={identity} />
         </Suspense>
       )}
-      {area === 'inspect' && visibleAreas.inspect && (
+      {area === 'inspect' && visibleAreas.inspect && !ordinaryUser && (
         <Suspense fallback={<EditorLoading centered />}>
           <InspectShell identity={identity} />
         </Suspense>

@@ -153,8 +153,11 @@ export function displayValue(
     return '—';
   }
   const numeric = Number(text);
+  // R114: chuỗi bắt đầu bằng 0 (điện thoại/mã) giữ nguyên, không
+  // định dạng số làm mất số 0 đầu (0901234567 -> 901.234.567).
   if (text.trim() !== '' && Number.isFinite(numeric)
-    && /^-?\d+(\.\d+)?$/.test(text.trim())) {
+    && /^-?\d+(\.\d+)?$/.test(text.trim())
+    && !/^-?0\d/.test(text.trim())) {
     return numeric.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US', {
       maximumFractionDigits: 10,
     });
@@ -290,4 +293,52 @@ export function columnValueFilters(
     });
   if (clauses.length === 0) return null;
   return clauses.length === 1 ? clauses[0] : { and: clauses };
+}
+
+/** R112 validation phía client cho form tạo/sửa bản ghi: required,
+ *  pattern, số + min/max theo định nghĩa trường. Server vẫn là
+ *  cổng cuối; client chặn sớm với lỗi theo từng trường. */
+export type RecordFieldErrorKind =
+  'required' | 'pattern' | 'number' | 'min' | 'max';
+export function validateRecordFormValues(
+  fields: RecordFieldDef[],
+  values: Record<string, string>,
+  readOnlyOf: (name: string) => boolean = () => false,
+): { field: string; kind: RecordFieldErrorKind }[] {
+  const errors: { field: string; kind: RecordFieldErrorKind }[] = [];
+  for (const field of fields) {
+    if (readOnlyOf(field.name)) continue;
+    const raw = (values[field.name] ?? '').trim();
+    if (!raw) {
+      if (field.required) {
+        errors.push({ field: field.name, kind: 'required' });
+      }
+      continue;
+    }
+    if (field.pattern) {
+      try {
+        if (!new RegExp(field.pattern).test(raw)) {
+          errors.push({ field: field.name, kind: 'pattern' });
+          continue;
+        }
+      } catch { /* pattern hỏng phía định nghĩa: server quyết */ }
+    }
+    const ref = (field.typeRef ?? '').toLowerCase();
+    if (['decimal', 'integer', 'long', 'double', 'float', 'number',
+      'money', 'quantity'].includes(ref)) {
+      const num = Number(raw.replace(/\s/g, '').replace(',', '.'));
+      if (!Number.isFinite(num)) {
+        errors.push({ field: field.name, kind: 'number' });
+        continue;
+      }
+      if (field.minValue != null && field.minValue !== ''
+        && num < Number(field.minValue)) {
+        errors.push({ field: field.name, kind: 'min' });
+      } else if (field.maxValue != null && field.maxValue !== ''
+        && num > Number(field.maxValue)) {
+        errors.push({ field: field.name, kind: 'max' });
+      }
+    }
+  }
+  return errors;
 }

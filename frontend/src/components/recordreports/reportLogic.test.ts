@@ -15,6 +15,7 @@ import {
   searchFilter,
   searchFilterForFields,
   slugKey,
+  validateRecordFormValues,
   visibleConfiguredColumns,
 } from './reportLogic';
 
@@ -163,5 +164,43 @@ describe('cột/tìm kiếm cấu hình từ recordBinding', () => {
       { field: 'amount', op: 'eq', value: '2' },
       { field: 'fromDate', op: 'eq', value: '2027-01-04' },
     ] });
+  });
+});
+
+describe('R112 validateRecordFormValues', () => {
+  const fields = [
+    field({ name: 'code', required: true }),
+    field({ name: 'phone', pattern: '^0\\d{9}$' }),
+    field({ name: 'amount', typeRef: 'decimal',
+      minValue: '0', maxValue: '1000' }),
+  ];
+  it('required/pattern/number/min/max theo trường', () => {
+    expect(validateRecordFormValues(fields,
+      { code: '', phone: '123', amount: '-5' })).toEqual([
+      { field: 'code', kind: 'required' },
+      { field: 'phone', kind: 'pattern' },
+      { field: 'amount', kind: 'min' }]);
+    expect(validateRecordFormValues(fields,
+      { code: 'KH-1', phone: '0901234567', amount: 'abc' }))
+      .toEqual([{ field: 'amount', kind: 'number' }]);
+    expect(validateRecordFormValues(fields,
+      { code: 'KH-1', phone: '0901234567', amount: '2000' }))
+      .toEqual([{ field: 'amount', kind: 'max' }]);
+    expect(validateRecordFormValues(fields,
+      { code: 'KH-1', phone: '0901234567', amount: '500' }))
+      .toEqual([]);
+    // readOnly bỏ qua, trống không required thì qua.
+    expect(validateRecordFormValues(fields,
+      { code: '', phone: '', amount: '' },
+      (name) => name === 'code')).toEqual([]);
+  });
+});
+
+describe('R114 displayValue giữ số 0 đầu', () => {
+  it('điện thoại/mã không bị định dạng số', () => {
+    expect(displayValue('0901234567', 'vi')).toBe('0901234567');
+    expect(displayValue('00123', 'vi')).toBe('00123');
+    expect(displayValue('5000000', 'vi')).toBe('5.000.000');
+    expect(displayValue(5000000, 'vi')).toBe('5.000.000');
   });
 });

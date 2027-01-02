@@ -14,7 +14,10 @@ import {
 import { useRecordReportStrings } from '../strings';
 import { Notice, PanelTitle, cardStyle, panelStyle, toolbarStyle }
   from '../shared';
-import { formFields, recordLabel } from '../reportLogic';
+import {
+  formFields, recordLabel, validateRecordFormValues,
+  type RecordFieldErrorKind,
+} from '../reportLogic';
 
 function inputType(field: RecordFieldDef): string {
   const ref = (field.typeRef ?? '').toLowerCase();
@@ -72,6 +75,16 @@ export function RecordFormPanel({ identity, definition, record,
     Record<string, { value: string; label: string }[]>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Record<string, RecordFieldErrorKind>>({});
+  const fieldErrorText = (name: string) => {
+    const kind = fieldErrors[name];
+    if (!kind) return undefined;
+    return kind === 'required' ? s('fieldRequired')
+      : kind === 'pattern' ? s('fieldPattern')
+      : kind === 'number' ? s('fieldNumber')
+      : kind === 'min' ? s('fieldMin') : s('fieldMax');
+  };
 
   const loadReferences = useCallback(async () => {
     const entries: Record<string,
@@ -98,6 +111,19 @@ export function RecordFormPanel({ identity, definition, record,
   useEffect(() => { void loadReferences(); }, [loadReferences]);
 
   const submit = async () => {
+    // R112: validation client theo định nghĩa trường trước khi gọi
+    // API — lỗi hiện ngay dưới trường, không chờ server trả chung.
+    const errors = validateRecordFormValues(fields, values, readOnlyOf);
+    if (errors.length > 0) {
+      setFieldErrors(Object.fromEntries(
+        errors.map((e) => [e.field, e.kind])));
+      setError(errors.map((e) => {
+        const field = fields.find((f) => f.name === e.field);
+        return localizedLabel(field?.labels, locale, e.field);
+      }).join(', '));
+      return;
+    }
+    setFieldErrors({});
     const from = values.fromDate ?? '';
     const to = values.toDate ?? '';
     if (from && to && from > to) {
@@ -143,9 +169,17 @@ export function RecordFormPanel({ identity, definition, record,
         {localizedLabel(definition.labels, locale, definition.typeKey)}
       </PanelTitle>
       {error && <Notice kind="error">{error}</Notice>}
-      <form style={{ ...cardStyle, display: 'flex',
+      {/* R112: không dùng <form> — panel này render trong Page
+          (AntdFormView đã có form bao ngoài), form lồng bị trình
+          duyệt bỏ qua và nút Lưu submit nhầm form Page. */}
+      <div style={{ ...cardStyle, display: 'flex',
         flexDirection: 'column', gap: 12 }}
-        onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        onKeyDown={(e) => {
+          if (e.key === 'Enter'
+            && (e.target as HTMLElement).tagName === 'INPUT') {
+            e.preventDefault(); void submit();
+          }
+        }}>
         {!record && (
           <TextField label={s('businessKey')} value={businessKey}
             onChange={(e) => setBusinessKey(e.target.value)} />
@@ -162,6 +196,7 @@ export function RecordFormPanel({ identity, definition, record,
             if (field.kind === 'REFERENCE') {
               return (
                 <SelectField key={field.name} label={label}
+                  error={fieldErrorText(field.name)}
                   disabled={readOnlyOf(field.name)}
                   value={value} placeholder={s('choose')}
                   required={field.required}
@@ -182,6 +217,7 @@ export function RecordFormPanel({ identity, definition, record,
             if (ref === 'text' || ['reason','note','description'].includes(field.name)) {
               return (
                 <TextAreaField key={field.name} label={label}
+                  error={fieldErrorText(field.name)}
                   disabled={readOnlyOf(field.name)}
                   value={value} required={field.required}
                   onChange={(e) => set(e.target.value)} />
@@ -189,6 +225,7 @@ export function RecordFormPanel({ identity, definition, record,
             }
             return (
               <TextField key={field.name} label={label} value={value}
+                error={fieldErrorText(field.name)}
                 disabled={readOnlyOf(field.name)}
                 type={inputType(field) as 'text'}
                 inputMode={inputType(field) === 'number'
@@ -201,12 +238,13 @@ export function RecordFormPanel({ identity, definition, record,
         <span style={{ fontSize: 12,
           color: 'var(--ds-text-muted, #52616c)' }}>{s('formHint')}</span>
         <div style={toolbarStyle}>
-          <Btn variant="primary" type="submit" loading={busy}>
+          <Btn variant="primary" loading={busy}
+            onClick={() => void submit()}>
             {s('save')}
           </Btn>
           <Btn variant="ghost" onClick={onCancel}>{s('back')}</Btn>
         </div>
-      </form>
+      </div>
     </div>
   );
 }

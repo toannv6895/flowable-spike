@@ -127,7 +127,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'mediaViewer', label: { vi: 'Xem phương tiện', en: 'Media viewer' }, variableBase: 'annotations' },
   { type: 'operationsPanel', label: { vi: 'Vận hành / duyệt', en: 'Operations / approval' }, variableBase: 'selectedOperations' },
   { type: 'ledgerHistory', label: { vi: 'Lịch sử sổ cái', en: 'Ledger history' } },
-  { type: 'commandBar', label: { vi: 'Thanh lệnh', en: 'Command bar' } },
+  { type: 'commandBar', label: { vi: 'Thanh công cụ', en: 'Toolbar' } },
   { type: 'sidePanel', label: { vi: 'Panel bên', en: 'Side panel' } },
   { type: 'allocationPanel', label: { vi: 'Phân bổ / giữ chỗ', en: 'Allocation / reservation' } },
   { type: 'rating', label: { vi: 'Đánh giá sao', en: 'Rating' }, variableBase: 'rating' },
@@ -274,13 +274,13 @@ export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
   // R49: layout/composite chuyên biệt không nằm toolbox cơ bản
   // SurveyJS/Appsmith; vẫn tạo được ở Nâng cao + tìm kiếm.
   'wizard', 'accordion', 'splitter', 'masterDetail', 'cardList',
-  'orgChart', 'commandBar', 'blankSpace', 'subform',
+  'orgChart', 'blankSpace', 'subform',
 ];
 export const PALETTE_POPULAR_TYPES: Record<'form' | 'page', ComponentType[]> = {
   form: ['text', 'number', 'date', 'select', 'radio', 'rating',
     'checkbox', 'switch', 'file', 'heading', 'panel', 'button'],
-  page: ['heading', 'textDisplay', 'badge', 'datatable', 'kpi', 'chart',
-    'list', 'link', 'panel', 'tabs', 'image', 'button'],
+  page: ['heading', 'commandBar', 'textDisplay', 'badge', 'datatable',
+    'kpi', 'chart', 'list', 'link', 'panel', 'tabs', 'image', 'button'],
 };
 export function isAdvancedPaletteType(type: ComponentType): boolean {
   return PALETTE_ADVANCED_TYPES.includes(type);
@@ -371,7 +371,7 @@ export const ELEMENT_CLASS: Record<string, ElementClass> = {
   chatThread: 'composite', a11yToolbar: 'composite',
   navigationBar: 'composite', recordSummary: 'composite',
   mediaViewer: 'composite', operationsPanel: 'composite',
-  ledgerHistory: 'composite', commandBar: 'composite',
+  ledgerHistory: 'composite', commandBar: 'primitive',
   allocationPanel: 'composite',
   // (d) Legacy/trùng lặp: ẩn khỏi palette, định nghĩa cũ vẫn chạy.
   label: 'legacy', textList: 'legacy',
@@ -1711,7 +1711,7 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   chatThread: { vi: 'Trao đổi', en: 'Chat' },
   a11yToolbar: { vi: 'Trợ năng', en: 'Accessibility' },
   navigationBar: { vi: 'Điều hướng', en: 'Navigation' },
-  commandBar: { vi: 'Thanh lệnh', en: 'Command bar' },
+  commandBar: { vi: 'Thanh công cụ', en: 'Toolbar' },
   sidePanel: { vi: 'Panel bên', en: 'Side panel' },
   recordSummary: { vi: 'Tóm tắt', en: 'Summary' },
   mediaViewer: { vi: 'Phương tiện', en: 'Media' },
@@ -1794,6 +1794,7 @@ const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
   matrix:'ma tran matrix bang nhap lieu hang cot danh gia muc do',
   alert:'canh bao alert', badge:'nhan trang thai badge',
   progress:'tien do progress', link:'lien ket link',
+  commandBar:'toolbar thanh cong cu thanh lenh command bar menu nut hanh dong search tim kiem',
 };
 /** Tìm palette theo tên vi/en/type + từ đồng nghĩa, không dấu. */
 export function searchPalette(query:string, modelType:'form'|'page'='form'): PaletteItem[] {

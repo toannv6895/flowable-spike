@@ -782,8 +782,15 @@
 .rd-pl-table tr.rd-pl-group-header td {
   font-weight: 700; background: var(--ds-primary-tint);
   overflow-wrap: break-word; word-break: normal;
+  border-top: 1px solid var(--ds-border-mid);
 }
-.rd-pl-table tr.rd-pl-group-subtotal td { font-weight: 700; }
+.rd-pl-table tr.rd-pl-group-header[data-group-level="1"] td { padding-left: 28px; background: #f6f9fb; }
+.rd-pl-table tr.rd-pl-group-header[data-group-level="2"] td { padding-left: 44px; background: #fafafa; }
+.rd-pl-table tr.rd-pl-group-subtotal td {
+  font-weight: 700; border-top: 1.5px solid var(--ds-text-muted);
+  background: #f6f9fb; font-variant-numeric: tabular-nums;
+}
+.rd-pl-table td { font-variant-numeric: tabular-nums; }
 .rd-pl-table tr.rd-pl-group-note td {
   font-style: italic; color: var(--ds-text-muted);
   overflow-wrap: break-word; word-break: normal;

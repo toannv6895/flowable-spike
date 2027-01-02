@@ -1287,16 +1287,6 @@ export function GridDataField(props: {
             />
             )}
             </div>
-            {selectable && selectedKeys.length > 0 && (
-              <Typography.Text type="secondary">
-                {tr('form.selectedRows', [selectedKeys.length])}
-              </Typography.Text>
-            )}
-            {editingEnabled && range && rangeSize(range) > 1 && (
-              <Typography.Text type="secondary">
-                {tr('form.gridSelectedCells', [rangeSize(range)])}
-              </Typography.Text>
-            )}
           </Space>
         )}
       </Card>

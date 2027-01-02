@@ -148,12 +148,15 @@ import {
   AttachmentAllowDelete, AttachmentPreviewType, GalleryScopeType,
   FormTab, RecordBinding, PROPERTY_FIELD_TYPES, PropertyField,
   MiniChartKind, OrgChartNode, PRESENCE_STATES, PresenceState,
-  PropertyFieldType, SplitterConfig, TabConfig,
+  PropertyFieldType, SplitterConfig, TabConfig, GridContainerConfig,
 } from '../formspike/schema';
 import {
   buttonPreset, componentClassName, componentCssStyle, contrastRatio,
   isButtonComponent, mockButtonClass, supportsStyle,
 } from '../formspike/styling';
+import {
+  formatContextParams, parseContextParams,
+} from '../formspike/actions';
 import { AntdFormView } from './AntdFormView';
 import { GridOverlay, GridHighlight } from './GridOverlay';
 import { FormProblems } from './FormProblems';
@@ -335,6 +338,78 @@ export interface FormBuilderProps {
   /** Hợp nhất Page/Form: 'page' dùng palette page, ẩn outcomes,
    *  validate/deploy qua /api/pages. */
   modelType?: 'form' | 'page';
+}
+
+/** R123 properties container GridControl kiểu DockPanel UWP/MAUI. */
+function GridContainerPropertyEditor({ value, onChange }: {
+  value?: GridContainerConfig;
+  onChange: (next: GridContainerConfig) => void;
+}) {
+  const patch = (next: Partial<GridContainerConfig>) => onChange({
+    ...value, ...next,
+  });
+  const num = (raw: string) => (raw ? Number(raw) : undefined);
+  return (
+    <div className="grid-2" data-grid-container-props="true">
+      <div className="field">
+        <label htmlFor="prop-grid-dock">Dock (UWP/MAUI)</label>
+        <SelectField id="prop-grid-dock" value={value?.dock ?? 'none'}
+          onChange={(e) => patch({
+            dock: e.target.value as GridContainerConfig['dock'] })}>
+          <option value="none">Không dock</option>
+          <option value="fill">Fill — chiếm phần còn lại</option>
+          <option value="top">Top — neo trên</option>
+          <option value="bottom">Bottom — neo dưới</option>
+          <option value="left">Left — neo trái</option>
+          <option value="right">Right — neo phải</option>
+        </SelectField>
+      </div>
+      <div className="field">
+        <label htmlFor="prop-grid-height-mode">Chiều cao container</label>
+        <SelectField id="prop-grid-height-mode"
+          value={value?.heightMode ?? 'auto'}
+          onChange={(e) => patch({
+            heightMode: e.target.value as GridContainerConfig['heightMode'] })}>
+          <option value="auto">Tự động</option>
+          <option value="fixed">Cố định (px)</option>
+          <option value="percent">% form/page</option>
+        </SelectField>
+      </div>
+      {value?.heightMode === 'fixed' && (
+        <div className="field">
+          <label htmlFor="prop-grid-height-px">Chiều cao (px)</label>
+          <TextField id="prop-grid-height-px" type="number" min={120}
+            value={value.heightPx ?? 420}
+            onChange={(e) => patch({ heightPx: num(e.target.value) })} />
+        </div>)}
+      {value?.heightMode === 'percent' && (
+        <div className="field">
+          <label htmlFor="prop-grid-height-percent">Chiều cao (% form/page)</label>
+          <TextField id="prop-grid-height-percent" type="number"
+            min={5} max={100} value={value.heightPercent ?? 60}
+            onChange={(e) => patch({ heightPercent: num(e.target.value) })} />
+        </div>)}
+      {(value?.dock === 'left' || value?.dock === 'right') && (
+        <div className="field">
+          <label htmlFor="prop-grid-width-percent">Chiều rộng (% form/page)</label>
+          <TextField id="prop-grid-width-percent" type="number"
+            min={5} max={100} value={value.widthPercent ?? 50}
+            onChange={(e) => patch({ widthPercent: num(e.target.value) })} />
+        </div>)}
+      <div className="field">
+        <label htmlFor="prop-grid-min-height">Chiều cao tối thiểu (px)</label>
+        <TextField id="prop-grid-min-height" type="number" min={0}
+          value={value?.minHeightPx ?? ''}
+          onChange={(e) => patch({ minHeightPx: num(e.target.value) })} />
+      </div>
+      <div className="field">
+        <label htmlFor="prop-grid-max-height">Chiều cao tối đa (px)</label>
+        <TextField id="prop-grid-max-height" type="number" min={120}
+          value={value?.maxHeightPx ?? ''}
+          onChange={(e) => patch({ maxHeightPx: num(e.target.value) })} />
+      </div>
+    </div>
+  );
 }
 
 export function FormBuilder({
@@ -2867,6 +2942,22 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
             </Btn>)}
         </Modal>
       </div>
+      <div className="field">
+        <label htmlFor="overview-validation-display">
+          {tr('formBuilder.validationDisplay')}
+        </label>
+        <select id="overview-validation-display"
+          data-validation-display="true"
+          value={schema.validationDisplay ?? 'toast'}
+          onChange={(event) => onPatch({
+            validationDisplay: event.target.value as
+              'toast' | 'inline' | 'both',
+          })}>
+          <option value="toast">{tr('formBuilder.validationToast')}</option>
+          <option value="inline">{tr('formBuilder.validationInline')}</option>
+          <option value="both">{tr('formBuilder.validationBoth')}</option>
+        </select>
+      </div>
       <ActionListEditor label={tr('formBuilder.eventOnLoad')}
         actions={schema.onLoad ?? []}
         componentIds={collectComponentIds(schema.components)}
@@ -3590,6 +3681,12 @@ function P0ElementPropertyEditor({ component, onPatch }: {
           (allowNegative) => onPatch({
             currency: { ...component.currency, allowNegative },
           }))}
+      </>);
+    case 'date':
+      return (<>
+        {checkField(tr('formBuilder.elementDateDefaultToday'),
+          component.defaultToday === true,
+          (defaultToday) => onPatch({ defaultToday }))}
       </>);
     case 'dateRange':
       return (<>
@@ -4414,6 +4511,123 @@ function P1CPropertyEditor({ component, onPatch }: {
   </>);
 }
 
+
+/** R119 Toolbar root: editor nút có cấu trúc (nhãn/icon/nút chính/
+ *  chuỗi action như nút bấm/search phải) thay JSON thô. Overflow =
+ *  maxVisible ở editor cha; nút thừa vào menu "Thao tác khác". */
+function ToolbarItemsEditor({ config, patchConfig }: {
+  config: Record<string, unknown>;
+  patchConfig: (patch: Record<string, unknown>) => void;
+}) {
+  type Item = {
+    id: string; kind?: string; icon?: string; primary?: boolean;
+    label?: { vi?: string; en?: string } | string;
+    actions?: FormAction[];
+    [key: string]: unknown;
+  };
+  const items = (config.items as Item[] | undefined) ?? [];
+  const buttons = items.filter(
+    (item) => item.kind !== 'search' && item.kind !== 'filter');
+  const hasSearch = items.some(
+    (item) => item.kind === 'search' || item.kind === 'filter');
+  const patchItems = (nextButtons: Item[], search: boolean) => {
+    patchConfig({
+      items: [
+        ...nextButtons,
+        ...(search ? [{
+          id: 'toolbarSearch', kind: 'search', icon: 'search',
+          label: { vi: 'Tìm kiếm', en: 'Search' },
+        }] : []),
+      ],
+    });
+  };
+  const patchButton = (index: number, patch: Partial<Item>) => {
+    patchItems(buttons.map((item, i) => (i === index
+      ? { ...item, ...patch } : item)), hasSearch);
+  };
+  const labelVi = (item: Item) => (typeof item.label === 'string'
+    ? item.label : item.label?.vi ?? '');
+  return (<>
+    <div className="field">
+      <label>{tr('formBuilder.toolbarButtons')}</label>
+      {buttons.map((item, index) => (
+        <div key={item.id} style={{
+          border: '1px solid var(--ds-border-subtle, #dde3e6)',
+          borderRadius: 8, padding: 8, marginBottom: 8,
+          display: 'flex', flexDirection: 'column', gap: 6,
+        }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <TextField aria-label={`${tr('formBuilder.toolbarButtons')} ${index + 1}`}
+              value={labelVi(item)}
+              onChange={(event) => patchButton(index, {
+                label: {
+                  vi: event.target.value,
+                  en: typeof item.label === 'object'
+                    ? item.label.en : undefined,
+                },
+              })} />
+            <SelectField aria-label="Icon" value={item.icon ?? 'plus'}
+              onChange={(event) => patchButton(index, {
+                icon: event.target.value,
+              })}>
+              {['plus', 'edit', 'print', 'download', 'upload',
+                'refresh', 'search', 'filter', 'check', 'close',
+                'delete', 'settings', 'home', 'file', 'more']
+                .map((icon) => (
+                  <option key={icon} value={icon}>{icon}</option>
+                ))}
+            </SelectField>
+          </div>
+          <CheckboxField className="builder-check"
+            label={tr('formBuilder.toolbarPrimary')}
+            checked={item.primary === true}
+            onChange={(event) => patchButton(index, {
+              primary: event.target.checked || undefined,
+            })} />
+          <ActionListEditor label={tr('formBuilder.toolbarAction')}
+            actions={item.actions ?? []} componentIds={[]}
+            onChange={(next) => patchButton(index, {
+              actions: next.length ? next : undefined,
+            })} />
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Btn variant="ghost" size="sm" disabled={index === 0}
+              onClick={() => {
+                const next = [...buttons];
+                [next[index - 1], next[index]] =
+                  [next[index], next[index - 1]];
+                patchItems(next, hasSearch);
+              }}>↑</Btn>
+            <Btn variant="ghost" size="sm"
+              disabled={index === buttons.length - 1}
+              onClick={() => {
+                const next = [...buttons];
+                [next[index + 1], next[index]] =
+                  [next[index], next[index + 1]];
+                patchItems(next, hasSearch);
+              }}>↓</Btn>
+            <Btn variant="ghost" size="sm"
+              onClick={() => patchItems(
+                buttons.filter((_, i) => i !== index), hasSearch)}>
+              {tr('common.delete')}
+            </Btn>
+          </div>
+        </div>
+      ))}
+      <Btn variant="secondary" size="sm" onClick={() => patchItems([
+        ...buttons,
+        { id: `btn-${Date.now()}`, kind: 'action', icon: 'plus',
+          label: { vi: 'Nút mới', en: 'New button' } },
+      ], hasSearch)}>
+        {tr('formBuilder.toolbarAddButton')}
+      </Btn>
+    </div>
+    <CheckboxField className="builder-check builder-check-mb12"
+      label={tr('formBuilder.toolbarSearchRight')}
+      checked={hasSearch}
+      onChange={(event) => patchItems(buttons, event.target.checked)} />
+  </>);
+}
+
 /** Thuộc tính P1 bổ sung hợp nhất: chế độ + mục JSON có kiểm tra
  *  hình dạng tối thiểu; backend validator là cổng cuối fail-closed. */
 function P1SupplementPropertyEditor({ component, onPatch }: {
@@ -4563,6 +4777,13 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
         tr('formBuilder.p1sSearchVariable'), 'searchVariable')}
       {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
         'maxVisible')}
+      <CheckboxField className="builder-check builder-check-mb12"
+        label={tr('formBuilder.toolbarPanel')}
+        checked={config.panel !== false}
+        onChange={(event) => patchConfig({
+          panel: event.target.checked,
+        })} />
+      <ToolbarItemsEditor config={config} patchConfig={patchConfig} />
     </>) : null}
     {field === 'sidePanel' ? (<>
       {numProp('prop-p1s-width', tr('formBuilder.p1sWidth'), 'width')}
@@ -4587,7 +4808,7 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
       {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
         'maxVisible')}
     </>) : null}
-    {field !== 'sidePanel' ? (<div className="field">
+    {field !== 'sidePanel' && field !== 'commandBar' ? (<div className="field">
       <label htmlFor="prop-p1s-items">{tr('formBuilder.p1sItems')}</label>
       <TextAreaField id="prop-p1s-items" rows={6}
         value={JSON.stringify(config[itemsKey] ?? [], null, 1)}
@@ -5378,6 +5599,120 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
                 maxRows: event.target.value
                   ? Number(event.target.value) : undefined } })} />
           </div>
+          <CheckboxField className="builder-check" label="Zebra chẵn/lẻ"
+            checked={Boolean(component.grid?.style?.zebra)}
+            onChange={(event) => onPatch({ grid: { ...component.grid,
+              style: { ...component.grid?.style,
+                zebra: event.target.checked || undefined } } })} />
+          {([
+            ['oddRowColor', 'Màu dòng lẻ', '#ffffff'],
+            ['evenRowColor', 'Màu dòng chẵn', '#f6f9fb'],
+            ['headerBackgroundColor', 'Màu nền header', '#f5f5f5'],
+            ['headerColor', 'Màu chữ header', '#434343'],
+            ['selectedRowColor', 'Màu dòng được chọn', '#f3e2b3'],
+            ['selectedRowTextColor', 'Màu chữ dòng được chọn', '#ffffff'],
+            ['selectedCellColor', 'Màu ô đang chọn/sửa', '#f3e2b3'],
+            ['selectedBorderColor', 'Màu viền ô chọn', '#8a6d3b'],
+            ['hoverRowColor', 'Màu dòng hover', '#fafafa'],
+            ['editingRowColor', 'Màu dòng đang sửa', '#f0fdfa'],
+            ['toolbarBackgroundColor', 'Màu nền toolbar grid', '#fafafa'],
+            ['filterIndicatorColor', 'Màu chỉ báo lọc header', '#0f766e'],
+          ] as const).map(([key, label, fallback]) => (
+            <div className="field" key={key}>
+              <label htmlFor={`prop-grid-${key}`}>{label}</label>
+              <input id={`prop-grid-${key}`} type="color"
+                value={component.grid?.style?.[key] ?? fallback}
+                onChange={(event) => onPatch({ grid: { ...component.grid,
+                  style: { ...component.grid?.style,
+                    [key]: event.target.value } } })} />
+            </div>
+          ))}
+          <div className="field">
+            <label htmlFor="prop-grid-selected-border-width">Độ dày viền ô chọn (px, 0 = không viền)</label>
+            <TextField id="prop-grid-selected-border-width" type="number" min={0} max={4}
+              value={component.grid?.style?.selectedBorderWidth ?? 0}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                style: { ...component.grid?.style,
+                  selectedBorderWidth: Number(event.target.value) || 0 } } })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-grid-density">Mật độ dòng</label>
+            <SelectField id="prop-grid-density"
+              value={component.grid?.style?.density ?? 'compact'}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                style: { ...component.grid?.style,
+                  density: event.target.value as 'compact' | 'comfortable' } } })}>
+              <option value="compact">Gọn</option>
+              <option value="comfortable">Thoáng</option>
+            </SelectField>
+          </div>
+          <GridContainerPropertyEditor value={component.grid?.container}
+            onChange={(container) => onPatch({ grid: {
+              ...component.grid, container } })} />
+          {([
+            ['bulkEdit', 'Sửa hàng loạt (bulk edit)'],
+            ['fillHandle', 'Fill handle ô vuông kéo điền như Excel'],
+            ['columnResize', 'Kéo đổi rộng cột'],
+          ] as const).map(([key, label]) => (
+            <CheckboxField key={key} className="builder-check" label={label}
+              checked={component.grid?.editing?.[key] !== false}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                editing: { ...component.grid?.editing,
+                  [key]: event.target.checked } } })} />
+          ))}
+          <div className="field">
+            <label htmlFor="prop-grid-dirty-indicator-style">Chỉ báo đã sửa (dirty) — một loại cho ô và dòng</label>
+            <SelectField id="prop-grid-dirty-indicator-style"
+              value={component.grid?.editing?.dirtyIndicatorStyle
+                ?? (component.grid?.editing?.dirtyIndicator === false ? 'none' : 'triangle')}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                editing: { ...component.grid?.editing,
+                  dirtyIndicator: undefined,
+                  dirtyIndicatorStyle: event.target.value as 'triangle' | 'dot' | 'none' } } })}>
+              <option value="triangle">Tam giác góc ô</option>
+              <option value="dot">Chấm tròn</option>
+              <option value="none">Tắt</option>
+            </SelectField>
+          </div>
+          {(component.components ?? []).filter((c) => c.variable).map((child) => {
+            const variable = child.variable as string;
+            const cfg = component.grid?.columns?.find((c) => c.variable === variable) ?? { variable };
+            const patchCol = (next: Partial<typeof cfg>) => onPatch({ grid: {
+              ...component.grid,
+              columns: [...(component.grid?.columns ?? []).filter((c) => c.variable !== variable),
+                { ...cfg, ...next, variable }] } });
+            return (
+              <div key={variable} className="field" data-grid-column-props={variable}>
+                <label>{`Cột ${variable}: rộng / ghim`}</label>
+                <SelectField aria-label={`Kiểu rộng cột ${variable}`}
+                  value={cfg.widthMode ?? 'fixed'}
+                  onChange={(e) => patchCol({ widthMode: e.target.value as typeof cfg.widthMode })}>
+                  <option value="fixed">Fixed (px)</option>
+                  <option value="auto">Auto — vừa nội dung</option>
+                  <option value="star">Star — chia phần còn lại</option>
+                </SelectField>
+                <TextField aria-label={`Rộng cột ${variable}`} type="number"
+                  value={cfg.width ?? ''} placeholder={cfg.widthMode === 'star' ? 'Tỉ lệ star' : 'Rộng px'}
+                  onChange={(e) => patchCol({ width: e.target.value ? Number(e.target.value) : undefined })} />
+                <TextField aria-label={`Rộng tối thiểu cột ${variable}`} type="number"
+                  value={cfg.minWidth ?? ''} placeholder="Min px"
+                  onChange={(e) => patchCol({ minWidth: e.target.value ? Number(e.target.value) : undefined })} />
+                <TextField aria-label={`Rộng tối đa cột ${variable}`} type="number"
+                  value={cfg.maxWidth ?? ''} placeholder="Max px"
+                  onChange={(e) => patchCol({ maxWidth: e.target.value ? Number(e.target.value) : undefined })} />
+                <SelectField aria-label={`Ghim cột ${variable}`}
+                  value={cfg.pinned ?? 'none'}
+                  onChange={(e) => patchCol({ pinned: e.target.value as typeof cfg.pinned })}>
+                  <option value="none">Không ghim</option>
+                  <option value="left">Ghim trái (fixed left)</option>
+                  <option value="right">Ghim phải (fixed right)</option>
+                </SelectField>
+                <CheckboxField className="builder-check" label="Cho kéo resize"
+                  checked={cfg.resizable !== false}
+                  onChange={(e) => patchCol({ resizable: e.target.checked })} />
+              </div>
+            );
+          })}
           {component.repeatConfig?.minRows !== undefined
             && component.repeatConfig?.maxRows !== undefined
             && component.repeatConfig.minRows
@@ -5387,7 +5722,8 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
             </div>)}
         </div>
       )}
-      {component.type === 'calculated' && (
+      {(component.type === 'calculated' || component.type === 'number'
+          || component.computed) && (
         <Hint text="Biểu thức ở section Dữ liệu; giá trị chỉ đọc, tự tính lại khi biến nguồn đổi." />
       )}
       {(component.type === 'actionButton' || component.type === 'button') && (
@@ -5568,7 +5904,7 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
               <Hint text="Ví dụ amount * qty; chỉ đọc, tự tính lại." />
             </label>
             <TextField id="prop-computed" value={component.computed ?? ''}
-              placeholder="amount * qty"
+              placeholder="price * quantity"
               onChange={(event) => onPatch({
                 computed: event.target.value || undefined,
                 readonly: true })} />
@@ -6074,6 +6410,9 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
           </SelectField>
         </div>
       </div>
+      <GridContainerPropertyEditor value={component.tableConfig?.container}
+        onChange={(container) => onPatch({ tableConfig: {
+          ...component.tableConfig, container } })} />
       <FxExprRow id="prop-table-pagesize-fx" label="Số dòng mỗi trang (fx)"
         hint="Biểu thức số, ví dụ soDong; thắng cỡ trang tĩnh"
         value={component.propertyExpressions?.pageSize ?? ''}
@@ -7792,6 +8131,52 @@ function DatasourceFieldMapping({ datasource, variables, setDatasource }: {
           }} />
       </div>
       <div className="field">
+        <label>{tr('formBuilder.matchMode')}
+          <Hint text={tr('formBuilder.matchModeHint')} />
+        </label>
+        <select aria-label={tr('formBuilder.matchMode')}
+          value={datasource.matchMode ?? 'contains'}
+          onChange={(event) => setDatasource({ ...datasource,
+            matchMode: event.target.value === 'contains'
+              ? undefined
+              : event.target.value as typeof datasource.matchMode })}>
+          <option value="contains">contains — LIKE %x%</option>
+          <option value="prefix">prefix — LIKE x%</option>
+          <option value="startsWith">startsWith — LIKE x%</option>
+          <option value="endsWith">endsWith — LIKE %x</option>
+          <option value="exact">exact — =</option>
+        </select>
+      </div>
+      <div className="grid-2">
+        <div className="field">
+          <label>{tr('formBuilder.popupPlacement')}
+            <Hint text={tr('formBuilder.popupPlacementHint')} />
+          </label>
+          <select aria-label={tr('formBuilder.popupPlacement')}
+            value={datasource.popupPlacement ?? 'auto'}
+            onChange={(event) => setDatasource({ ...datasource,
+              popupPlacement: event.target.value === 'auto'
+                ? undefined
+                : event.target.value as typeof datasource.popupPlacement })}>
+            <option value="auto">auto — tự lật khi tràn mép</option>
+            <option value="bottomLeft">bottomLeft — dưới, neo trái</option>
+            <option value="bottomRight">bottomRight — dưới, neo phải</option>
+            <option value="topLeft">topLeft — trên, neo trái</option>
+            <option value="topRight">topRight — trên, neo phải</option>
+          </select>
+        </div>
+        <div className="field">
+          <label>{tr('formBuilder.popupWidth')}</label>
+          <TextField aria-label={tr('formBuilder.popupWidth')}
+            type="number" min={280} max={1200}
+            value={datasource.popupWidth ?? ''}
+            placeholder="590"
+            onChange={(event) => setDatasource({ ...datasource,
+              popupWidth: event.target.value
+                ? Number(event.target.value) : undefined })} />
+        </div>
+      </div>
+      <div className="field">
         <label>{tr('formBuilder.fillMapping')}
           <Hint text="Khi chọn một mục, tự điền biến đích từ trường nguồn." />
         </label>
@@ -7814,6 +8199,56 @@ function DatasourceFieldMapping({ datasource, variables, setDatasource }: {
         ))}
         <DsIconBtn label="Thêm ánh xạ"
           onClick={() => setFill([...fillEntries, ['', '']])}
+          icon={<PlusOutlined />} dataIcon="plus" />
+      </div>
+      <div className="field" data-autocomplete-display-columns="true">
+        <label>Cột hiển thị dropdown autocomplete
+          <Hint text="Grid nhiều cột khi gõ; áp cho cột bất kỳ (mã, tên...)." />
+        </label>
+        {(datasource.displayColumns ?? []).map((col, index) => (
+          <div key={index} className="builder-option">
+            <TextField aria-label="Trường hiển thị" list={fieldListId}
+              value={col.field} placeholder="productName"
+              onChange={(event) => setDatasource({ ...datasource,
+                displayColumns: (datasource.displayColumns ?? []).map(
+                  (c, i) => i === index
+                    ? { ...c, field: event.target.value } : c) })} />
+            <TextField aria-label="Nhãn cột hiển thị"
+              value={typeof col.label === 'string'
+                ? col.label : col.label.vi ?? ''}
+              placeholder="Tên sản phẩm"
+              onChange={(event) => setDatasource({ ...datasource,
+                displayColumns: (datasource.displayColumns ?? []).map(
+                  (c, i) => i === index ? { ...c, label: {
+                    vi: event.target.value, en: event.target.value } } : c) })} />
+            <TextField aria-label="Rộng cột hiển thị" type="number" min={40}
+              value={col.width ?? 140}
+              onChange={(event) => setDatasource({ ...datasource,
+                displayColumns: (datasource.displayColumns ?? []).map(
+                  (c, i) => i === index ? { ...c,
+                    width: event.target.value
+                      ? Number(event.target.value) : undefined } : c) })} />
+            <SelectField aria-label="Căn cột hiển thị"
+              value={col.align ?? 'left'}
+              onChange={(event) => setDatasource({ ...datasource,
+                displayColumns: (datasource.displayColumns ?? []).map(
+                  (c, i) => i === index ? { ...c,
+                    align: event.target.value as typeof c.align } : c) })}>
+              <option value="left">Trái</option>
+              <option value="center">Giữa</option>
+              <option value="right">Phải</option>
+            </SelectField>
+            <DsIconBtn label="Xoá cột hiển thị" danger
+              onClick={() => setDatasource({ ...datasource,
+                displayColumns: (datasource.displayColumns ?? [])
+                  .filter((_, i) => i !== index) })}
+              icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label="Thêm cột hiển thị"
+          onClick={() => setDatasource({ ...datasource,
+            displayColumns: [...(datasource.displayColumns ?? []),
+              { field: '', label: { vi: '', en: '' }, width: 140 }] })}
           icon={<PlusOutlined />} dataIcon="plus" />
       </div>
     </div>
@@ -8341,6 +8776,9 @@ const ACTION_KIND_LABELS: Record<FormAction['kind'], string> = {
   service: 'Gọi service', event: 'Phát sự kiện',
   createInstance: 'Tạo hồ sơ / quy trình',
   navigation: 'Điều hướng', reload: 'Tải lại dữ liệu',
+  openForm: 'Mở biểu mẫu (modal/drawer)',
+  exportReport: 'Xuất báo cáo (PDF/XLSX)',
+  submit: 'Lưu / gửi biểu mẫu (outcome)',
 };
 
 /** Danh sách action dùng chung cho actions[] (nút) và onChange (input). */
@@ -8429,6 +8867,44 @@ function ActionListEditor({ label, actions, componentIds, onChange,
             </>)}
             {action.kind === 'navigation'
               && textField(index, 'navigationUrl', '#/work/...')}
+            {action.kind === 'openForm' && (<>
+              {textField(index, 'formKey', 'formKey')}
+              <SelectField aria-label={`${label} presentation`}
+                value={action.presentation ?? 'modal'}
+                onChange={(event) => patchAction(index, {
+                  presentation: event.target.value as 'modal' | 'drawer',
+                })}>
+                <option value="modal">Modal</option>
+                <option value="drawer">Drawer</option>
+              </SelectField>
+              <TextField aria-label={`${label} context`}
+                placeholder="recordId={{recordId}}, branch={{branch}}"
+                defaultValue={formatContextParams(action.parameters)}
+                key={formatContextParams(action.parameters)}
+                onBlur={(event) => patchAction(index, {
+                  parameters: parseContextParams(event.target.value),
+                })} />
+            </>)}
+            {action.kind === 'exportReport' && (<>
+              {textField(index, 'reportKey', 'reportKey')}
+              <SelectField aria-label={`${label} exportFormat`}
+                value={action.exportFormat ?? 'PDF'}
+                onChange={(event) => patchAction(index, {
+                  exportFormat: event.target.value as
+                    FormAction['exportFormat'],
+                })}>
+                {['PDF', 'XLSX', 'DOCX', 'HTML', 'CSV'].map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </SelectField>
+              <TextField aria-label={`${label} context`}
+                placeholder="branch={{branch}}, status={{status}}"
+                defaultValue={formatContextParams(action.parameters)}
+                key={formatContextParams(action.parameters)}
+                onBlur={(event) => patchAction(index, {
+                  parameters: parseContextParams(event.target.value),
+                })} />
+            </>)}
           </div>
           {depth < 2 && (
             <div className="builder-action-branches" data-action-branches="true">

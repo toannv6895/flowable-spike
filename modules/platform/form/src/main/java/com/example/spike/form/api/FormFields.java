@@ -64,6 +64,7 @@ public final class FormFields {
     public static final String TYPE_NAME = "typeName";
     public static final String TYPE_KEY = "typeKey";
     public static final String SEARCH_FIELDS = "searchFields";
+    public static final String MATCH_MODE = "matchMode";
     public static final String FILL = "fill";
     public static final String QUERY_TEXT = "query";
     public static final String LIMIT = "limit";

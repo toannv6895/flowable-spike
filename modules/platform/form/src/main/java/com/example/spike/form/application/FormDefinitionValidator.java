@@ -1802,6 +1802,14 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                     "Datasource searchFields must be a non-empty string array"));
         }
+        JsonNode matchMode = datasource.get(FormFields.MATCH_MODE);
+        if (matchMode != null && !matchMode.isNull()
+                && (!matchMode.isString() || !List.of("contains", "prefix",
+                        "startsWith", "endsWith", "exact")
+                        .contains(matchMode.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "Datasource matchMode must be contains/prefix/startsWith/endsWith/exact"));
+        }
         JsonNode fill = datasource.get(FormFields.FILL);
         if (fill != null && !fill.isNull() && !fill.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,

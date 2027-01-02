@@ -698,17 +698,33 @@ describe('wave2 form-page ui-3: patchSection section condition editor', () => {
 });
 
 describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
-  it('Phổ biến có 12 thành phần cho cả Form và Page, không trùng Nâng cao', () => {
+  it('Phổ biến Form 12 / Page 13 (R119 +Toolbar), không trùng Nâng cao', () => {
     for (const modelType of ['form', 'page'] as const) {
       const popular = popularPaletteItems(modelType);
-      expect(popular).toHaveLength(12);
+      expect(popular).toHaveLength(modelType === 'page' ? 13 : 12);
       expect(popular.some((item) => isAdvancedPaletteType(item.type))).toBe(false);
     }
   });
 
-  it('nhóm Nâng cao Form/Page đủ 17 (R49 chuyển layout/composite chuyên biệt)', () => {
-    expect(advancedPaletteItems('form')).toHaveLength(17);
-    expect(advancedPaletteItems('page')).toHaveLength(17);
+  it('R119 Toolbar là root control: Cơ bản + Phổ biến Page + tìm toolbar', () => {
+    expect(basicPaletteItems('page').map((i) => i.type))
+      .toContain('commandBar');
+    expect(popularPaletteItems('page').map((i) => i.type))
+      .toContain('commandBar');
+    expect(isAdvancedPaletteType('commandBar')).toBe(false);
+    expect(searchPalette('toolbar', 'page').map((i) => i.type))
+      .toContain('commandBar');
+    expect(searchPalette('thanh cong cu', 'form').map((i) => i.type))
+      .toContain('commandBar');
+    const created = createComponent('commandBar', []);
+    expect(created.commandBar?.variant).toBe('toolbar');
+    expect(created.commandBar?.items?.some(
+      (item) => item.kind === 'search')).toBe(true);
+  });
+
+  it('nhóm Nâng cao Form/Page đủ 16 (R119 Toolbar về Cơ bản)', () => {
+    expect(advancedPaletteItems('form')).toHaveLength(16);
+    expect(advancedPaletteItems('page')).toHaveLength(16);
     expect(advancedPaletteItems('form').map((item) => item.type))
       .toContain('codeEditor');
   });
@@ -970,8 +986,8 @@ describe('builder: R47 variant ở properties, palette Cơ bản gọn', () => {
         .not.toContain(type);
     }
     // R49 tile Cơ bản 27/29; R54 gộp textarea -> 26/28.
-    expect(basicPaletteItems('form')).toHaveLength(27); // R61 +matrix
-    expect(basicPaletteItems('page')).toHaveLength(29); // R61 +matrix
+    expect(basicPaletteItems('form')).toHaveLength(28); // R61 +matrix, R119 +Toolbar
+    expect(basicPaletteItems('page')).toHaveLength(30); // R61 +matrix, R119 +Toolbar
   });
   it('áp variant không đổi type gốc, không ghi đè nhãn tự sửa', () => {
     const select = createComponent('select', []);
@@ -1081,14 +1097,14 @@ describe('R49 control gốc + palette gọn + migrate preset cũ', () => {
   });
   it('palette Cơ bản 26/28, variant hiển thị/link ẩn thành Kiểu', () => {
     const form = basicPaletteItems('form').map((i) => i.type);
-    expect(form).toHaveLength(27); // R61 +matrix
-    expect(basicPaletteItems('page')).toHaveLength(29); // R61 +matrix
-    for (const type of ['rating', 'dynamicPanel', 'calculated']) {
+    expect(form).toHaveLength(28); // R61 +matrix, R119 +Toolbar
+    expect(basicPaletteItems('page')).toHaveLength(30); // R61 +matrix, R119 +Toolbar
+    for (const type of ['rating', 'dynamicPanel', 'calculated', 'commandBar']) {
       expect(form).toContain(type);
     }
     for (const type of ['alert', 'badge', 'progress', 'link',
       'wizard', 'accordion', 'splitter', 'masterDetail', 'cardList',
-      'orgChart', 'commandBar', 'blankSpace', 'subform']) {
+      'orgChart', 'blankSpace', 'subform']) {
       expect(form).not.toContain(type);
     }
     expect(searchVariantPresets('cảnh báo')[0]?.id).toBe('displayAlert');
@@ -1199,7 +1215,7 @@ describe('R54 gộp Văn bản/Văn bản dài', () => {
   it('palette Cơ bản không còn tile textarea, tìm văn bản dài ra preset', () => {
     expect(basicPaletteItems('form').some((i) => i.type === 'textarea'))
       .toBe(false);
-    expect(basicPaletteItems('form')).toHaveLength(27); // R61 +matrix
+    expect(basicPaletteItems('form')).toHaveLength(28); // R61 +matrix, R119 +Toolbar
     const found = searchVariantPresets('văn bản dài');
     expect(found.some((p) => p.id === 'textMultiline')).toBe(true);
   });

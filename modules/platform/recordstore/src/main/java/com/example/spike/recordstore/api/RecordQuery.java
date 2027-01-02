@@ -19,7 +19,7 @@ public record RecordQuery(FilterNode filter, List<SortKey> sort,
     }
 
     public enum FilterOp {
-        EQ, NE, LT, LTE, GT, GTE, IN, RANGE, CONTAINS, STARTS_WITH
+        EQ, NE, LT, LTE, GT, GTE, IN, RANGE, CONTAINS, STARTS_WITH, ENDS_WITH
     }
 
     public sealed interface FilterNode {

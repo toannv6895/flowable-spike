@@ -393,6 +393,28 @@ export function visibleAreas(
   };
 }
 
+/** R111 runtime theo role: studio (admin/dev/designer) thấy
+ * Design/Work/Hub/Inspect + switcher preview; app user chỉ có
+ * Work thì Application cover toàn UI, ẩn menu hệ thống/Tạo mới;
+ * không quyền nào = none (màn không quyền). Admin preview ép app. */
+export type RuntimeShellMode = 'studio' | 'app' | 'none';
+export function runtimeShellMode(
+  permissions: ReadonlySet<string> = EMPTY,
+  groups = '',
+  previewAsAppUser = false,
+): RuntimeShellMode {
+  const areas = visibleAreas(permissions, groups);
+  if (!Object.values(areas).some(Boolean)) return 'none';
+  const studio = areas.design || areas.hub || areas.inspect;
+  if (studio && !previewAsAppUser) return 'studio';
+  return areas.work ? 'app' : 'none';
+}
+export function isStudioUser(
+  permissions: ReadonlySet<string> = EMPTY, groups = '',
+): boolean {
+  return runtimeShellMode(permissions, groups) === 'studio';
+}
+
 /** Loại kết quả Ctrl-K Work được thấy theo permission Xem. */
 export function visibleWorkSearchTypes(
   permissions: ReadonlySet<string> = EMPTY,

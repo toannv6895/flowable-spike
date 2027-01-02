@@ -120,6 +120,7 @@ public class FormDatasourceService implements FormDatasources {
         String labelField = textOf(ds, FormFields.LABEL_FIELD);
         String valueField = textOf(ds, FormFields.VALUE_FIELD);
         List<String> searchFields = searchFields(ds, labelField, valueField);
+        String matchMode = matchMode(ds);
         Map<String, Object> result = switch (type == null ? "" : type) {
             case DatasourceTypes.MASTER_DATA -> masterDataItems(tenantId,
                     textOf(ds, FormFields.COLLECTION_KEY), labelField, valueField,
@@ -131,7 +132,8 @@ public class FormDatasourceService implements FormDatasources {
                     tenantId, groups, ds, parameters, query, labelField, valueField);
             case DatasourceTypes.DICTIONARY -> dictionaryItems(tenantId, ds);
             case DatasourceTypes.RECORD -> recordItems(userId, tenantId, groups, ds,
-                    parameters, query, searchFields, labelField, valueField, limit);
+                    parameters, query, searchFields, labelField, valueField,
+                    limit, matchMode);
             case DatasourceTypes.REGISTRY -> registryItems(userId, tenantId, groups,
                     ds, parameters, query, labelField, valueField, limit);
             default -> throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
@@ -143,7 +145,7 @@ public class FormDatasourceService implements FormDatasources {
             return result;
         }
         return Map.of("items", filterItems(result.get("items"), query,
-                searchFields, limit));
+                searchFields, limit, matchMode));
     }
 
     /**
@@ -315,7 +317,7 @@ public class FormDatasourceService implements FormDatasources {
     public Map<String, Object> recordItems(String userId, String tenantId,
             Set<String> groups, JsonNode ds, JsonNode parameters, String query,
             List<String> searchFields, String labelField, String valueField,
-            int limit) {
+            int limit, String matchMode) {
         String typeKey = textOf(ds, FormFields.TYPE_KEY);
         if (isBlank(typeKey) || isBlank(userId) || isBlank(tenantId)) {
             throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
@@ -350,7 +352,7 @@ public class FormDatasourceService implements FormDatasources {
                 for (String field : searchFields) {
                     if (declared.contains(field)) {
                         any.add(new RecordQuery.FilterNode.Comparison(field,
-                                RecordQuery.FilterOp.CONTAINS, query.trim()));
+                                recordFilterOp(matchMode), query.trim()));
                     }
                 }
                 if (!any.isEmpty()) {
@@ -424,9 +426,46 @@ public class FormDatasourceService implements FormDatasources {
         return fields;
     }
 
-    /** Case-insensitive contains over searchFields (+label/value), capped. */
+    /**
+     * R124 matchMode: contains (default) = LIKE %x% — a leading
+     * wildcard cannot use a plain B-tree index, so large tables need
+     * trigram/full-text; prefix/startsWith = LIKE x% (index-friendly);
+     * endsWith = LIKE %x; exact = =. Server-side with debounce +
+     * limit/paging from the renderer.
+     */
+    private String matchMode(JsonNode ds) {
+        String mode = textOf(ds, FormFields.MATCH_MODE);
+        if (mode == null) {
+            return "contains";
+        }
+        return switch (mode.trim()) {
+            case "prefix", "startsWith", "endsWith", "exact" -> mode.trim();
+            default -> "contains";
+        };
+    }
+
+    private RecordQuery.FilterOp recordFilterOp(String matchMode) {
+        return switch (matchMode) {
+            case "prefix", "startsWith" -> RecordQuery.FilterOp.STARTS_WITH;
+            case "endsWith" -> RecordQuery.FilterOp.ENDS_WITH;
+            case "exact" -> RecordQuery.FilterOp.EQ;
+            default -> RecordQuery.FilterOp.CONTAINS;
+        };
+    }
+
+    private boolean matchText(String text, String needle, String matchMode) {
+        return switch (matchMode) {
+            case "prefix", "startsWith" -> text.startsWith(needle);
+            case "endsWith" -> text.endsWith(needle);
+            case "exact" -> text.equals(needle);
+            default -> text.contains(needle);
+        };
+    }
+
+    /** Case-insensitive matchMode over searchFields (+label/value), capped. */
     private ArrayNode filterItems(Object items, String query,
-                                  List<String> searchFields, int limit) {
+                                  List<String> searchFields, int limit,
+                                  String matchMode) {
         ArrayNode out = objectMapper.createArrayNode();
         if (!(items instanceof ArrayNode array)) {
             return out;
@@ -436,7 +475,7 @@ public class FormDatasourceService implements FormDatasources {
             if (out.size() >= limit) {
                 break;
             }
-            if (needle.isEmpty() || matchesQuery(item, needle, searchFields)) {
+            if (needle.isEmpty() || matchesQuery(item, needle, searchFields, matchMode)) {
                 out.add(item);
             }
         }
@@ -444,14 +483,15 @@ public class FormDatasourceService implements FormDatasources {
     }
 
     private boolean matchesQuery(JsonNode item, String needle,
-                                 List<String> searchFields) {
+                                 List<String> searchFields, String matchMode) {
         List<String> fields = new ArrayList<>(searchFields);
         fields.add("label");
         fields.add("value");
         for (String field : fields) {
             JsonNode value = path(item, field);
-            if (value != null && String.valueOf(ConditionEvaluator.toJava(value)).toLowerCase(Locale.ROOT)
-                    .contains(needle)) {
+            if (value != null && matchText(
+                    String.valueOf(ConditionEvaluator.toJava(value))
+                            .toLowerCase(Locale.ROOT), needle, matchMode)) {
                 return true;
             }
         }

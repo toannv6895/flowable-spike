@@ -64,6 +64,7 @@ import {
 import {
   headingLevelOf, resolveFieldWrapper, statusToneOf,
 } from '../formspike/fieldWrapper';
+import { gridContainerStyle } from '../formspike/gridContainer';
 import { Heading, StatusText } from '../ui';
 import { modelTypesApi } from './modeltypes/api';
 
@@ -2119,6 +2120,7 @@ function RichDataTable(props: {
   const [total, setTotal] = useState(0);
   const [serverGroups, setServerGroups] = useState<{ value: string; count: number }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
   const [favName, setFavName] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
@@ -2175,14 +2177,19 @@ function RichDataTable(props: {
     fetchRows
       .then((body) => {
         if (!alive) return;
+        setLoadError(null);
         const result = rowsFromPayload(body);
         setRows(result.rows);
         setTotal(result.total);
         setServerGroups(Array.isArray(body.groups)
           ? body.groups as { value: string; count: number }[] : []);
       })
-      .catch((e) => props.handlers?.onApiError?.(
-        displayError(e)))
+      .catch((e) => {
+        // R112: lỗi tải hiện inline kèm Thử lại, không chỉ toast
+        // rồi để bảng trống như không có dữ liệu.
+        if (alive) setLoadError(displayError(e));
+        props.handlers?.onApiError?.(displayError(e));
+      })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2334,6 +2341,19 @@ function RichDataTable(props: {
 
   return (
     <AntdLocale locale={locale}>
+      {loadError && !loading && (
+        <Alert type="error" showIcon style={{ marginBottom: 8 }}
+          message={loadError}
+          action={(
+            <Button size="small"
+              onClick={() => setReloadTick((tick) => tick + 1)}>
+              {locale === 'en' ? 'Retry' : 'Thử lại'}
+            </Button>
+          )} />
+      )}
+      <div data-grid-dock={c.tableConfig?.container?.dock ?? 'none'}
+        data-grid-height-mode={c.tableConfig?.container?.heightMode ?? 'auto'}
+        style={gridContainerStyle(c.tableConfig?.container)}>
       <ProTable<Row>
         headerTitle={resolveLabel(c.label, locale)}
         rowKey={tableRowKey(displayRows)}
@@ -2477,6 +2497,7 @@ function RichDataTable(props: {
           ] : []),
         ]}
       />
+      </div>
       {c.infiniteScroll && rows.length < total ? (
         <Button block onClick={() => setPage(page + 1)}>
           {tr('form.loadMoredd5d', [rows.length, total])}

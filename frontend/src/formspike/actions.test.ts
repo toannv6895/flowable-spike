@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { FormAction, FormComponent } from './schema';
 import {
   applyDefaultValues, componentActions, computeComputedValues,
-  detailActionScope, hasButtonPermission, isDetailActionComponent,
-  isDuplicateOutcomeButton,
-  OnChangeGuard, runActionChain, safeNavigationUrl,
+  todayInUserTimezone,
+  detailActionScope, formatContextParams, hasButtonPermission,
+  isDetailActionComponent, isDuplicateOutcomeButton,
+  isLegacyMenuTargetKind, OnChangeGuard, parseContextParams,
+  runActionChain, safeNavigationUrl,
 } from './actions';
 
 describe('componentActions legacy compatibility', () => {
@@ -165,6 +167,23 @@ describe('defaultValue / computed', () => {
       computed: 'total + 10' },
   ];
 
+  it('R120 date defaultToday = hôm nay theo timezone user', () => {
+    // 2027-01-02T17:30Z = 2027-01-03 00:30 ở Asia/Ho_Chi_Minh,
+    // vẫn 2027-01-02 ở UTC — không dùng ngày UTC.
+    const now = new Date('2027-01-02T17:30:00Z');
+    expect(todayInUserTimezone(now, 'Asia/Ho_Chi_Minh'))
+      .toBe('2027-01-03');
+    expect(todayInUserTimezone(now, 'UTC')).toBe('2027-01-02');
+    const filled = applyDefaultValues([
+      { id: 'd1', type: 'date', label: 'Ngày', variable: 'd1',
+        defaultToday: true },
+      { id: 'd2', type: 'date', label: 'Hạn', variable: 'd2',
+        defaultToday: true },
+    ], { d2: '2027-02-01' });
+    expect(filled.d1).toBe(todayInUserTimezone());
+    expect(filled.d2).toBe('2027-02-01');
+  });
+
   it('defaults only fill missing values, {{expr}} keeps type', () => {
     const filled = applyDefaultValues(components,
       { qty: 2, channel: 'branch' },
@@ -242,5 +261,27 @@ describe('R54 action chaining onSuccess/onFailure', () => {
     ], async () => { throw new Error('down'); });
     expect(result.error).toBe('down');
     expect(result.completed).toBe(0);
+  });
+});
+
+describe('R107 openForm/exportReport context params', () => {
+  it('parses record/branch/status context with templates', () => {
+    expect(parseContextParams(
+      'recordId={{recordId}}, branch={{branch}}, status=APPROVED',
+    )).toEqual({
+      recordId: '{{recordId}}', branch: '{{branch}}', status: 'APPROVED',
+    });
+  });
+  it('drops malformed entries and round-trips', () => {
+    expect(parseContextParams('nope, =x, 1bad=y')).toBeUndefined();
+    const params = { recordId: '{{id}}', branch: 'HN' };
+    expect(parseContextParams(formatContextParams(params))).toEqual(params);
+    expect(formatContextParams(undefined)).toBe('');
+  });
+  it('form/report menu targets are legacy, page is not', () => {
+    expect(isLegacyMenuTargetKind('form')).toBe(true);
+    expect(isLegacyMenuTargetKind('report')).toBe(true);
+    expect(isLegacyMenuTargetKind('page')).toBe(false);
+    expect(isLegacyMenuTargetKind(null)).toBe(false);
   });
 });
