@@ -61,11 +61,14 @@ public class EngineJsonGenerator {
             root.set("channelEventKeyDetection", detectionNode(
                     definition.eventKeyDetectionMode(), definition.eventKeyDetectionValue(),
                     definition.eventKey()));
-            if (definition.tenantDetectionMode() != null) {
-                root.set("channelEventTenantIdDetection", detectionNode(
-                        definition.tenantDetectionMode(), definition.tenantDetectionValue(),
-                        definition.effectiveTenant()));
-            }
+            // Q5 tenant isolation: always pin tenant detection. Without
+            // it the engine event tenant is blank and broker inbound
+            // audit/correlation fall back to the default tenant.
+            // detectionNode defaults to fixedValue=channel tenant;
+            // an explicit jsonField/jsonPointer mode still wins.
+            root.set("channelEventTenantIdDetection", detectionNode(
+                    definition.tenantDetectionMode(), definition.tenantDetectionValue(),
+                    definition.effectiveTenant()));
         } else {
             root.put("serializerType", format);
         }

@@ -405,6 +405,8 @@ def root_pom(all_external):
         '        <jasperreports.version>7.1.1</jasperreports.version>',
         '        <jfreechart.version>1.5.6</jfreechart.version>',
         '        <ical4j.version>4.5.2</ical4j.version>',
+        '        <spring-kafka.version>4.0.10</spring-kafka.version>',
+        '        <spring-amqp.version>4.0.8</spring-amqp.version>',
         '    </properties>',
         '',
         '    <modules>',
