@@ -205,9 +205,21 @@ class MigrationLifecycleTest {
         CutoverStateService cutover = new CutoverStateService(flagRepo);
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.update(anyString(), any(Object[].class))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
             // Varargs: Mockito trải từng đối số, không gói thành mảng.
             Object[] args = java.util.Arrays.copyOfRange(
                     inv.getArguments(), 1, inv.getArguments().length);
+            if (sql.startsWith("update do_instance")) {
+                // Q2 S3 native exact-version restore.
+                DataObjectInstanceEntity row = new DataObjectInstanceEntity(
+                        TENANT, KEY, (String) args[0], (String) args[1],
+                        (String) args[2], (String) args[6]);
+                setField(row, "id", args[9]);
+                setField(row, "version", args[3]);
+                legacyRows.removeIf(r -> r.getId().equals(args[9]));
+                legacyRows.add(row);
+                return 1;
+            }
             DataObjectInstanceEntity row = new DataObjectInstanceEntity(
                     TENANT, KEY, (String) args[3], (String) args[4],
                     (String) args[5], (String) args[9]);
