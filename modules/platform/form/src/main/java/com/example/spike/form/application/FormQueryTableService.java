@@ -163,6 +163,16 @@ public class FormQueryTableService {
      * the in-memory funnel (computed columns, filterTree, selection,
      * process variables); the caller then applies the scan cap.
      */
+    private boolean isV2Cursor(String cursor) {
+        try {
+            JsonNode node = objectMapper.readTree(java.util.Base64
+                    .getUrlDecoder().decode(cursor));
+            return node.path("v").asInt(0) == 2;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private Map<String, Object> pushdownQuery(String userId, String tenantId,
                                               Set<String> groups,
                                               JsonNode body) {
@@ -176,6 +186,12 @@ public class FormQueryTableService {
         }
         GridDataQuery grid = gridQuery.getIfAvailable();
         if (grid == null) {
+            return null;
+        }
+        String rawCursor = text(body, GridTypes.CURSOR);
+        if (rawCursor != null && !isV2Cursor(rawCursor)) {
+            // Cursor issued by the in-memory funnel (selection view):
+            // keep paging in the funnel that issued it.
             return null;
         }
         Set<String> masked = effectiveMasked(userId, tenantId, groups, body,

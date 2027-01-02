@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=896
+# total=902
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -110,6 +110,7 @@ GET /api/data-graphs/{graphKey}/where-used
 GET /api/data-objects/audit
 GET /api/data-objects/definitions
 GET /api/data-objects/definitions/{key}
+GET /api/data-objects/definitions/{key}/cutover
 GET /api/data-objects/definitions/{key}/instances
 GET /api/data-objects/definitions/{key}/instances/{id}
 GET /api/data-objects/definitions/{key}/lookup
@@ -169,6 +170,9 @@ GET /api/forms/datasources/master-data/{collectionKey}
 GET /api/forms/files
 GET /api/forms/files/{fileId}
 GET /api/forms/gallery
+GET /api/forms/grid/export-jobs/{jobId}
+GET /api/forms/grid/export-jobs/{jobId}/download
+GET /api/forms/grid/schema/{definitionKey}
 GET /api/forms/process-instances/{processInstanceId}
 GET /api/forms/start/{processDefinitionKey}
 GET /api/forms/tasks/{taskId}
@@ -497,6 +501,7 @@ POST /api/data-graphs/{graphKey}/snapshots
 POST /api/data-graphs/{graphKey}/versions
 POST /api/data-graphs/{graphKey}/versions/{versionId}/publish
 POST /api/data-objects/definitions
+POST /api/data-objects/definitions/{key}/cutover/{action}
 POST /api/data-objects/definitions/{key}/instances
 POST /api/data-objects/instances/{id}/links
 POST /api/data-sources/{id}/aggregate
@@ -553,6 +558,7 @@ POST /api/forms/datasources/service-registry
 POST /api/forms/files
 POST /api/forms/grid/batch-edit
 POST /api/forms/grid/export
+POST /api/forms/grid/export-jobs
 POST /api/forms/grid/header-values
 POST /api/forms/grid/master-detail
 POST /api/forms/grid/pivot

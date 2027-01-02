@@ -1,3 +1,4 @@
+# Q2 data foundation 2027-01-02: GridDataQuery port in dataobject.api (form->dataobject 10->16), dictionary constraint enforcer (dataobject->datadictionary 7->11), record pushdown (dataobject->recordstore 12->17), computed expression eval (dataobject->expression=1 new), export audit (form->audit 6->7), cross 1416->1433, moduleEdges 237->238, kernel 165->167. Exact, no buffer; architect review at merge.
 # Integrator3 merge 2027-01-01 (fg2 0944db98 + fulltest 839511bf):
 # exact re-measure merged tree; fg2 baseline was stale vs its own
 # tree (cross actual 1416 on fg2 HEAD too, kernel 165/10/60),
@@ -672,8 +673,8 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=47
-metric.crossModuleImports=1416
-metric.moduleEdges=237
+metric.crossModuleImports=1433
+metric.moduleEdges=238
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -681,7 +682,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=12
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=165
+metric.kernelImports=167
 metric.kernelClasses=10
 metric.kernelPublicMembers=60
 metric.apiSurfaceContentClasses=12
@@ -838,9 +839,10 @@ edge.dashboard->web=2
 edge.datasource->web=1
 edge.datadictionary->security=1
 edge.dataobject->audit=3
-edge.dataobject->datadictionary=7
+edge.dataobject->datadictionary=11
+edge.dataobject->expression=1
 edge.dataobject->recordmodel=7
-edge.dataobject->recordstore=12
+edge.dataobject->recordstore=17
 edge.dataobject->security=1
 edge.dataobject->serviceregistry=3
 edge.decisionservice->dmn=3
@@ -884,9 +886,9 @@ edge.eventregistry->form=1
 edge.eventregistry->secrets=10
 edge.eventregistry->web=6
 edge.form->assignment=2
-edge.form->audit=6
+edge.form->audit=7
 edge.form->content=10
-edge.form->dataobject=10
+edge.form->dataobject=16
 edge.form->datadictionary=2
 edge.form->engineshared=2
 edge.form->expression=14

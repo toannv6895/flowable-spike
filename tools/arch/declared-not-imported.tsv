@@ -97,3 +97,8 @@ schedule	org.springframework:spring-core	compile	spring-web signatures expose sp
 schedule	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5); schedule DST/claim/DLQ tests
 schedule	com.h2database:h2	test	schedule JDBC store test only (H2 driver)
 query	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5); variable extractor custom-field query tests
+datadictionary	org.springframework.boot:spring-boot-starter-test	test	Q2 dictionary constraint unit tests
+datadictionary	com.h2database:h2	test	Q2 dictionary constraint unit tests (embedded DB)
+dataobject	com.h2database:h2	test	Q2 grid pushdown unit tests (embedded DB)
+form	org.springframework.boot:spring-boot-starter-test	test	Q2 grid form unit tests
+form	com.h2database:h2	test	Q2 grid form unit tests (embedded DB)

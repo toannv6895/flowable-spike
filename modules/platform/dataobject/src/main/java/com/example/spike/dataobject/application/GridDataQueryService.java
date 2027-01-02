@@ -367,6 +367,29 @@ public class GridDataQueryService implements GridDataQuery {
 
     private String filterSql(Ctx ctx, Filter filter, List<Object> params) {
         String field = filter.field();
+        if ("id".equals(field) && ("eq".equals(filter.operator())
+                || "in".equals(filter.operator()))) {
+            // Selection keys are external/business keys, not numeric ids.
+            List<Object> keys = new ArrayList<>();
+            if ("in".equals(filter.operator())) {
+                if (filter.value() != null && filter.value().isArray()) {
+                    filter.value().forEach(v -> keys.add(v.asString()));
+                }
+            } else if (filter.value() != null && !filter.value().isNull()) {
+                keys.add(filter.value().asString());
+            }
+            if (keys.isEmpty()) {
+                return "(1=0)";
+            }
+            String placeholders = String.join(",",
+                    java.util.Collections.nCopies(keys.size(), "?"));
+            params.addAll(keys);
+            params.addAll(keys);
+            params.addAll(keys);
+            return "(CAST(id AS VARCHAR) IN (" + placeholders
+                    + ") OR external_id IN (" + placeholders
+                    + ") OR business_key IN (" + placeholders + "))";
+        }
         String e = expr(field);
         String c = comparable(ctx, field, filter.value());
         return switch (filter.operator()) {
