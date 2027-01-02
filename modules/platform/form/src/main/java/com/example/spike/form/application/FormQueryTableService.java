@@ -15,6 +15,7 @@ import java.util.Base64;
 import java.util.HashSet;
 
 import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.dataobject.api.GridDataQuery;
 import com.example.spike.dataobject.api.DataObjectException;
 import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.form.domain.ErrorCodes;
@@ -118,25 +119,279 @@ public class FormQueryTableService {
     private final DataObjectInstanceService dataObjectInstanceService;
     private final RuntimeService runtimeService;
     private final CurrentUserContext userContext;
+    private final org.springframework.beans.factory.ObjectProvider<
+            GridDataQuery> gridQuery;
     private final GridFormulaEngine gridFormula =
             GridFormulaEngine.create();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormQueryTableService(DataObjectInstanceService dataObjectInstanceService,
                                  RuntimeService runtimeService,
-                                 CurrentUserContext userContext) {
+                                 CurrentUserContext userContext,
+                                 org.springframework.beans.factory.ObjectProvider<
+                                         GridDataQuery> gridQuery) {
         this.dataObjectInstanceService = dataObjectInstanceService;
         this.runtimeService = runtimeService;
         this.userContext = userContext;
+        this.gridQuery = gridQuery;
+    }
+
+    /** Server-masked fields (S9) merged with client-declared maskedFields. */
+    Set<String> effectiveMasked(String userId, String tenantId,
+                                Set<String> groups, JsonNode body,
+                                String definitionKey) {
+        Set<String> masked = new HashSet<>(GridRowValues.parseMaskedFields(body));
+        GridDataQuery query = gridQuery.getIfAvailable();
+        if (query != null && definitionKey != null) {
+            userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                    groups == null ? Set.of() : groups));
+            try {
+                query.schema(definitionKey).fields().stream()
+                        .filter(GridDataQuery.Field::masked)
+                        .forEach(f -> masked.add(f.field()));
+            } catch (RuntimeException ignored) {
+                // definition errors surface on the main path
+            } finally {
+                userContext.clear();
+            }
+        }
+        return masked;
+    }
+
+    /**
+     * Q2 S4/S5 pushdown path. Returns null when the request needs
+     * the in-memory funnel (computed columns, filterTree, selection,
+     * process variables); the caller then applies the scan cap.
+     */
+    private Map<String, Object> pushdownQuery(String userId, String tenantId,
+                                              Set<String> groups,
+                                              JsonNode body) {
+        Query query = parse(body);
+        if (!QueryTypes.SOURCE_DATA_OBJECT.equals(query.source())
+                || query.filterTree() != null
+                || !computedColumns(body).isEmpty()
+                || body.has(GridTypes.SELECTED_KEYS)
+                || body.path(GridTypes.SELECT_ALL_FILTERED).asBoolean(false)) {
+            return null;
+        }
+        GridDataQuery grid = gridQuery.getIfAvailable();
+        if (grid == null) {
+            return null;
+        }
+        Set<String> masked = effectiveMasked(userId, tenantId, groups, body,
+                query.definitionKey());
+        List<String> groupBy = GridRowValues.parseFieldList(
+                body.get(GridTypes.GROUP_BY), "groupBy",
+                GridTypes.MAX_GROUP_FIELDS);
+        groupBy.forEach(f -> GridRowValues.requireNotMasked(f, masked,
+                "groupBy"));
+        List<GridAggregates.Measure> measures = GridAggregates.parseMeasures(
+                body.get(GridTypes.AGGREGATES), masked);
+        String cursor = text(body, GridTypes.CURSOR);
+        boolean cursorMode = cursor != null
+                || "cursor".equals(text(body, "pagingMode"));
+        List<GridDataQuery.Filter> filters = query.filters().stream()
+                .map(f -> new GridDataQuery.Filter(f.field(), f.operator(),
+                        f.value()))
+                .toList();
+        List<GridDataQuery.Sort> sorts = query.sorts().stream()
+                .map(sort -> new GridDataQuery.Sort(sort.field(),
+                        sort.descending()))
+                .toList();
+        List<GridDataQuery.Measure> gridMeasures = measures.stream()
+                .map(m -> new GridDataQuery.Measure(m.field(), m.function(),
+                        m.alias()))
+                .toList();
+        userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                groups == null ? Set.of() : groups));
+        GridDataQuery.Result result;
+        try {
+            result = grid.query(new GridDataQuery.Request(
+                    query.definitionKey(), filters, query.keyword(),
+                    query.searchFields(), sorts,
+                    cursorMode ? 0 : (query.page() - 1) * query.perPage(),
+                    query.perPage(), cursor, groupBy, gridMeasures));
+        } catch (DataObjectException e) {
+            throw mapDataObjectError(e);
+        } finally {
+            userContext.clear();
+        }
+        List<ObjectNode> pageRows = new ArrayList<>();
+        for (GridDataQuery.Row row : result.rows()) {
+            ObjectNode node = row.data() != null && row.data().isObject()
+                    ? (ObjectNode) row.data().deepCopy()
+                    : objectMapper.createObjectNode();
+            putIfAbsent(node, "id", row.id());
+            putIfAbsent(node, "externalId", row.externalId());
+            putIfAbsent(node, "businessKey", row.businessKey());
+            putIfAbsent(node, FormFields.DEFINITION_KEY,
+                    query.definitionKey());
+            node.put("version", row.version());
+            pageRows.add(node);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put(FormFields.ITEMS, GridRowValues.toArray(pageRows, masked));
+        out.put(FormFields.TOTAL, result.total());
+        if (result.totalApproximate()) {
+            out.put("totalApproximate", true);
+        }
+        if (cursorMode) {
+            out.put(GridTypes.HAS_MORE, result.hasMore());
+            out.put(GridTypes.NEXT_CURSOR, result.nextCursor());
+        }
+        int minCellSize = parseMinCellSize(body);
+        if (!groupBy.isEmpty()) {
+            out.put(GridTypes.GROUPS,
+                    suppressSmallCells(result.groups(), minCellSize));
+        }
+        if (!measures.isEmpty()) {
+            out.put(GridTypes.SUMMARY, objectMapper.valueToTree(
+                    result.summary()));
+        }
+        if (!result.warnings().isEmpty()) {
+            out.put("warnings", result.warnings().stream()
+                    .map(w -> Map.of("code", w.code(),
+                            "message", w.message()))
+                    .toList());
+        }
+        return out;
+    }
+
+    private Object suppressSmallCells(List<Map<String, Object>> groups,
+                                      int minCellSize) {
+        if (minCellSize <= 1) {
+            return objectMapper.valueToTree(groups);
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> group : groups) {
+            Map<String, Object> copy = new LinkedHashMap<>(group);
+            Object count = group.get("count");
+            long size = count instanceof Number number
+                    ? number.longValue() : 0;
+            if (size < minCellSize
+                    && group.get("measures") instanceof Map<?, ?> measures) {
+                Map<String, Object> suppressed = new LinkedHashMap<>();
+                measures.forEach((alias, value) -> suppressed.put(
+                        String.valueOf(alias),
+                        String.valueOf(alias).startsWith("count")
+                                ? value : null));
+                copy.put("measures", suppressed);
+                copy.put("suppressed", true);
+            }
+            out.add(copy);
+        }
+        return objectMapper.valueToTree(out);
+    }
+
+    public static FormException mapDataObjectError(DataObjectException e) {
+        String code = e.getErrorCode();
+        if ("GRID_QUERY_TOO_BROAD".equals(code)
+                || "GRID_VALIDATION".equals(code)
+                || "GRID_TOO_LARGE".equals(code)) {
+            return new FormException(code, e.getStatus(),
+                    ProblemIds.INVALID_QUERY, e.getMessage());
+        }
+        return new FormException(e.getStatus() == 404
+                ? ErrorCodes.DATASOURCE_NOT_FOUND : ErrorCodes.QUERY_INVALID,
+                e.getStatus(), ProblemIds.INVALID_QUERY, e.getMessage());
+    }
+
+    /** Filtered count for export threshold / scan cap (pushdown). */
+    public long filteredCount(String userId, String tenantId, Set<String> groups,
+                       JsonNode body) {
+        Query query = parse(body);
+        GridDataQuery grid = gridQuery.getIfAvailable();
+        if (grid == null
+                || !QueryTypes.SOURCE_DATA_OBJECT.equals(query.source())
+                || query.filterTree() != null) {
+            return -1;
+        }
+        userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                groups == null ? Set.of() : groups));
+        try {
+            return grid.count(query.definitionKey(),
+                    query.filters().stream()
+                            .map(f -> new GridDataQuery.Filter(f.field(),
+                                    f.operator(), f.value()))
+                            .toList(),
+                    query.keyword(), query.searchFields());
+        } catch (DataObjectException e) {
+            throw mapDataObjectError(e);
+        } finally {
+            userContext.clear();
+        }
+    }
+
+    /** All filtered rows via pushdown paging (export), capped. */
+    List<ObjectNode> exportRows(String userId, String tenantId,
+                                Set<String> groups, JsonNode body,
+                                int maxRows) {
+        Query query = parse(body);
+        if (!QueryTypes.SOURCE_DATA_OBJECT.equals(query.source())
+                || query.filterTree() != null
+                || !computedColumns(body).isEmpty()
+                || gridQuery.getIfAvailable() == null) {
+            return null;
+        }
+        Set<String> masked = effectiveMasked(userId, tenantId, groups, body,
+                query.definitionKey());
+        List<ObjectNode> rows = new ArrayList<>();
+        String cursor = null;
+        userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                groups == null ? Set.of() : groups));
+        try {
+            while (rows.size() <= maxRows) {
+                GridDataQuery.Result result = gridQuery.getObject().query(
+                        new GridDataQuery.Request(query.definitionKey(),
+                                query.filters().stream()
+                                        .map(f -> new GridDataQuery.Filter(
+                                                f.field(), f.operator(),
+                                                f.value()))
+                                        .toList(),
+                                query.keyword(), query.searchFields(),
+                                query.sorts().stream()
+                                        .map(sort -> new GridDataQuery.Sort(
+                                                sort.field(),
+                                                sort.descending()))
+                                        .toList(),
+                                0, 1000, cursor, List.of(), List.of()));
+                for (GridDataQuery.Row row : result.rows()) {
+                    ObjectNode node = row.data() != null
+                            && row.data().isObject()
+                            ? (ObjectNode) row.data().deepCopy()
+                            : objectMapper.createObjectNode();
+                    putIfAbsent(node, "id", row.id());
+                    putIfAbsent(node, "externalId", row.externalId());
+                    putIfAbsent(node, "businessKey", row.businessKey());
+                    node.put("version", row.version());
+                    rows.add(GridRowValues.maskRow(node, masked));
+                }
+                cursor = result.nextCursor();
+                if (cursor == null || !result.hasMore()) {
+                    break;
+                }
+            }
+        } catch (DataObjectException e) {
+            throw mapDataObjectError(e);
+        } finally {
+            userContext.clear();
+        }
+        return rows;
     }
 
     public Map<String, Object> query(String userId, String tenantId, Set<String> groups,
                                      JsonNode body) {
+        Map<String, Object> pushed = pushdownQuery(userId, tenantId, groups,
+                body);
+        if (pushed != null) {
+            return pushed;
+        }
         FilteredView view = filteredView(userId, tenantId, groups, body);
         Query query = view.query();
         List<ObjectNode> filtered = view.rows();
         int total = filtered.size();
-        Set<String> masked = GridRowValues.parseMaskedFields(body);
+        Set<String> masked = effectiveMasked(userId, tenantId, groups, body,
+                query.definitionKey());
         Map<String, Object> result = new LinkedHashMap<>();
 
         String cursor = text(body, GridTypes.CURSOR);
@@ -206,6 +461,17 @@ public class FormQueryTableService {
     FilteredView filteredView(String userId, String tenantId, Set<String> groups,
                               JsonNode body) {
         Query query = parse(body);
+        if (QueryTypes.SOURCE_DATA_OBJECT.equals(query.source())) {
+            long count = filteredCount(userId, tenantId, groups, body);
+            if (count > GridTypes.SCAN_CAP) {
+                throw new FormException(GridTypes.QUERY_TOO_BROAD, 400,
+                        ProblemIds.INVALID_QUERY,
+                        "Truy vấn không đẩy xuống được và tập dữ liệu có "
+                                + count + " dòng, vượt trần quét "
+                                + GridTypes.SCAN_CAP
+                                + "; hãy thu hẹp bộ lọc");
+            }
+        }
         List<GridColumnDef> computedColumns = computedColumns(body);
         List<ObjectNode> rows = switch (query.source()) {
             case QueryTypes.SOURCE_DATA_OBJECT ->

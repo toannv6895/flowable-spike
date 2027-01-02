@@ -51,6 +51,12 @@ public class GridExportService {
 
     public ExportResult export(String userId, String tenantId, Set<String> groups,
                                JsonNode body) {
+        return export(userId, tenantId, groups, body,
+                GridTypes.MAX_EXPORT_ROWS);
+    }
+
+    public ExportResult export(String userId, String tenantId, Set<String> groups,
+                               JsonNode body, int maxRows) {
         String format = GridRowValues.text(body, GridTypes.FORMAT);
         if (format == null) {
             format = GridTypes.FORMAT_CSV;
@@ -59,7 +65,9 @@ public class GridExportService {
                 && !GridTypes.FORMAT_XLSX.equals(format)) {
             throw GridRowValues.invalid("export format must be csv or xlsx");
         }
-        Set<String> masked = GridRowValues.parseMaskedFields(body);
+        Set<String> masked = queryTableService.effectiveMasked(userId,
+                tenantId, groups, body,
+                GridRowValues.text(body, "definitionKey"));
         List<Column> columns = parseColumns(body.get(GridTypes.COLUMNS), masked);
         List<String> groupBy = GridRowValues.parseFieldList(
                 body.get(GridTypes.GROUP_BY), "groupBy", GridTypes.MAX_GROUP_FIELDS);
@@ -67,18 +75,28 @@ public class GridExportService {
         List<GridAggregates.Measure> measures = GridAggregates.parseMeasures(
                 body.get(GridTypes.AGGREGATES), masked);
 
-        var view = queryTableService.filteredView(userId, tenantId, groups, body);
-        List<ObjectNode> rows = view.rows();
-        if (rows.size() > GridTypes.MAX_EXPORT_ROWS) {
+        List<ObjectNode> pushed = queryTableService.exportRows(userId,
+                tenantId, groups, body, maxRows);
+        List<ObjectNode> rows;
+        String definitionKey = GridRowValues.text(body, "definitionKey");
+        if (pushed != null) {
+            rows = pushed;
+        } else {
+            var view = queryTableService.filteredView(userId, tenantId,
+                    groups, body);
+            rows = view.rows();
+            definitionKey = view.definitionKey();
+        }
+        if (rows.size() > maxRows) {
             throw GridRowValues.tooLarge("export exceeds "
-                    + GridTypes.MAX_EXPORT_ROWS + " rows; narrow the filter");
+                    + maxRows + " rows; narrow the filter");
         }
         if (columns.isEmpty()) {
             columns = inferColumns(rows, masked);
         }
         List<List<String>> table = buildTable(rows, columns, groupBy, measures,
                 FormQueryTableService.parseMinCellSize(body));
-        String baseName = safeFileName(view.definitionKey());
+        String baseName = safeFileName(definitionKey);
         if (GridTypes.FORMAT_CSV.equals(format)) {
             return new ExportResult(toCsv(table).getBytes(StandardCharsets.UTF_8),
                     "text/csv;charset=UTF-8", baseName + "-export.csv", rows.size());

@@ -66,6 +66,7 @@ public class FormDatasourceService implements FormDatasources {
     private final ObjectProvider<DataDictionaryService> dictionaryService;
     private final ObjectProvider<RecordStore> recordStore;
     private final ObjectProvider<DataSourceRegistry> dataSourceRegistry;
+    private final ObjectProvider<com.example.spike.dataobject.api.GridDataQuery> gridQuery;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormDatasourceService(MasterDataService masterDataService,
@@ -75,7 +76,8 @@ public class FormDatasourceService implements FormDatasources {
                                  FormQueryTableService queryTableService,
                                  ObjectProvider<DataDictionaryService> dictionaryService,
                                  ObjectProvider<RecordStore> recordStore,
-                                 ObjectProvider<DataSourceRegistry> dataSourceRegistry) {
+                                 ObjectProvider<DataSourceRegistry> dataSourceRegistry,
+                                 ObjectProvider<com.example.spike.dataobject.api.GridDataQuery> gridQuery) {
         this.masterDataService = masterDataService;
         this.dataObjectInstanceService = dataObjectInstanceService;
         this.serviceExecutionService = serviceExecutionService;
@@ -84,6 +86,7 @@ public class FormDatasourceService implements FormDatasources {
         this.dictionaryService = dictionaryService;
         this.recordStore = recordStore;
         this.dataSourceRegistry = dataSourceRegistry;
+        this.gridQuery = gridQuery;
     }
 
     /**
@@ -137,13 +140,204 @@ public class FormDatasourceService implements FormDatasources {
             default -> throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
                     "unsupported datasource type");
         };
-        // Record/registry search already pushed query+limit server-side.
+        // Q2 S6: columns[] echo+validate, value/label/raw split,
+        // total + cursor paging. Without columns/cursor the legacy
+        // shape is kept (raw added additively).
+        JsonNode columnsNode = body.get("columns");
+        if (columnsNode == null || columnsNode.isNull()) {
+            columnsNode = ds.get("columns");
+        }
+        List<Map<String, Object>> columns = parseLookupColumns(columnsNode);
+        String cursor = body.hasNonNull("cursor")
+                && body.get("cursor").isString()
+                ? body.get("cursor").asString() : null;
+        int offset = decodeLookupCursor(cursor);
+        ArrayNode items;
+        long total;
         if (DatasourceTypes.RECORD.equals(type)
                 || DatasourceTypes.REGISTRY.equals(type)) {
-            return result;
+            items = (ArrayNode) result.get("items");
+            total = result.get("total") instanceof Number number
+                    ? number.longValue() : items.size();
+        } else {
+            ArrayNode filtered = filterItems(result.get("items"), query,
+                    searchFields, 1000);
+            total = filtered.size();
+            items = filtered;
         }
-        return Map.of("items", filterItems(result.get("items"), query,
-                searchFields, limit));
+        validateLookupColumns(columns, items, type, ds, userId, tenantId,
+                groups);
+        validateLookupParameters(parameters, items, columns);
+        int from = Math.min(offset, items.size());
+        int to = Math.min(from + limit, items.size());
+        ArrayNode page = objectMapper.createArrayNode();
+        for (int i = from; i < to; i++) {
+            page.add(lookupItem((ObjectNode) items.get(i), columns));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", page);
+        if (!columns.isEmpty()) {
+            out.put("columns", columns);
+        }
+        out.put("total", total);
+        if (to < total && to < items.size()) {
+            out.put("nextCursor", encodeLookupCursor(to));
+        }
+        return out;
+    }
+
+    private List<Map<String, Object>> parseLookupColumns(JsonNode node) {
+        List<Map<String, Object>> columns = new ArrayList<>();
+        if (node == null || node.isNull()) {
+            return columns;
+        }
+        if (!node.isArray() || node.size() > 50) {
+            throw lookupValidation("columns",
+                    "columns phải là mảng tối đa 50 cột");
+        }
+        for (JsonNode entry : node) {
+            String field = entry != null && entry.isObject()
+                    ? textOf(entry, "field") : null;
+            if (field == null || !field.matches(
+                    "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*")) {
+                throw lookupValidation(String.valueOf(field),
+                        "Cột lookup không hợp lệ: " + field);
+            }
+            Map<String, Object> column = new LinkedHashMap<>();
+            column.put("field", field);
+            String label = textOf(entry, "label");
+            column.put("label", label == null || label.isBlank()
+                    ? field : label);
+            if (entry.hasNonNull("width")) {
+                column.put("width", entry.get("width").asInt());
+            }
+            String format = textOf(entry, "format");
+            if (format != null) {
+                column.put("format", format);
+            }
+            columns.add(column);
+        }
+        return columns;
+    }
+
+    private void validateLookupColumns(List<Map<String, Object>> columns,
+                                       ArrayNode items, String type,
+                                       JsonNode ds, String userId,
+                                       String tenantId, Set<String> groups) {
+        if (columns.isEmpty()) {
+            return;
+        }
+        Set<String> known = new LinkedHashSet<>(Set.of("value", "label"));
+        items.forEach(item -> item.propertyNames().forEach(known::add));
+        if (items.isEmpty()
+                && DatasourceTypes.DATA_OBJECT.equals(type)) {
+            // Empty source: validate against the definition schema.
+            var grid = gridQuery.getIfAvailable();
+            String definitionKey = textOf(ds, FormFields.DEFINITION_KEY);
+            if (grid != null && definitionKey != null) {
+                userContext.set(new CurrentUserContext.Principal(userId,
+                        tenantId, groups == null ? Set.of() : groups));
+                try {
+                    grid.schema(definitionKey).fields()
+                            .forEach(f -> known.add(f.field()));
+                } catch (RuntimeException ignored) {
+                    // unknown definition already 404s on the item path
+                } finally {
+                    userContext.clear();
+                }
+            }
+        }
+        if (known.size() <= 2) {
+            return; // cannot prove fields unknown on an empty source
+        }
+        for (Map<String, Object> column : columns) {
+            String field = String.valueOf(column.get("field"));
+            if (!known.contains(field) && !known.contains(
+                    field.split("\\.")[0])) {
+                throw lookupValidation(field,
+                        "Trường " + field + " không có trong nguồn dữ liệu");
+            }
+        }
+    }
+
+    private void validateLookupParameters(JsonNode parameters,
+                                          ArrayNode items,
+                                          List<Map<String, Object>> columns) {
+        if (parameters == null || !parameters.isObject() || items.isEmpty()) {
+            return;
+        }
+        Set<String> known = new LinkedHashSet<>(Set.of("value", "label"));
+        items.forEach(item -> item.propertyNames().forEach(known::add));
+        columns.forEach(c -> known.add(String.valueOf(c.get("field"))));
+        parameters.propertyNames().forEach(field -> {
+            if (!known.contains(field)
+                    && !known.contains(field.split("\\.")[0])) {
+                throw lookupValidation(field,
+                        "Trường lọc " + field
+                                + " không có trong nguồn dữ liệu");
+            }
+        });
+    }
+
+    private FormException lookupValidation(String field, String message) {
+        return new FormException(
+                com.example.spike.form.domain.GridTypes.VALIDATION, 400,
+                com.example.spike.form.domain.ProblemIds.INVALID_QUERY,
+                message,
+                Map.of("errors", List.of(Map.of(
+                        "rowIndex", 0, "field", field,
+                        "severity", "error", "code", "unknown-field",
+                        "message", message)),
+                        "warnings", List.of()));
+    }
+
+    private ObjectNode lookupItem(ObjectNode item,
+                                  List<Map<String, Object>> columns) {
+        ObjectNode out = objectMapper.createObjectNode();
+        if (item.has("value")) {
+            out.set("value", item.get("value").deepCopy());
+        }
+        out.put("label", item.path("label").asString(""));
+        ObjectNode raw = out.putObject("raw");
+        if (columns.isEmpty()) {
+            item.properties().forEach(entry -> {
+                if (!"label".equals(entry.getKey())
+                        && !"value".equals(entry.getKey())) {
+                    raw.set(entry.getKey(), entry.getValue().deepCopy());
+                    out.set(entry.getKey(), entry.getValue().deepCopy());
+                }
+            });
+        } else {
+            for (Map<String, Object> column : columns) {
+                String field = String.valueOf(column.get("field"));
+                JsonNode value = path(item, field);
+                raw.set(field, value == null
+                        ? objectMapper.nullNode() : value.deepCopy());
+            }
+        }
+        return out;
+    }
+
+    private String encodeLookupCursor(int offset) {
+        return java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(("offset:" + offset)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private int decodeLookupCursor(String cursor) {
+        if (cursor == null || cursor.isBlank()) {
+            return 0;
+        }
+        try {
+            String decoded = new String(java.util.Base64.getUrlDecoder()
+                    .decode(cursor), java.nio.charset.StandardCharsets.UTF_8);
+            if (!decoded.startsWith("offset:")) {
+                throw new IllegalArgumentException();
+            }
+            return Math.max(0, Integer.parseInt(decoded.substring(7)));
+        } catch (RuntimeException e) {
+            throw lookupValidation("cursor", "Con trỏ phân trang không hợp lệ");
+        }
     }
 
     /**

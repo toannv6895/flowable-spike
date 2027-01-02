@@ -619,16 +619,22 @@ public class GridDataQueryService implements GridDataQuery {
                 key.put(request.groupBy().get(i), rs.getString("g" + i));
             }
             group.put("key", key);
+            Map<String, Object> measureValues = new LinkedHashMap<>();
             for (int i = 0; i < measures.size(); i++) {
                 Measure measure = measures.get(i);
                 String alias = measure.alias() == null || measure.alias().isBlank()
                         ? measure.function() + "_" + measure.field()
                         : measure.alias();
-                group.put(alias, rs.getObject("m" + i));
+                measureValues.put(alias, rs.getObject("m" + i));
                 if ("count".equals(measure.function())) {
                     group.put("count", rs.getObject("m" + i));
                 }
             }
+            if (!group.containsKey("count")) {
+                group.put("count", measureValues.values().stream()
+                        .findFirst().orElse(0));
+            }
+            group.put("measures", measureValues);
             return group;
         }, params.toArray());
         if (out.size() > 1000) {
@@ -1058,7 +1064,7 @@ public class GridDataQueryService implements GridDataQuery {
             }
             group.put("key", keyMap);
             group.put("count", (long) bucket.size());
-            group.putAll(summaryOf(bucket, measures));
+            group.put("measures", summaryOf(bucket, measures));
             out.add(group);
         });
         return out;

@@ -22,7 +22,9 @@ public class FormExceptionHandler {
     public ResponseEntity<Map<String, Object>> handle(FormException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
+        body.put("code", e.getErrorCode());
         body.put("message", e.getMessage());
+        body.putAll(e.getDetails());
         if (e.getProblemId() != null) {
             body.put("problemId", e.getProblemId());
         }

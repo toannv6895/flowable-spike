@@ -33,6 +33,10 @@ public final class ApiPaths {
     public static final String GRID_PRESENCE = "/grid/presence";
     public static final String GRID_PRESENCE_LIST = "/grid/presence/list";
     public static final String GRID_PRESENCE_RELEASE = "/grid/presence/release";
+    public static final String GRID_EXPORT_JOBS = "/grid/export-jobs";
+    public static final String GRID_EXPORT_JOB = "/grid/export-jobs/{jobId}";
+    public static final String GRID_EXPORT_JOB_DOWNLOAD = "/grid/export-jobs/{jobId}/download";
+    public static final String GRID_SCHEMA = "/grid/schema/{definitionKey}";
     public static final String ACTION_CREATE_INSTANCE = "/actions/create-instance";
     public static final String ACTION_USER_EVENT = "/actions/user-event";
     public static final String FILES = "/files";

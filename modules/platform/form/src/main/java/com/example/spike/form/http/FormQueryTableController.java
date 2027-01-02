@@ -10,6 +10,7 @@ import com.example.spike.form.api.FormException;
 import com.example.spike.form.application.FormQueryTableService;
 import com.example.spike.form.application.GridBatchEditService;
 import com.example.spike.form.application.GridExportService;
+import com.example.spike.form.application.GridExportJobService;
 import com.example.spike.form.application.GridPresenceService;
 import com.example.spike.form.application.GridViewService;
 import com.example.spike.form.domain.ErrorCodes;
@@ -19,7 +20,10 @@ import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -49,6 +53,11 @@ public class FormQueryTableController {
     private final FormQueryTableService queryTableService;
     private final GridViewService viewService;
     private final GridExportService exportService;
+    private final GridExportJobService exportJobService;
+    private final org.springframework.beans.factory.ObjectProvider<
+            com.example.spike.dataobject.api.GridDataQuery> gridQuery;
+    private final com.example.spike.kernel.context.CurrentUserContext
+            userContext;
     private final GridBatchEditService batchEditService;
     private final GridPresenceService presenceService;
     private final HeaderAccessService accessControl;
@@ -62,7 +71,11 @@ public class FormQueryTableController {
                                     GridPresenceService presenceService,
                                     HeaderAccessService accessControl,
                                     ComponentPermissionService componentPermissions,
-                                    AuditTrail auditTrail) {
+                                    AuditTrail auditTrail,
+                                    GridExportJobService exportJobService,
+                                    org.springframework.beans.factory.ObjectProvider<
+                                            com.example.spike.dataobject.api.GridDataQuery> gridQuery,
+                                    com.example.spike.kernel.context.CurrentUserContext userContext) {
         this.queryTableService = queryTableService;
         this.viewService = viewService;
         this.exportService = exportService;
@@ -71,6 +84,60 @@ public class FormQueryTableController {
         this.accessControl = accessControl;
         this.componentPermissions = componentPermissions;
         this.auditTrail = auditTrail;
+        this.exportJobService = exportJobService;
+        this.gridQuery = gridQuery;
+        this.userContext = userContext;
+    }
+
+    /** Q2 S9 schema endpoint: server-decided masked/editable. */
+    @GetMapping(ApiPaths.GRID_SCHEMA)
+    public Map<String, Object> gridSchema(
+            @PathVariable String definitionKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = authorize(user, tenant, groups, null, false);
+        var grid = gridQuery.getIfAvailable();
+        if (grid == null) {
+            throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                    ProblemIds.INVALID_QUERY, "definition not found");
+        }
+        userContext.set(new com.example.spike.kernel.context
+                .CurrentUserContext.Principal(identity.userId(),
+                identity.effectiveTenant(), identity.groups()));
+        try {
+            var schema = grid.schema(definitionKey);
+            Map<String, Object> out = new java.util.LinkedHashMap<>();
+            out.put("definitionKey", schema.definitionKey());
+            out.put("version", schema.version());
+            out.put("fields", schema.fields().stream().map(field -> {
+                Map<String, Object> map = new java.util.LinkedHashMap<>();
+                map.put("field", field.field());
+                map.put("label", field.label());
+                map.put("type", field.type());
+                map.put("required", field.required());
+                if (field.enumValues() != null) {
+                    map.put("enum", field.enumValues());
+                }
+                if (field.min() != null) {
+                    map.put("min", field.min());
+                }
+                if (field.max() != null) {
+                    map.put("max", field.max());
+                }
+                if (field.pattern() != null) {
+                    map.put("pattern", field.pattern());
+                }
+                map.put("masked", field.masked());
+                map.put("editable", field.editable());
+                return map;
+            }).toList());
+            return out;
+        } catch (com.example.spike.dataobject.api.DataObjectException e) {
+            throw FormQueryTableService.mapDataObjectError(e);
+        } finally {
+            userContext.clear();
+        }
     }
 
     @PostMapping(ApiPaths.QUERY_TABLE)
@@ -153,14 +220,68 @@ public class FormQueryTableController {
                 identity.effectiveTenant(), identity.groups(), body);
     }
 
+    @PostMapping(ApiPaths.GRID_EXPORT_JOBS)
+    public ResponseEntity<Map<String, Object>> createExportJob(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        var identity = authorize(user, tenant, groups, body, false);
+        Map<String, Object> job = exportJobService.create(identity.userId(),
+                identity.effectiveTenant(), identity.groups(), body);
+        audit(identity, "grid.export-job.create", body, "success",
+                "job=" + job.get("jobId"));
+        return ResponseEntity.accepted().body(job);
+    }
+
+    @GetMapping(ApiPaths.GRID_EXPORT_JOB)
+    public Map<String, Object> exportJobStatus(
+            @PathVariable String jobId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = authorize(user, tenant, groups, null, false);
+        return exportJobService.status(identity.userId(),
+                identity.effectiveTenant(), jobId);
+    }
+
+    @GetMapping(ApiPaths.GRID_EXPORT_JOB_DOWNLOAD)
+    public ResponseEntity<byte[]> exportJobDownload(
+            @PathVariable String jobId,
+            @RequestParam(required = false) String token,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = authorize(user, tenant, groups, null, false);
+        var download = exportJobService.download(identity.userId(),
+                identity.effectiveTenant(), jobId, token);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, download.contentType())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + download.filename()
+                                + "\"")
+                .body(download.bytes());
+    }
+
     @PostMapping(ApiPaths.GRID_EXPORT)
-    public ResponseEntity<byte[]> export(
+    public ResponseEntity<?> export(
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = authorize(user, tenant, groups, body, false);
         try {
+            long count = queryTableService.filteredCount(identity.userId(),
+                    identity.effectiveTenant(), identity.groups(), body);
+            if (count >= com.example.spike.form.domain.GridTypes
+                    .EXPORT_ASYNC_THRESHOLD) {
+                Map<String, Object> job = exportJobService.create(
+                        identity.userId(), identity.effectiveTenant(),
+                        identity.groups(), body);
+                audit(identity, "grid.export.async", body, "success",
+                        "rows=" + count + " job=" + job.get("jobId"));
+                return ResponseEntity.accepted().body(job);
+            }
             GridExportService.ExportResult result = exportService.export(
                     identity.userId(), identity.effectiveTenant(),
                     identity.groups(), body);

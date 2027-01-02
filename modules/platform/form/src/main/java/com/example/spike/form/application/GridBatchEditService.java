@@ -10,6 +10,7 @@ import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.dataobject.api.DataObjectException;
 import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.dataobject.api.GridDataQuery;
 import com.example.spike.form.api.FormException;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.GridTypes;
@@ -47,16 +48,25 @@ public class GridBatchEditService {
     private final DataObjectInstanceService instances;
     private final CurrentUserContext userContext;
     private final AuditTrail auditTrail;
+    private final org.springframework.beans.factory.ObjectProvider<
+            GridDataQuery> gridQuery;
 
     public GridBatchEditService(DataObjectInstanceService instances,
                                 CurrentUserContext userContext,
-                                AuditTrail auditTrail) {
+                                AuditTrail auditTrail,
+                                org.springframework.beans.factory.ObjectProvider<
+                                        GridDataQuery> gridQuery) {
         this.instances = instances;
         this.userContext = userContext;
         this.auditTrail = auditTrail;
+        this.gridQuery = gridQuery;
     }
 
-    private record PlannedEdit(DataObjectInstance current, ObjectNode mergedData) {
+    private record PlannedEdit(DataObjectInstance current, ObjectNode mergedData,
+                               int rowIndex, Set<String> changedFields) {
+        PlannedEdit(DataObjectInstance current, ObjectNode mergedData) {
+            this(current, mergedData, 0, Set.of());
+        }
     }
 
     /**
@@ -69,10 +79,15 @@ public class GridBatchEditService {
         String definitionKey = requireDefinitionKey(body);
         return withContext(userId, tenantId, groups, () -> {
             List<DataObjectInstance> existing = listAll(definitionKey);
+            List<Map<String, Object>> conflicts = new ArrayList<>();
             List<PlannedEdit> edits = planEdits(definitionKey, existing,
-                    body.get("edits"));
-            List<PlannedEdit> deletes = planDeletes(existing, body.get("deletes"));
+                    body.get("edits"), false, null, conflicts);
+            List<PlannedEdit> deletes = planDeletes(existing,
+                    body.get("deletes"), null, conflicts);
             List<ObjectNode> creates = planCreates(body.get("creates"));
+            GridSchemaValidator validator = validate(definitionKey, edits,
+                    creates, null);
+            throwIfInvalid(validator, conflicts);
 
             ArrayNode updated = GridRowValues.MAPPER.createArrayNode();
             for (PlannedEdit edit : edits) {
@@ -89,11 +104,15 @@ public class GridBatchEditService {
             }
             audit(userId, tenantId, "grid.batch-edit", definitionKey,
                     "updated=" + edits.size() + " created=" + creates.size()
-                            + " deleted=" + deletes.size());
+                            + " deleted=" + deletes.size()
+                            + " fields=" + changedFieldNames(edits));
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("updated", updated);
             out.put("created", created);
             out.put("deletedCount", deletes.size());
+            if (validator.hasWarnings()) {
+                out.put("warnings", validator.warningMaps());
+            }
             return out;
         });
     }
@@ -125,15 +144,22 @@ public class GridBatchEditService {
             boolean masterChanged = master.get("changes") != null
                     && master.get("changes").isObject()
                     && !master.get("changes").isEmpty();
-            PlannedEdit masterEdit = planEdits(masterKey, masters,
-                    singleEditArray(master), !masterChanged).get(0);
+            List<Map<String, Object>> conflicts = new ArrayList<>();
+            List<PlannedEdit> masterPlanned = planEdits(masterKey, masters,
+                    singleEditArray(master), !masterChanged, "master",
+                    conflicts);
+            if (masterPlanned.isEmpty()) {
+                throwIfInvalid(new GridSchemaValidator(), conflicts);
+                throw GridRowValues.invalid("master row not found");
+            }
+            PlannedEdit masterEdit = masterPlanned.get(0);
             String masterIdText = String.valueOf(masterEdit.current().id());
 
             List<DataObjectInstance> details = listAll(detailKey);
             List<PlannedEdit> detailEdits = planEdits(detailKey, details,
-                    detail.get("updates"));
+                    detail.get("updates"), false, "detail", conflicts);
             List<PlannedEdit> detailDeletes = planDeletes(details,
-                    detail.get("deletes"));
+                    detail.get("deletes"), "detail", conflicts);
             Set<String> masterIds = new java.util.HashSet<>(List.of(masterIdText));
             if (masterEdit.current().externalId() != null) {
                 masterIds.add(masterEdit.current().externalId());
@@ -159,6 +185,13 @@ public class GridBatchEditService {
                     ? idText(masterEdit.current()) : masterIdText;
             List<ObjectNode> detailCreates = planCreates(detail.get("creates"));
             detailCreates.forEach(data -> data.put(parentField, parentValue));
+            GridSchemaValidator validator = new GridSchemaValidator();
+            validateInto(validator, masterKey,
+                    masterChanged ? List.of(masterEdit) : List.of(),
+                    List.of(), "master");
+            validateInto(validator, detailKey, detailEdits, detailCreates,
+                    "detail");
+            throwIfInvalid(validator, conflicts);
 
             DataObjectInstance savedMaster = masterChanged
                     ? instances.update(masterKey,
@@ -189,6 +222,9 @@ public class GridBatchEditService {
             out.put("detailUpdated", updatedDetails);
             out.put("detailCreated", createdDetails);
             out.put("detailDeletedCount", detailDeletes.size());
+            if (validator.hasWarnings()) {
+                out.put("warnings", validator.warningMaps());
+            }
             return out;
         });
     }
@@ -209,14 +245,10 @@ public class GridBatchEditService {
 
     private List<PlannedEdit> planEdits(String definitionKey,
                                         List<DataObjectInstance> existing,
-                                        JsonNode editsNode) {
-        return planEdits(definitionKey, existing, editsNode, false);
-    }
-
-    private List<PlannedEdit> planEdits(String definitionKey,
-                                        List<DataObjectInstance> existing,
                                         JsonNode editsNode,
-                                        boolean allowEmptyChanges) {
+                                        boolean allowEmptyChanges,
+                                        String scope,
+                                        List<Map<String, Object>> conflicts) {
         List<PlannedEdit> planned = new ArrayList<>();
         if (editsNode == null || editsNode.isNull()) {
             return planned;
@@ -225,9 +257,11 @@ public class GridBatchEditService {
             throw GridRowValues.invalid("edits must be an array of at most "
                     + GridTypes.MAX_BATCH_EDITS);
         }
-        List<String> conflicts = new ArrayList<>();
+        int rowIndex = 0;
         for (JsonNode edit : editsNode) {
-            DataObjectInstance current = resolve(existing, edit, conflicts);
+            int currentRow = rowIndex++;
+            DataObjectInstance current = resolve(existing, edit, scope,
+                    conflicts);
             if (current == null) {
                 continue;
             }
@@ -264,8 +298,7 @@ public class GridBatchEditService {
                     }
                 }
                 if (stale) {
-                    conflicts.add(edit.get("id").asString()
-                            + " (previous value changed)");
+                    conflicts.add(conflict(edit, current, scope));
                     continue;
                 }
             }
@@ -274,14 +307,18 @@ public class GridBatchEditService {
                 changes.properties().forEach(e -> merged.set(e.getKey(),
                         e.getValue().deepCopy()));
             }
-            planned.add(new PlannedEdit(current, merged));
+            Set<String> changed = new java.util.LinkedHashSet<>();
+            if (changes.isObject()) {
+                changes.propertyNames().forEach(changed::add);
+            }
+            planned.add(new PlannedEdit(current, merged, currentRow, changed));
         }
-        throwIfConflicts(conflicts);
         return planned;
     }
 
     private List<PlannedEdit> planDeletes(List<DataObjectInstance> existing,
-                                          JsonNode deletesNode) {
+                                          JsonNode deletesNode, String scope,
+                                          List<Map<String, Object>> conflicts) {
         List<PlannedEdit> planned = new ArrayList<>();
         if (deletesNode == null || deletesNode.isNull()) {
             return planned;
@@ -291,14 +328,13 @@ public class GridBatchEditService {
             throw GridRowValues.invalid("deletes must be an array of at most "
                     + GridTypes.MAX_BATCH_EDITS);
         }
-        List<String> conflicts = new ArrayList<>();
         for (JsonNode delete : deletesNode) {
-            DataObjectInstance current = resolve(existing, delete, conflicts);
+            DataObjectInstance current = resolve(existing, delete, scope,
+                    conflicts);
             if (current != null) {
                 planned.add(new PlannedEdit(current, null));
             }
         }
-        throwIfConflicts(conflicts);
         return planned;
     }
 
@@ -328,7 +364,8 @@ public class GridBatchEditService {
      * tenants: the snapshot is already tenant-scoped).
      */
     private DataObjectInstance resolve(List<DataObjectInstance> existing,
-                                       JsonNode edit, List<String> conflicts) {
+                                       JsonNode edit, String scope,
+                                       List<Map<String, Object>> conflicts) {
         if (edit == null || !edit.isObject() || edit.get("id") == null
                 || edit.get("id").isNull()) {
             throw GridRowValues.invalid("each edit/delete requires an id");
@@ -345,29 +382,125 @@ public class GridBatchEditService {
                     || idText.equals(instance.businessKey())
                     || idText.equals(idText(instance))) {
                 if (instance.version() != versionNode.asInt()) {
-                    conflicts.add(idText + " (version " + versionNode.asInt()
-                            + " != current " + instance.version() + ")");
+                    conflicts.add(conflict(edit, instance, scope));
                     return null;
                 }
                 return instance;
             }
         }
-        conflicts.add(idText + " (not found)");
+        conflicts.add(conflict(edit, null, scope));
         return null;
+    }
+
+    /** Q2 S2 structured conflict: current row + per-field diff. */
+    private Map<String, Object> conflict(JsonNode edit,
+                                         DataObjectInstance current,
+                                         String scope) {
+        Map<String, Object> conflict = new LinkedHashMap<>();
+        JsonNode idNode = edit.get("id");
+        conflict.put("id", idNode != null && idNode.isNumber()
+                ? idNode.asLong() : idNode == null ? null : idNode.asString());
+        JsonNode versionNode = edit.get("version");
+        conflict.put("expectedVersion",
+                versionNode == null ? null : versionNode.asInt());
+        conflict.put("currentVersion",
+                current == null ? null : current.version());
+        if (scope != null) {
+            conflict.put("scope", scope);
+        }
+        if (current == null) {
+            conflict.put("current", null);
+            conflict.put("diff", List.of());
+            return conflict;
+        }
+        ObjectNode currentRow = rowView(current);
+        conflict.put("current", currentRow);
+        List<Map<String, Object>> diff = new ArrayList<>();
+        JsonNode changes = edit.get("changes");
+        if (changes != null && changes.isObject()) {
+            changes.properties().forEach(entry -> {
+                JsonNode currentValue = currentRow.get(entry.getKey());
+                if (currentValue == null
+                        || !currentValue.equals(entry.getValue())) {
+                    Map<String, Object> fieldDiff = new LinkedHashMap<>();
+                    fieldDiff.put("field", entry.getKey());
+                    fieldDiff.put("submitted", entry.getValue());
+                    fieldDiff.put("current", currentValue);
+                    diff.add(fieldDiff);
+                }
+            });
+        }
+        conflict.put("diff", diff);
+        return conflict;
+    }
+
+    private GridSchemaValidator validate(String definitionKey,
+                                         List<PlannedEdit> edits,
+                                         List<ObjectNode> creates,
+                                         String scope) {
+        GridSchemaValidator validator = new GridSchemaValidator();
+        validateInto(validator, definitionKey, edits, creates, scope);
+        return validator;
+    }
+
+    private void validateInto(GridSchemaValidator validator,
+                              String definitionKey, List<PlannedEdit> edits,
+                              List<ObjectNode> creates, String scope) {
+        GridDataQuery query = gridQuery.getIfAvailable();
+        if (query == null) {
+            return;
+        }
+        GridDataQuery.Schema schema;
+        try {
+            schema = query.schema(definitionKey);
+        } catch (RuntimeException e) {
+            return;
+        }
+        for (PlannedEdit edit : edits) {
+            validator.validateRow(schema, edit.rowIndex(),
+                    edit.current().id(), edit.mergedData(),
+                    edit.changedFields(), scope);
+        }
+        for (int i = 0; i < creates.size(); i++) {
+            Set<String> changed = new java.util.LinkedHashSet<>();
+            creates.get(i).propertyNames().forEach(changed::add);
+            validator.validateRow(schema, i, null, creates.get(i), changed,
+                    scope);
+        }
+    }
+
+    /** Validation errors win over conflicts; both are reported. */
+    private void throwIfInvalid(GridSchemaValidator validator,
+                                List<Map<String, Object>> conflicts) {
+        if (validator.hasErrors()) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("errors", validator.errorMaps());
+            details.put("warnings", validator.warningMaps());
+            if (!conflicts.isEmpty()) {
+                details.put("conflicts", conflicts);
+            }
+            throw new FormException(GridTypes.VALIDATION, 400,
+                    ProblemIds.INVALID_QUERY,
+                    "Dữ liệu chưa hợp lệ, chưa lưu thay đổi nào", details);
+        }
+        if (!conflicts.isEmpty()) {
+            throw new FormException(GridTypes.VERSION_CONFLICT, 409,
+                    ProblemIds.INVALID_QUERY,
+                    "Dòng dữ liệu đã thay đổi từ lúc đọc, chưa lưu thay đổi nào",
+                    Map.of("conflicts", conflicts,
+                            "warnings", validator.warningMaps()));
+        }
+    }
+
+    private String changedFieldNames(List<PlannedEdit> edits) {
+        Set<String> names = new java.util.TreeSet<>();
+        edits.forEach(edit -> names.addAll(edit.changedFields()));
+        return String.join(",", names);
     }
 
     private String idText(DataObjectInstance instance) {
         JsonNode id = dataOf(instance).get("id");
         return id == null || id.isNull() ? null : id.asString();
-    }
-
-    private void throwIfConflicts(List<String> conflicts) {
-        if (!conflicts.isEmpty()) {
-            throw new FormException(GridTypes.VERSION_CONFLICT, 409,
-                    ProblemIds.INVALID_QUERY,
-                    "rows changed since they were read: "
-                            + String.join(", ", conflicts));
-        }
     }
 
     private ObjectNode dataOf(DataObjectInstance instance) {

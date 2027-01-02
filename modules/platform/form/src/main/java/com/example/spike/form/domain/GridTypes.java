@@ -39,7 +39,11 @@ public final class GridTypes {
     public static final int MAX_FILTER_TREE_NODES = 100;
     public static final int MAX_FILTER_TREE_DEPTH = 5;
     public static final int MAX_TREE_CHILDREN = 500;
-    public static final int PRESENCE_TTL_SECONDS = 30;
+    public static final int PRESENCE_TTL_SECONDS = 45;
+    public static final int PRESENCE_HEARTBEAT_SECONDS = 15;
+    public static final int EXPORT_ASYNC_THRESHOLD = 10000;
+    public static final int MAX_EXPORT_ASYNC_ROWS = 100000;
+    public static final int SCAN_CAP = 10000;
     public static final int MAX_PRESENCE_ENTRIES = 10000;
 
     // ---- request/response field names ----
@@ -70,6 +74,8 @@ public final class GridTypes {
     public static final String VERSION_CONFLICT = "GRID_VERSION_CONFLICT";
     /** Error code when an export/group/pivot exceeds a hard cap. */
     public static final String TOO_LARGE = "GRID_TOO_LARGE";
+    public static final String VALIDATION = "GRID_VALIDATION";
+    public static final String QUERY_TOO_BROAD = "GRID_QUERY_TOO_BROAD";
 
     private GridTypes() {
     }
