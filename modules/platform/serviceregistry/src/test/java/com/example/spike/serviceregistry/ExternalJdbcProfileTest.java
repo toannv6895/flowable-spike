@@ -166,7 +166,15 @@ class ExternalJdbcProfileTest {
                 new JdbcProfile("ext",
                         "jdbc:postgresql://h/db", "app",
                         "secret://tenant/x", 99, null, null,
-                        null, 0))) {
+                        null, 0),
+                new JdbcProfile("ext",
+                        "jdbc:mysql://h/db?allowMultiQueries=true",
+                        "app", "secret://tenant/x", null, null,
+                        null, null, 0),
+                new JdbcProfile("ext",
+                        "jdbc:postgresql://h/db?socketFactory=x.Y",
+                        "app", "secret://tenant/x", null, null,
+                        null, null, 0))) {
             assertThrows(Exception.class,
                     () -> put.invoke(null, "ext", bad));
         }

@@ -140,6 +140,18 @@ public class JdbcProfileServiceImpl implements JdbcProfileService {
                 throw invalid("jdbcUrl must not carry credential "
                         + "parameters; use secretRef");
             }
+            // Driver parameters that would widen the gate:
+            // multi-statement, local infile, class-loading
+            // factories and server option injection.
+            if (Set.of("allowmultiqueries",
+                    "allowloadlocalinfile", "allowlocalinfile",
+                    "allowurlinlocalinfile", "socketfactory",
+                    "sslfactory", "options",
+                    "authenticationpluginclassname",
+                    "allowpublickeyretrievalx").contains(name)) {
+                throw invalid("jdbcUrl parameter is not allowed: "
+                        + name);
+            }
         }
         String ref = draft.secretRef();
         if (ref == null
