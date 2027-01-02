@@ -609,6 +609,77 @@ class RbacEnforceInterceptorTest {
                 "/api/notifications/approval-links/tok123"))
                 .doesNotContain("tok123");
     }
+
+    // --- Q1 fail-closed registry (2027-01-02) ---
+
+    @Test
+    void unknownApiPrefixIsDeniedFailClosed() throws Exception {
+        for (String[] c : new String[][] {
+                {"GET", "/api/unknown-thing"},
+                {"POST", "/api/unknown-thing/x"},
+                {"DELETE", "/api/future-module/1"},
+                {"GET", "/api"},
+                {"GET", "/api/hubx/secrets"},
+                {"GET", "/api/workx/tasks"}}) {
+            Outcome o = call(c[0], c[1], "u-admin", "admin");
+            assertThat(o.passed()).as(c[0] + " " + c[1]).isFalse();
+            // Fail-closed 404: no existence oracle for prefixes.
+            assertThat(o.status()).isEqualTo(404);
+        }
+    }
+
+    @Test
+    void ownGatePrefixesPassInterceptorToModuleGate()
+            throws Exception {
+        for (String path : new String[] {
+                "/api/allocation/pools", "/api/assignment/resolve",
+                "/api/business-api/models", "/api/comments",
+                "/api/data-sources", "/api/ledger/accounts",
+                "/api/rbac/roles", "/api/record-approvals",
+                "/api/schedules", "/api/table-preferences",
+                "/api/identity/me", "/api/identity/config",
+                "/api/notifications/inbox",
+                "/api/design/governance/apps",
+                "/scim/v2/Users"}) {
+            Outcome o = call("GET", path, "u-none", "users");
+            assertThat(o.passed()).as(path).isTrue();
+        }
+        // Page data ACL exception is GET-only; write stays gated.
+        assertThat(call("GET", "/api/pages/p1/data", "u-none",
+                "users").passed()).isTrue();
+    }
+
+    @Test
+    void prefixVariantsCannotBypassRouting() throws Exception {
+        // Variants of a routed prefix must still hit the hub gate
+        // (403 for a caller without hub access), never fall through.
+        for (String path : new String[] {
+                "/api/hub/", "//api//hub//secrets",
+                "/api/hub;/secrets", "/api/%68ub/secrets",
+                "/API/HUB/SECRETS", "/api/hub/secrets/",
+                "/api/./hub/secrets"}) {
+            Outcome o = call("GET", path, "u-none", "users");
+            assertThat(o.passed()).as(path).isFalse();
+            assertThat(o.status()).as(path).isEqualTo(403);
+        }
+        // Method variants on unknown prefix also denied.
+        for (String method : new String[] {"GET", "POST", "PUT",
+                "PATCH", "DELETE", "HEAD", "OPTIONS"}) {
+            assertThat(call(method, "/api/unknown-thing", "u-none",
+                    "users").passed()).as(method).isFalse();
+        }
+    }
+
+    @Test
+    void normalizePathCanonicalises() {
+        assertThat(RbacEnforceInterceptor.normalizePath(
+                "//API//Hub;/Secrets/")).isEqualTo("/api/hub/secrets");
+        assertThat(RbacEnforceInterceptor.normalizePath("/api/hub"))
+                .isEqualTo("/api/hub");
+        assertThat(RbacEnforceInterceptor.normalizePath(null))
+                .isEqualTo("/");
+    }
+
     /** Canonical test double: mọi user đã thấy, group khai báo
      * là canonical (guard fail-closed vẫn qua đúng nguồn). */
     private static CanonicalMembership knownAll(

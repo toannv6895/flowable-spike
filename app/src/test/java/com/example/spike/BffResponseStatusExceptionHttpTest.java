@@ -57,6 +57,9 @@ import org.springframework.web.server.ResponseStatusException;
                 "spring.datasource.password=",
                 "spring.datasource.driver-class-name=org.h2.Driver",
                 "spring.jpa.hibernate.ddl-auto=update",
+                // Q1: test-fixture controller declares its own gate
+                // prefix explicitly; unknown /api/** is denied.
+                "spike.rbac.own-gate-prefixes=/api/test-rse",
                 "spring.flyway.enabled=false"})
 @ActiveProfiles("nondev")
 class BffResponseStatusExceptionHttpTest {

@@ -17,6 +17,6 @@ public class RbacWebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(interceptor)
-                .addPathPatterns("/api/**");
+                .addPathPatterns("/api/**", "/scim/v2/**");
     }
 }

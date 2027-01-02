@@ -263,12 +263,16 @@ public class WorkHistoryService {
             }
             var resource = abacResources.forProcess(
                     HistoryConstants.effectiveTenant(tenant), running);
-            if (!resource.policyKeys().isEmpty()
+            if ((resource.policyKeys().isEmpty()
+                    && !securityPolicies.noPolicyAllows(
+                            HistoryConstants.effectiveTenant(tenant),
+                            userId, "process.view"))
+                    || (!resource.policyKeys().isEmpty()
                     && !securityPolicies.allowsPermission(
                             HistoryConstants.effectiveTenant(tenant),
                             userId, effectiveGroups(tenant, userId, groups),
                             resource.policyKeys(), "process.view",
-                            resource)) {
+                            resource))) {
                 throw HistoryException.notFound("Process instance");
             }
             return;
@@ -295,11 +299,15 @@ public class WorkHistoryService {
             }
             var resource = abacResources.forCase(
                     HistoryConstants.effectiveTenant(tenant), running);
-            if (!resource.policyKeys().isEmpty()
+            if ((resource.policyKeys().isEmpty()
+                    && !securityPolicies.noPolicyAllows(
+                            HistoryConstants.effectiveTenant(tenant),
+                            userId, "case.view"))
+                    || (!resource.policyKeys().isEmpty()
                     && !securityPolicies.allowsPermission(
                             HistoryConstants.effectiveTenant(tenant),
                             userId, effectiveGroups(tenant, userId, groups),
-                            resource.policyKeys(), "case.view", resource)) {
+                            resource.policyKeys(), "case.view", resource))) {
                 throw HistoryException.notFound("Case instance");
             }
             return;

@@ -54,6 +54,30 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
 
     private final RbacSurfaceGate gate;
     private AuditTrail auditTrail;
+    private List<String> extraOwnGatePrefixes = List.of();
+
+    /**
+     * Q1: operator-declared extra own-gate prefixes (extensions /
+     * test fixtures with their own gate). Default empty: unknown
+     * prefixes stay denied. Each entry must be an explicit
+     * /api/... prefix; declaring one is a deliberate decision that
+     * the owning module enforces its own gate.
+     */
+    @org.springframework.beans.factory.annotation.Value(
+            "${spike.rbac.own-gate-prefixes:}")
+    void setExtraOwnGatePrefixes(String configured) {
+        if (configured == null || configured.isBlank()) {
+            this.extraOwnGatePrefixes = List.of();
+            return;
+        }
+        this.extraOwnGatePrefixes = Arrays.stream(
+                configured.split(",")).map(String::trim)
+                .filter(p -> p.startsWith("/api/")
+                        || p.equals("/scim/v2")
+                        || p.startsWith("/scim/v2/"))
+                .map(RbacEnforceInterceptor::normalizePath)
+                .toList();
+    }
 
     /** Audit deny vào audit chính, tuỳ chọn ở unit test. */
     @org.springframework.beans.factory.annotation.Autowired(
@@ -70,14 +94,29 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request,
                              HttpServletResponse response,
                              Object handler) throws Exception {
-        String path = request.getRequestURI();
+        String path = normalizePath(request.getRequestURI());
         String method = request.getMethod();
         String user = request.getHeader("X-User");
         Set<String> groups = parseGroups(
                 request.getHeader("X-Groups"));
         Route route = route(path, method, user, groups);
         if (route == null) {
-            return true;
+            // Q1 fail-closed registry: a prefix either routes above,
+            // is explicitly own-gate/public below, or is denied.
+            // Unknown /api/** must never fall through to a controller
+            // (or a future controller) ungated.
+            if (isOwnGatePath(path, method)
+                    || !(path.equals("/api")
+                            || path.startsWith("/api/"))) {
+                return true;
+            }
+            auditUnknownPrefix(request, user, path, method);
+            // 404, not 403: unknown prefix must not become an
+            // existence oracle, and the clean-404 contract for
+            // unknown API routes is preserved. Still fail-closed:
+            // the request never reaches a controller.
+            writeNotFound(response);
+            return false;
         }
         var result = gate.check(route.surface(), route.permission(),
                 route.legacyAllowed(),
@@ -120,6 +159,12 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             return true;
         }
         auditDeny(request, route, user, path, method);
+        writeForbidden(response, path);
+        return false;
+    }
+
+    private static void writeForbidden(HttpServletResponse response,
+                                       String path) throws Exception {
         byte[] body = ("{\"errorCode\":\"" + errorCodeFor(path)
                 + "\",\"message\":\"" + FORBIDDEN_MESSAGE + "\"}")
                 .getBytes(StandardCharsets.UTF_8);
@@ -129,7 +174,142 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         response.setContentLength(body.length);
         response.getOutputStream().write(body);
         response.flushBuffer();
-        return false;
+    }
+
+    private static void writeNotFound(HttpServletResponse response)
+            throws Exception {
+        byte[] body = ("{\"errorCode\":\"NOT_FOUND\","
+                + "\"message\":\"The requested resource was "
+                + "not found\"}").getBytes(StandardCharsets.UTF_8);
+        response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
+        response.setContentLength(body.length);
+        response.getOutputStream().write(body);
+        response.flushBuffer();
+    }
+
+    private void auditUnknownPrefix(HttpServletRequest request,
+                                    String user, String path,
+                                    String method) {
+        if (auditTrail == null) {
+            return;
+        }
+        try {
+            auditTrail.record(AuditTrail.AuditEvent.user(
+                    request.getHeader("X-Tenant"),
+                    AuditDefaults.AUTHORITY, "rbac.deny", user,
+                    "permission", "unknown-prefix",
+                    AuditDefaults.DENIED,
+                    method + " " + sanitizedPath(path)
+                            + " outcome=denied-unknown-prefix")
+                    .withContext(AuditTrail.Context.of("security",
+                            "rbac").withSensitive(true)));
+        } catch (RuntimeException ignored) {
+            // Audit does not change the deny decision.
+        }
+    }
+
+    /**
+     * Q1 explicit own-gate / public allowlist: these prefixes are
+     * NOT ungated; each owning module enforces its own gate
+     * (verified Q1-2, file references in the Q1 ledger). Anything
+     * not routed and not listed here is denied above.
+     */
+    boolean isOwnGatePath(String path, String method) {
+        for (String prefix : extraOwnGatePrefixes) {
+            if (under(path, prefix)) {
+                return true;
+            }
+        }
+        if (path == null) {
+            return false;
+        }
+        // Role-admin API: RbacController/PersonaController
+        // requireAdmin/requireReader (admin or identity:role:admin).
+        if (under(path, "/api/rbac")) {
+            return true;
+        }
+        // Governance app-role enforce lives in the governance module.
+        if (under(path, "/api/design/governance")) {
+            return true;
+        }
+        // Identity login/me/config/discovery/SAML + admin/access
+        // subtrees routed above; session/BFF filters + controller
+        // gates own the rest.
+        if (under(path, "/api/identity")) {
+            return true;
+        }
+        // Inbox (identified user) + approval-links (token credential)
+        // + emails routed above.
+        if (under(path, "/api/notifications")) {
+            return true;
+        }
+        // Page data ACL by object (Workspace App grant), see route().
+        if ("GET".equals(method)
+                && path.matches("/api/pages/[^/]+/data(/export\\.csv)?")) {
+            return true;
+        }
+        // Module RBAC/ACL gates (decide() with module permissions,
+        // fail-closed, tenant-scoped): allocation, assignment,
+        // business-api (AuthoringGate), comments (object ACL),
+        // data-sources, ledger, record-approvals, schedules,
+        // table-preferences (identified user only).
+        for (String prefix : List.of("/api/allocation",
+                "/api/assignment", "/api/business-api",
+                "/api/comments", "/api/data-sources", "/api/ledger",
+                "/api/record-approvals", "/api/schedules",
+                "/api/table-preferences")) {
+            if (under(path, prefix)) {
+                return true;
+            }
+        }
+        // Channel webhook: per-channel token credential gate in
+        // the event-registry module (route() returns null there).
+        if (under(path, "/api/event-registry")
+                && path.contains("/webhooks/")) {
+            return true;
+        }
+        // SCIM provisioner bearer gate in ScimService.
+        return under(path, "/scim/v2");
+    }
+
+    /**
+     * Canonicalise before routing so prefix variants cannot slip
+     * past the registry: percent-decode, collapse duplicate
+     * slashes, strip matrix params, drop trailing slash, lowercase
+     * (Spring paths are case-sensitive, so a case variant would
+     * 404 at the controller; routing it here can only deny more).
+     */
+    static String normalizePath(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "/";
+        }
+        String path = raw;
+        try {
+            path = java.net.URLDecoder.decode(path.replace("+", "%2B"),
+                    StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ignored) {
+            // Malformed encoding: keep raw, registry will deny it.
+        }
+        path = path.replaceAll("/{2,}", "/");
+        StringBuilder out = new StringBuilder();
+        for (String segment : path.split("/")) {
+            int semi = segment.indexOf(';');
+            if (semi >= 0) {
+                segment = segment.substring(0, semi);
+            }
+            if (segment.equals("..")) {
+                int cut = out.lastIndexOf("/");
+                if (cut >= 0) {
+                    out.setLength(cut);
+                }
+            } else if (!segment.isEmpty() && !segment.equals(".")) {
+                out.append('/').append(segment);
+            }
+        }
+        String normalized = out.length() == 0 ? "/" : out.toString();
+        return normalized.toLowerCase(java.util.Locale.ROOT);
     }
 
     private void auditDeny(HttpServletRequest request, Route route,

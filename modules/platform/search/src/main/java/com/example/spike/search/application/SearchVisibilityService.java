@@ -14,8 +14,9 @@ import com.example.spike.security.api.SecurityPolicies;
 /**
  * Permission filtering over indexed items, applied before any count
  * or aggregation so totals never leak hidden items. Mirrors Work
- * semantics: no security policy on the item means unrestricted within
- * the tenant; with a policy, the fine {@code <type>.view} permission
+ * semantics: no security policy on the item goes through the Q1
+ * no-policy gate (warn allows + counts, enforce hides); with a
+ * policy, the fine {@code <type>.view} permission
  * decides against the relations snapshotted at index time. Effective
  * groups union header groups, canonical membership and assignment
  * virtual groups, like {@code WorkTaskService}.
@@ -49,7 +50,8 @@ public class SearchVisibilityService {
                            Set<String> effectiveGroups,
                            SearchIndexItem item) {
         if (item.policyKeys() == null || item.policyKeys().isEmpty()) {
-            return true;
+            return securityPolicies.noPolicyAllows(tenantId, userId,
+                    item.type() + ".view");
         }
         return securityPolicies.allowsPermission(tenantId, userId,
                 effectiveGroups, item.policyKeys(),

@@ -63,4 +63,18 @@ public interface SecurityPolicies {
                                 Set<String> callerGroups,
                                 Set<String> policyKeys, String scope,
                                 ResourceContext resource);
+
+    /**
+     * Q1 ABAC fail-closed: decision for a resource with NO security
+     * policy key. Real implementation: mode
+     * {@code spike.abac.no-policy.mode=warn} (default) allows but
+     * logs + counts every would-deny so impact can be inventoried;
+     * {@code enforce} denies. Default here is allow only so legacy
+     * test doubles keep compiling/behaving; the production adapter
+     * overrides it.
+     */
+    default boolean noPolicyAllows(String tenantId, String callerUserId,
+                                   String action) {
+        return true;
+    }
 }

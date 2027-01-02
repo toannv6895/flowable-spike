@@ -85,7 +85,7 @@ public class FormTaskService implements FormTasks {
                              String action) {
         var resource = abacResources.forTask(tenantId, resolved.task(),
                 resolved.cmmn());
-        if (!resource.policyKeys().isEmpty()) {
+        {
             securityPolicies.enforce(tenantId, actor,
                     groups == null ? java.util.Set.of() : groups,
                     resource.policyKeys(), action, toPortResource(resource));

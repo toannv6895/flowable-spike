@@ -319,6 +319,10 @@ public class WorkTaskService {
                     && !assignee.equals(task.getAssignee())) continue;
             Set<String> keys = policyKeysOf(tenant, task, variableKeys,
                     definitionKeys);
+            if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
+                    tenant, userId, "task.view")) {
+                continue;
+            }
             if (!keys.isEmpty()) {
                 var resource = resource(tenant, task);
                 if (!securityPolicies.allowsPermission(tenant, userId,
@@ -992,6 +996,10 @@ public class WorkTaskService {
                 keys.addAll(variableKeys.getOrDefault(
                         task.getProcessInstanceId(), Set.of()));
             }
+            if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
+                    tenant, userId, "task.view")) {
+                continue;
+            }
             if (!keys.isEmpty()) {
                 var resource = abacResources.forHistoricTask(tenant, task);
                 if (!securityPolicies.allowsPermission(tenant, userId,
@@ -1065,11 +1073,9 @@ public class WorkTaskService {
                     "This task is already assigned to someone else");
         }
         var resource = resource(effectiveTenant(tenantId), task);
-        if (!resource.policyKeys().isEmpty()) {
-            securityPolicies.enforcePermission(effectiveTenant(tenantId),
-                    userId, userGroups, resource.policyKeys(),
-                    "task.claim", resource);
-        }
+        securityPolicies.enforcePermission(effectiveTenant(tenantId),
+                userId, userGroups, resource.policyKeys(),
+                "task.claim", resource);
         if (!resolved.candidates().isEmpty()
                 && !resolved.candidates().contains(userId, userGroups)) {
             throw new WorkException(ErrorCodes.TASK_NOT_CANDIDATE, 403,
@@ -1219,6 +1225,11 @@ public class WorkTaskService {
                 urgencyRankings(tenant, open, Instant.now());
         boolean abacActive = abacResources.hasAnyPolicyKeys(tenant,
                 "bpmn", "cmmn");
+        // Q1: tenant with no policy keys at all still goes through
+        // the no-policy gate (warn counts once, enforce empties).
+        boolean noPolicyOk = abacActive
+                || securityPolicies.noPolicyAllows(tenant, userId,
+                        "task.view");
 
         List<Task> eligible = new ArrayList<>();
         int belowThreshold = 0;
@@ -1240,16 +1251,22 @@ public class WorkTaskService {
                     && !candidates.contains(userId, groups)) {
                 continue;
             }
+            if (!noPolicyOk) {
+                continue;
+            }
             if (abacActive) {
                 var resource = resource(tenant, task);
-                if (!resource.policyKeys().isEmpty()
+                if ((resource.policyKeys().isEmpty()
+                        && !securityPolicies.noPolicyAllows(tenant,
+                                userId, "task.view"))
+                        || (!resource.policyKeys().isEmpty()
                         && (!securityPolicies.allowsPermission(tenant,
                                 userId, groups, resource.policyKeys(),
                                 "task.view", resource)
                                 || !securityPolicies.allowsPermission(
                                         tenant, userId, groups,
                                         resource.policyKeys(),
-                                        "task.claim", resource))) {
+                                        "task.claim", resource)))) {
                     continue;
                 }
             }
@@ -1614,11 +1631,9 @@ public class WorkTaskService {
         }
         String tenant = effectiveTenant(tenantId);
         var resource = abacResources.forHistoricTask(tenant, historic);
-        if (!resource.policyKeys().isEmpty()) {
-            securityPolicies.enforcePermission(tenant, userId,
-                    effectiveGroups(tenant, userId, userGroups),
-                    resource.policyKeys(), "task.document.view", resource);
-        }
+        securityPolicies.enforcePermission(tenant, userId,
+                effectiveGroups(tenant, userId, userGroups),
+                resource.policyKeys(), "task.document.view", resource);
         List<String> participants = new ArrayList<>();
         List<String> candidateUsers = new ArrayList<>();
         List<String> candidateGroups = new ArrayList<>();
@@ -1790,11 +1805,9 @@ public class WorkTaskService {
                                                HistoricTaskInstance task) {
         String tenant = effectiveTenant(tenantId);
         var resource = abacResources.forHistoricTask(tenant, task);
-        if (!resource.policyKeys().isEmpty()) {
-            securityPolicies.enforcePermission(tenant, userId,
-                    effectiveGroups(tenant, userId, userGroups),
-                    resource.policyKeys(), "task.view", resource);
-        }
+        securityPolicies.enforcePermission(tenant, userId,
+                effectiveGroups(tenant, userId, userGroups),
+                resource.policyKeys(), "task.view", resource);
         List<String> participants = new ArrayList<>();
         List<String> candidateUsers = new ArrayList<>();
         List<String> candidateGroups = new ArrayList<>();
@@ -3293,14 +3306,12 @@ public class WorkTaskService {
         String tenant = effectiveTenant(tenantId);
         Set<String> groups = effectiveGroups(tenant, userId, userGroups);
         var resource = resource(tenant, task);
-        if (!resource.policyKeys().isEmpty()) {
-            if (action.contains(".")) {
-                securityPolicies.enforcePermission(tenant, userId, groups,
-                        resource.policyKeys(), action, resource);
-            } else {
-                securityPolicies.enforce(tenant, userId, groups,
-                        resource.policyKeys(), action, resource);
-            }
+        if (action.contains(".")) {
+            securityPolicies.enforcePermission(tenant, userId, groups,
+                    resource.policyKeys(), action, resource);
+        } else {
+            securityPolicies.enforce(tenant, userId, groups,
+                    resource.policyKeys(), action, resource);
         }
     }
 

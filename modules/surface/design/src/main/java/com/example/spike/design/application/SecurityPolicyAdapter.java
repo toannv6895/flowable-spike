@@ -112,6 +112,13 @@ public class SecurityPolicyAdapter
                 callerGroups, policyKeys, scope, resource);
     }
 
+    @Override
+    public boolean noPolicyAllows(String tenantId, String callerUserId,
+                                  String action) {
+        return securityPolicies.noPolicyAllows(tenantId, callerUserId,
+                action);
+    }
+
     private AbacModels.ResourceContext toResourceContext(Resource resource) {
         if (resource == null) {
             return null;

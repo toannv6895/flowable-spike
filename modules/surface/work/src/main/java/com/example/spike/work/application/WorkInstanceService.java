@@ -280,6 +280,10 @@ public class WorkInstanceService {
             java.util.Set<String> keys = abacResources
                     .policyKeysForDefinition(tenant, "cmmn",
                             instance.getCaseDefinitionKey());
+            if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
+                    tenant, userId, "case.view")) {
+                continue;
+            }
             if (!keys.isEmpty() && !securityPolicies.allowsPermission(
                     tenant, userId, effective, keys, "case.view", null)) {
                 continue;
@@ -660,6 +664,10 @@ public class WorkInstanceService {
                                 i.getProcessDefinitionKey()));
                 keys.addAll(variableKeys.getOrDefault(i.getId(),
                         java.util.Set.of()));
+                if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
+                        tenant, userId, "process.view")) {
+                    continue;
+                }
                 if (!keys.isEmpty()) {
                     var resource = abacResources.forProcess(tenant, i);
                     if (!securityPolicies.allowsPermission(tenant,
@@ -683,6 +691,10 @@ public class WorkInstanceService {
                                 i.getCaseDefinitionKey()));
                 keys.addAll(variableKeys.getOrDefault(i.getId(),
                         java.util.Set.of()));
+                if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
+                        tenant, userId, "case.view")) {
+                    continue;
+                }
                 if (!keys.isEmpty()) {
                     var resource = abacResources.forCase(tenant, i);
                     if (!securityPolicies.allowsPermission(tenant,

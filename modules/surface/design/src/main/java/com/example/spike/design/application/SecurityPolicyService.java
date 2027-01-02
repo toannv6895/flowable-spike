@@ -30,6 +30,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.example.spike.audit.api.AuditTrail;
@@ -101,16 +103,79 @@ public class SecurityPolicyService {
     private final ModelReferenceScanner references;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    private static final System.Logger LOG =
+            System.getLogger(SecurityPolicyService.class.getName());
+
+    /**
+     * Q1 ABAC fail-closed: {@code warn} (default) keeps no-policy
+     * resources accessible but logs + counts every would-deny;
+     * {@code enforce} denies no-policy access. Flipping the default
+     * to enforce is an operator decision (impact inventory first),
+     * not a code default.
+     */
+    private final boolean noPolicyEnforce;
+    private final java.util.concurrent.atomic.AtomicLong
+            noPolicyWouldDeny = new java.util.concurrent.atomic
+                    .AtomicLong();
+
     public SecurityPolicyService(DesignSecurityPolicyRepository policies,
                                  AssignmentTargets assignmentTargets,
                                  AbacEvaluator abacEvaluator,
                                  AuditTrail audit,
                                  ModelReferenceScanner references) {
+        this(policies, assignmentTargets, abacEvaluator, audit,
+                references, "warn");
+    }
+
+    @Autowired
+    public SecurityPolicyService(DesignSecurityPolicyRepository policies,
+                                 AssignmentTargets assignmentTargets,
+                                 AbacEvaluator abacEvaluator,
+                                 AuditTrail audit,
+                                 ModelReferenceScanner references,
+                                 @Value("${spike.abac.no-policy.mode:warn}")
+                                 String noPolicyMode) {
         this.policies = policies;
         this.assignmentTargets = assignmentTargets;
         this.abacEvaluator = abacEvaluator;
         this.audit = audit;
         this.references = references;
+        this.noPolicyEnforce = "enforce".equalsIgnoreCase(
+                noPolicyMode == null ? "" : noPolicyMode.trim());
+    }
+
+    /**
+     * No-policy decision (Q1): warn mode allows + log/counter so the
+     * would-deny population is measurable before enforcement;
+     * enforce mode denies (fail-closed).
+     */
+    public boolean noPolicyAllows(String tenantId, String callerUserId,
+                                  String action) {
+        long count = noPolicyWouldDeny.incrementAndGet();
+        LOG.log(System.Logger.Level.WARNING,
+                "abac.no-policy would-deny tenant={0} user={1} "
+                        + "action={2} mode={3} count={4}",
+                tenant(tenantId), callerUserId, action,
+                noPolicyEnforce ? "enforce" : "warn", count);
+        return !noPolicyEnforce;
+    }
+
+    /** Would-deny counter (metric/log inventory for Q1). */
+    public long noPolicyWouldDenyCount() {
+        return noPolicyWouldDeny.get();
+    }
+
+    private void requirePolicyOrNoPolicyAllowed(String tenantId,
+            String callerUserId, Set<String> policyKeys, String action) {
+        if ((policyKeys == null || policyKeys.isEmpty())
+                && !noPolicyAllows(tenantId, callerUserId, action)) {
+            throw new EngineException(
+                    com.example.spike.engineshared.api.ErrorCodes
+                            .SECURITY_POLICY_FORBIDDEN, 403,
+                    "No security policy on this resource; access is "
+                            + "denied fail-closed "
+                            + "(spike.abac.no-policy.mode=enforce)");
+        }
     }
 
     @Transactional
@@ -351,6 +416,8 @@ public class SecurityPolicyService {
                                 ResourceContext resource) {
         List<String> warnings = new ArrayList<>();
         if (policyKeys == null || policyKeys.isEmpty()) {
+            requirePolicyOrNoPolicyAllowed(tenantId, callerUserId,
+                    policyKeys, action);
             return warnings;
         }
         for (String policyKey : policyKeys) {
@@ -413,6 +480,8 @@ public class SecurityPolicyService {
                                           ResourceContext resource) {
         List<String> warnings = new ArrayList<>();
         if (policyKeys == null || policyKeys.isEmpty()) {
+            requirePolicyOrNoPolicyAllowed(tenantId, callerUserId,
+                    policyKeys, permissionKey);
             return warnings;
         }
         for (String policyKey : policyKeys) {
@@ -437,7 +506,8 @@ public class SecurityPolicyService {
                                     String permissionKey,
                                     ResourceContext resource) {
         if (policyKeys == null || policyKeys.isEmpty()) {
-            return true;
+            return noPolicyAllows(tenantId, callerUserId,
+                    permissionKey);
         }
         for (String policyKey : policyKeys) {
             try {
@@ -455,8 +525,9 @@ public class SecurityPolicyService {
 
     /**
      * Fine permissions of one scope the caller holds on the resource
-     * (Work detail {@code permissions[]}). No policy = unrestricted
-     * (whole scope catalog); an undefined policy grants nothing.
+     * (Work detail {@code permissions[]}). No policy = whole scope
+     * catalog in warn mode, empty in enforce mode (Q1 fail-closed);
+     * an undefined policy grants nothing.
      */
     public List<String> permissionsFor(String tenantId, String callerUserId,
                                        Set<String> callerGroups,
@@ -464,7 +535,8 @@ public class SecurityPolicyService {
                                        ResourceContext resource) {
         List<String> catalog = SecurityPermissions.forScope(scope);
         if (policyKeys == null || policyKeys.isEmpty()) {
-            return catalog;
+            return noPolicyAllows(tenantId, callerUserId,
+                    scope + ".permissions") ? catalog : List.of();
         }
         return catalog.stream()
                 .filter(key -> allowsPermission(tenantId, callerUserId,
@@ -576,7 +648,7 @@ public class SecurityPolicyService {
                           Set<String> callerGroups, Set<String> policyKeys,
                           String action, ResourceContext resource) {
         if (policyKeys == null || policyKeys.isEmpty()) {
-            return true;
+            return noPolicyAllows(tenantId, callerUserId, action);
         }
         for (String policyKey : policyKeys) {
             try {

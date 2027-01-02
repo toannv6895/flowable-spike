@@ -623,11 +623,9 @@ public class BpmnRuntimeService implements BpmnDeployment, BpmnExecution {
                                      boolean cmmn, String completer,
                                      java.util.Set<String> groups) {
         var resource = abacPort.forTask(tenantId, task, cmmn);
-        if (!resource.policyKeys().isEmpty()) {
-            abacPort.enforce(tenantId, completer,
-                    groups == null ? java.util.Set.of() : groups,
-                    resource.policyKeys(), "complete", resource);
-        }
+        abacPort.enforce(tenantId, completer,
+                groups == null ? java.util.Set.of() : groups,
+                resource.policyKeys(), "complete", resource);
     }
 
     private void requireTaskTenant(String tenantId, String taskTenantId,
