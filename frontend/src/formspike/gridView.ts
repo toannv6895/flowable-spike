@@ -1,4 +1,9 @@
 import type { GridRow } from './gridEnterprise';
+import {
+  applyOperatorFilters, matchOperator, multiSortRowIndexes,
+  type FilterOperator, type OperatorFilter,
+} from './gridEnterprise2';
+export type { FilterOperator, OperatorFilter };
 
 // Logic thuần cho GridControl production view (R117): ảo hoá cửa sổ
 // cuộn, lọc text, sắp xếp, nhóm, thứ tự/ghim/độ rộng cột, mật độ.
@@ -23,6 +28,9 @@ export interface GridColumnFilter {
   text?: string;
   values?: string[];
   color?: GridColumnColorFilter;
+  /** R130 lọc theo toán tử kiểu Syncfusion/DevExpress (between/gt/…). */
+  operator?: FilterOperator;
+  value2?: string;
 }
 export type GridColumnFilters = Record<string, GridColumnFilter>;
 
@@ -45,12 +53,18 @@ export function applyColumnFilters(
   context: { dirtyRows?: ReadonlySet<number>; selectedRows?: ReadonlySet<number> } = {},
 ): number[] {
   const entries = Object.entries(filters ?? {}).filter(([, f]) =>
-    f && (f.text?.trim() || f.values?.length || f.color));
+    f && (f.text?.trim() || f.values?.length || f.color
+      || f.operator === 'isEmpty' || f.operator === 'isNotEmpty'));
   if (!entries.length) return [...indexes];
   return indexes.filter((index) => entries.every(([key, f]) => {
     const raw = rows[index][key];
     const value = raw === null || raw === undefined ? '' : String(raw);
-    if (f.text?.trim()
+    if (f.operator) {
+      if (!matchOperator(raw, {
+        key, operator: f.operator,
+        value: f.text?.trim(), value2: f.value2?.trim(),
+      })) return false;
+    } else if (f.text?.trim()
       && !foldText(value).includes(foldText(f.text.trim()))) return false;
     if (f.values?.length && !f.values.includes(value)) return false;
     if (f.color === 'odd' && index % 2 !== 0) return false;
@@ -222,6 +236,9 @@ export function buildGridView(options: {
   dirtyRows?: ReadonlySet<number>;
   selectedRows?: ReadonlySet<number>;
   sort?: GridSort | null;
+  /** R130 multi-sort (Shift+bấm header) + lọc toán tử enterprise. */
+  sorts?: readonly GridSort[];
+  operatorFilters?: readonly OperatorFilter[];
   groupKey?: string | null;
   collapsed?: ReadonlySet<string>;
 }): { items: GridViewItem[]; visibleIndexes: number[]; groups: GridGroup[] } {
@@ -230,7 +247,12 @@ export function buildGridView(options: {
     filterRowIndexes(options.rows, options.keys, options.filterText ?? ''),
     options.columnFilters,
     { dirtyRows: options.dirtyRows, selectedRows: options.selectedRows });
-  const sorted = sortRowIndexes(options.rows, filtered, options.sort ?? null);
+  const operated = options.operatorFilters?.length
+    ? applyOperatorFilters(options.rows, filtered, options.operatorFilters)
+    : filtered;
+  const sorted = options.sorts?.length
+    ? multiSortRowIndexes(options.rows, operated, options.sorts)
+    : sortRowIndexes(options.rows, operated, options.sort ?? null);
   if (!options.groupKey) {
     return {
       visibleIndexes: sorted,

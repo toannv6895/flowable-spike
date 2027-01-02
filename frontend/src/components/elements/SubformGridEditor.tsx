@@ -1,14 +1,16 @@
 import { t as tr } from '../../i18n';
+import { formatNumericValue } from '../../formspike/columnFormat';
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
-  Alert, Button, Checkbox, Dropdown, Input, Popover, Segmented, Select,
-  Space, Tag, Tooltip, message,
+  Alert, Button, Checkbox, Dropdown, Input, Select,
+  Space, Tag, message,
 } from 'antd';
 import {
   CaretDownOutlined, CaretRightOutlined, CopyOutlined, DeleteOutlined,
-  DownOutlined, HolderOutlined, LockOutlined, MoreOutlined, PushpinOutlined,
+  DownOutlined, FilterOutlined, HolderOutlined, LockOutlined,
+  MoreOutlined, PushpinOutlined,
   RedoOutlined, SearchOutlined, UndoOutlined,
 } from '@ant-design/icons';
 import { autoGridColumnWidth, resolveDirtyIndicatorStyle, type ResolvedGridColumn } from '../../formspike/grid';
@@ -33,8 +35,13 @@ import {
   type GridSort,
 } from '../../formspike/gridView';
 import type {
-  GridContainerConfig, GridEditingConfig, GridStyleConfig, Locale,
+  GridContainerConfig, GridEditingConfig, GridEnterpriseConfig,
+  GridStyleConfig, Locale,
 } from '../../formspike/schema';
+import {
+  gridHeaderIcons, gridLineBorders, resolveGridTheme,
+} from '../../formspike/gridTheme';
+import { pivotAggregate, type FilterOperator } from '../../formspike/gridEnterprise2';
 import {
   gridContainerStyle, gridScrollStyle,
 } from '../../formspike/gridContainer';
@@ -81,13 +88,14 @@ export interface SubformGridEditorProps {
   /** Container designer cấu hình: dock/height cố định/% (R123). */
   gridContainer?: GridContainerConfig;
   gridEditing?: GridEditingConfig;
+  /** R130 enterprise: multi-sort/operator/frozen/pivot designer bật-tắt. */
+  gridEnterprise?: GridEnterpriseConfig;
 }
 
 const RANGE_BG = 'rgba(180, 140, 60, 0.22)';
 const DIRTY_DOT = '#d97706';
 const ERROR_BORDER = '#dc2626';
-const CHECK_COL_WIDTH = 76;
-const ACTION_COL_WIDTH = 88;
+const CHECK_COL_WIDTH = 64;
 
 export function SubformGridEditor(props: SubformGridEditorProps) {
   const { columns, rows, disabled } = props;
@@ -98,8 +106,25 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
   const [filterPanel, setFilterPanel] = useState<{
     key: string; label: string; text: string;
     values: string[]; color?: GridColumnColorFilter;
+    operator?: FilterOperator; value2?: string;
   } | null>(null);
-  const [sort, setSort] = useState<GridSort | null>(null);
+  const theme = resolveGridTheme(props.gridStyle);
+  const lineBorders = gridLineBorders(theme.gridLines, theme.gridLineColor);
+  // R137 mặc định 'menu': chỉ ⋮ (menu đã có Lọc cột…), phễu chỉ
+  // hiện khi designer chọn filterOnly/both — không trùng tính năng.
+  const headerIcons = gridHeaderIcons(theme.headerIconMode);
+  const enterprise = props.gridEnterprise;
+  const [sorts, setSorts] = useState<GridSort[]>([]);
+  const setSort = useCallback((next: GridSort | null
+    | ((prev: GridSort | null) => GridSort | null)) => {
+    setSorts((prev) => {
+      const value = typeof next === 'function'
+        ? (next as (p: GridSort | null) => GridSort | null)(prev[0] ?? null)
+        : next;
+      return value ? [value] : [];
+    });
+  }, []);
+  const [pivotOpen, setPivotOpen] = useState(false);
   const [groupKey, setGroupKey] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [colOrder, setColOrder] = useState<string[]>(
@@ -136,10 +161,24 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
   }, [layoutKey, density, colOrder, widths, pinned, hiddenCols]);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(520);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const actionColWidth = (props.rowActions.duplicate ? 36 : 0)
+    + (props.rowActions.delete ? 36 : 0);
+  const hasActionCol = actionColWidth > 0;
   const dragColumnRef = useRef<string | null>(null);
   const dragRowRef = useRef<number | null>(null);
   const [dropRow, setDropRow] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      setViewportWidth(el.clientWidth);
+      setViewportHeight(el.clientHeight);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const scrollRafRef = useRef(0);
 
   const displayColumns = useMemo<ResolvedGridColumn[]>(() => {
@@ -166,24 +205,67 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
   }, [displayColumns]);
 
   const rowHeight = DENSITY_ROW_HEIGHT[density];
-  const widthOf = useCallback((column: ResolvedGridColumn) => {
+  const baseWidthOf = useCallback((column: ResolvedGridColumn) => {
     const raw = widths[column.variable]
       ?? (column.widthMode === 'auto' ? autoGridColumnWidth(column, rows)
         : column.widthMode === 'star' ? 180 * (column.width ?? 1)
           : column.width ?? DEFAULT_COLUMN_WIDTH);
-    return Math.min(column.maxWidth ?? 560,
-      Math.max(column.minWidth ?? 64, clampColumnWidth(raw)));
+    // Header không bị cắt: sàn theo độ dài nhãn (+ dấu * và menu ⋮).
+    const labelFloor = Math.min(240, column.label.length * 7.5 + 34);
+    return Math.min(Math.max(column.maxWidth ?? 560, labelFloor),
+      Math.max(column.minWidth ?? 64, labelFloor, clampColumnWidth(raw)));
   }, [widths, rows]);
+  const effectiveWidths = useMemo(() => {
+    const map = new Map(displayColumns.map((c) => [c.variable, baseWidthOf(c)]));
+    const baseTotal = CHECK_COL_WIDTH + actionColWidth
+      + [...map.values()].reduce((sum, w) => sum + w, 0);
+    const extra = viewportWidth - baseTotal;
+    if (extra < 0 && viewportWidth > 0 && displayColumns.length) {
+      // Vừa container: co cột auto/star trước (xuống sàn nhãn/min),
+      // tránh cột cuối bị đẩy khuất dưới cột thao tác dính phải.
+      let deficit = -extra;
+      const shrinkable = [...displayColumns].sort((a, b) => {
+        const rank = (c: ResolvedGridColumn) => (
+          c.widthMode === 'auto' || c.widthMode === 'star' ? 0 : 1);
+        return rank(a) - rank(b);
+      });
+      for (const c of shrinkable) {
+        if (deficit <= 0) break;
+        const current = map.get(c.variable) ?? 0;
+        const floor = Math.max(c.minWidth ?? 64,
+          Math.min(240, c.label.length * 7.5 + 34));
+        const cut = Math.min(deficit, Math.max(0, current - floor));
+        if (cut > 0) { map.set(c.variable, current - cut); deficit -= cut; }
+      }
+    }
+    if (extra > 0 && displayColumns.length) {
+      // Chiều rộng thừa dồn cho cột star/auto (không để khoảng trống
+      // chết ở mép phải); không có thì cột dữ liệu cuối nhận.
+      const flexible = displayColumns.filter(
+        (c) => c.widthMode === 'star' || c.widthMode === 'auto');
+      const targets = flexible.length ? flexible
+        : [displayColumns[displayColumns.length - 1]];
+      const weights = targets.map((c) => c.widthMode === 'star'
+        ? (c.width ?? 1) : 1);
+      const weightTotal = weights.reduce((sum, w) => sum + w, 0);
+      targets.forEach((c, i) => map.set(c.variable,
+        (map.get(c.variable) ?? 0) + extra * weights[i] / weightTotal));
+    }
+    return map;
+  }, [displayColumns, baseWidthOf, actionColWidth, viewportWidth]);
+  const widthOf = useCallback((column: ResolvedGridColumn) => (
+    effectiveWidths.get(column.variable) ?? baseWidthOf(column)
+  ), [effectiveWidths, baseWidthOf]);
   const pinnedRightOffset = useMemo(() => {
     const offsets = new Map<string, number>();
-    let right = ACTION_COL_WIDTH;
+    let right = actionColWidth;
     for (const column of [...displayColumns].reverse()) {
       if (!pinnedRight.has(column.variable)) break;
       offsets.set(column.variable, right);
       right += widthOf(column);
     }
     return offsets;
-  }, [displayColumns, pinnedRight, widthOf]);
+  }, [displayColumns, pinnedRight, widthOf, actionColWidth]);
   const pinnedLeft = useMemo(() => {
     const offsets = new Map<string, number>();
     let left = CHECK_COL_WIDTH;
@@ -194,12 +276,13 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
     }
     return offsets;
   }, [displayColumns, pinned, widthOf]);
-  const tableWidth = CHECK_COL_WIDTH + ACTION_COL_WIDTH
+  const tableWidth = CHECK_COL_WIDTH + actionColWidth
     + displayColumns.reduce((sum, c) => sum + widthOf(c), 0);
 
   const [range, setRange] = useState<CellRange | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [pasteErrors, setPasteErrors] = useState<Map<string, string>>(new Map());
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkColumn, setBulkColumn] = useState<string>('');
   const [bulkValue, setBulkValue] = useState('');
   const [historyTick, setHistoryTick] = useState(0);
@@ -240,15 +323,19 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
     rows,
     keys: displayColumns.map((c) => c.variable),
     filterText, columnFilters, dirtyRows: dirty.rows, selectedRows: checked,
-    sort, groupKey, collapsed,
+    sorts, groupKey, collapsed,
   }), [rows, displayColumns, filterText, columnFilters, dirty.rows, checked,
-    sort, groupKey, collapsed]);
+    sorts, groupKey, collapsed]);
   const visibleIndexes = view.visibleIndexes;
   const orderedRows = useMemo(
     () => visibleIndexes.map((index) => rows[index]),
     [visibleIndexes, rows]);
+  const frozenCount = Math.max(0, Math.min(10,
+    enterprise?.frozenRows ?? 0));
   const win = computeVirtualWindow({
     scrollTop, viewportHeight, rowHeight, itemCount: view.items.length,
+    // Dòng đóng băng phải luôn trong DOM: tắt ảo hoá khi có frozen.
+    threshold: frozenCount > 0 ? Number.MAX_SAFE_INTEGER : undefined,
   });
   const renderedItems = view.items.slice(win.start, win.end);
   const validation = useMemo(
@@ -431,9 +518,9 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
     return visibleIndexes.slice(n.top, n.bottom + 1);
   }, [checked, range, visibleIndexes]);
 
-  const viewActive = Boolean(filterText || sort || groupKey || Object.keys(columnFilters).length);
+  const viewActive = Boolean(filterText || sorts.length || groupKey || Object.keys(columnFilters).length);
   const resetView = useCallback(() => {
-    setFilterText(''); setSort(null); setGroupKey(null);
+    setFilterText(''); setSorts([]); setColumnFilters({}); setGroupKey(null);
     setCollapsed(new Set()); setPinned(new Set()); setWidths({});
     setColOrder(columns.map((c) => c.variable)); setRange(null);
   }, [columns]);
@@ -714,9 +801,9 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
     && rows.length >= props.maxRows;
   const liveText = `${tr('form.gridViewStatus', [
     visibleIndexes.length, rows.length])}`
-    + (sort ? ` · ${displayColumns.find(
-      (c) => c.variable === sort.key)?.label ?? sort.key} ${
-      sort.direction === 'asc' ? '↑' : '↓'}` : '')
+    + (sorts.length ? ` · ${sorts.map((item, i) => `${i + 1}. ${
+      displayColumns.find((c) => c.variable === item.key)?.label
+      ?? item.key} ${item.direction === 'asc' ? '↑' : '↓'}`).join(' ')}` : '')
     + (groupKey ? ` · ${tr('form.gridGroupBy')}: ${displayColumns.find(
       (c) => c.variable === groupKey)?.label ?? groupKey}` : '');
 
@@ -747,7 +834,7 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
       { key: 'sortAsc', label: `${tr('form.gridSortAsc')} (A–Z)` },
       { key: 'sortDesc', label: `${tr('form.gridSortDesc')} (Z–A)` },
       { key: 'sortClear', label: tr('form.gridSortClear'),
-        disabled: sort?.key !== column.variable },
+        disabled: !sorts.some((item) => item.key === column.variable) },
       { type: 'divider' as const },
       { key: 'filter', label: columnFilters[column.variable]
         ? 'Lọc cột… (đang lọc)' : 'Lọc cột (text/giá trị/màu)…' },
@@ -775,13 +862,14 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
     onClick: ({ key }: { key: string }) => {
       if (key === 'sortAsc') setSort({ key: column.variable, direction: 'asc' });
       if (key === 'sortDesc') setSort({ key: column.variable, direction: 'desc' });
-      if (key === 'sortClear') setSort(null);
+      if (key === 'sortClear') setSorts((prev) => prev.filter((item) => item.key !== column.variable));
       if (key === 'filter') {
         const current = columnFilters[column.variable];
         setFilterPanel({
           key: column.variable, label: column.label,
           text: current?.text ?? '', values: current?.values ?? [],
-          color: current?.color,
+          color: current?.color, operator: current?.operator,
+          value2: current?.value2 ?? '',
         });
       }
       if (key === 'filterClear') {
@@ -840,16 +928,18 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
 
   return (
     <div ref={containerRef} data-grid-editor={props.variable}
+      data-grid-theme={theme.preset} data-grid-lines={theme.gridLines}
+      data-header-icon-mode={theme.headerIconMode}
       data-grid-dock={props.gridContainer?.dock ?? 'none'}
       data-grid-height-mode={props.gridContainer?.heightMode ?? 'auto'}
       style={{ position: 'relative', ...gridContainerStyle(props.gridContainer) }}>
       <style>{`[data-grid-editor="${props.variable}"] .ant-form-item{margin-bottom:0}
-        [data-grid-editor="${props.variable}"] table.flw-grid{border:1px solid #d9d9d9;border-radius:0 0 8px 8px}
-        [data-grid-editor="${props.variable}"] th{background:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.headerBackgroundColor ?? '') ? props.gridStyle!.headerBackgroundColor : '#f5f5f5'};color:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.headerColor ?? '') ? props.gridStyle!.headerColor : '#434343'};border-right:1px solid #d9d9d9;border-bottom:1px solid #d9d9d9;font-size:12px;font-weight:600}
-        [data-grid-editor="${props.variable}"] td{border-right:1px solid #e8e8e8;border-bottom:1px solid #e8e8e8;padding:0!important;background:#fff}
+        [data-grid-editor="${props.variable}"] table.flw-grid{border:1px solid ${theme.gridLineColor};border-radius:0 0 ${theme.borderRadius}px ${theme.borderRadius}px;font-size:${theme.cellFontSize}px}
+        [data-grid-editor="${props.variable}"] th{background:${theme.headerBackgroundColor};color:${theme.headerColor};border-right:${lineBorders.borderRight};border-bottom:${lineBorders.borderBottom};font-size:${theme.headerFontSize}px;font-weight:650;height:44px;box-sizing:border-box;vertical-align:middle}
+        [data-grid-editor="${props.variable}"] td{border-right:${lineBorders.borderRight};border-bottom:${lineBorders.borderBottom};padding:0!important;background:#fff}
         [data-grid-editor="${props.variable}"] td:last-child,[data-grid-editor="${props.variable}"] th:last-child{border-right:0}
-        ${props.gridStyle?.zebra ? `[data-grid-editor="${props.variable}"] tbody tr[data-grid-parity="odd"] td{background:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle.oddRowColor ?? '') ? props.gridStyle.oddRowColor : '#ffffff'}}
-        [data-grid-editor="${props.variable}"] tbody tr[data-grid-parity="even"] td{background:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle.evenRowColor ?? '') ? props.gridStyle.evenRowColor : '#f6f9fb'}}` : ''}
+        ${props.gridStyle?.zebra ? `[data-grid-editor="${props.variable}"] tbody tr[data-grid-parity="odd"] td{background:${theme.oddRowColor}}
+        [data-grid-editor="${props.variable}"] tbody tr[data-grid-parity="even"] td{background:${theme.evenRowColor}}` : ''}
         [data-grid-editor="${props.variable}"] td{height:${rowHeight}px;vertical-align:middle}
         [data-grid-editor="${props.variable}"] td .ant-form-item{position:absolute;inset:0;margin:0}
         [data-grid-editor="${props.variable}"] td .ant-form-item-row,[data-grid-editor="${props.variable}"] td .ant-form-item-control,[data-grid-editor="${props.variable}"] td .ant-form-item-control-input,[data-grid-editor="${props.variable}"] td .ant-form-item-control-input-content{height:100%;min-height:0;margin:0}
@@ -862,24 +952,27 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
         [data-grid-editor="${props.variable}"] td .ant-select-suffix,[data-grid-editor="${props.variable}"] td .ant-select-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);z-index:2;margin:0}
         [data-grid-editor="${props.variable}"] td input.ant-input,[data-grid-editor="${props.variable}"] td .ant-input-number-input{height:100%!important;width:100%;padding:0 8px;box-sizing:border-box;line-height:${rowHeight}px;vertical-align:middle}
         [data-grid-editor="${props.variable}"] td .ant-input-affix-wrapper{position:absolute;inset:0;height:100%;width:100%;padding:0 8px;box-sizing:border-box;display:flex;align-items:center}
-        [data-grid-editor="${props.variable}"] td:focus-within{box-shadow:none!important;background:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.selectedCellColor ?? '') ? props.gridStyle!.selectedCellColor : '#f3e2b3'}}
+        [data-grid-editor="${props.variable}"] td:focus-within{box-shadow:none!important;background:${theme.selectedCellColor}}
         [data-grid-editor="${props.variable}"] td .ant-input,[data-grid-editor="${props.variable}"] td input{width:100%!important;height:100%!important;box-sizing:border-box;border:0!important;outline:none!important;box-shadow:none!important;background:transparent!important;color:inherit!important}
         [data-grid-editor="${props.variable}"] td .ant-input-disabled,[data-grid-editor="${props.variable}"] td .ant-input-number-disabled,[data-grid-editor="${props.variable}"] td .ant-picker-disabled,[data-grid-editor="${props.variable}"] td .ant-select-disabled .ant-select-content,[data-grid-editor="${props.variable}"] td .ant-input-affix-wrapper-disabled{background:transparent!important}
         [data-grid-editor="${props.variable}"] td .ant-input:focus,[data-grid-editor="${props.variable}"] td input:focus,[data-grid-editor="${props.variable}"] td .ant-select-focused,[data-grid-editor="${props.variable}"] td .ant-input-number-focused{border:0!important;outline:none!important;box-shadow:none!important}
-        [data-grid-editor="${props.variable}"] tbody tr:not([data-grid-selected-row="true"]):hover td{box-shadow:inset 0 0 0 999px color-mix(in srgb, ${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.hoverRowColor ?? '') ? props.gridStyle!.hoverRowColor : '#fafafa'} 45%, transparent)}
-        [data-grid-editor="${props.variable}"] tbody tr:not([data-grid-selected-row="true"]):focus-within td{box-shadow:inset 0 0 0 999px color-mix(in srgb, ${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.editingRowColor ?? '') ? props.gridStyle!.editingRowColor : '#f0fdfa'} 45%, transparent)}
-        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td{color:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.selectedRowTextColor ?? '') ? props.gridStyle!.selectedRowTextColor : 'inherit'};background:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.selectedRowColor ?? '') ? props.gridStyle!.selectedRowColor : '#fff7cc'}!important}
-        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-content,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-selection-item,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-content-value,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-input-number,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-picker,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td input{background:transparent!important;color:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.selectedRowTextColor ?? '') ? props.gridStyle!.selectedRowTextColor : 'inherit'}!important}
-        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-selection-placeholder,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-placeholder{color:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.selectedRowTextColor ?? '') ? props.gridStyle!.selectedRowTextColor : 'inherit'}!important;opacity:.75}
-        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td input::placeholder{color:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.selectedRowTextColor ?? '') ? props.gridStyle!.selectedRowTextColor : 'inherit'}!important;opacity:.75}
-        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-suffix,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-clear{color:${/^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.selectedRowTextColor ?? '') ? props.gridStyle!.selectedRowTextColor : 'inherit'}!important;background:transparent!important}
-        [data-grid-editor="${props.variable}"] tfoot td{background:#f5f5f5;font-weight:700;padding:6px 8px!important}
+        [data-grid-editor="${props.variable}"] tbody tr:not([data-grid-selected-row="true"]):hover td{box-shadow:inset 0 0 0 999px color-mix(in srgb, ${theme.hoverRowColor} 45%, transparent)}
+        [data-grid-editor="${props.variable}"] tbody tr:not([data-grid-selected-row="true"]):focus-within td{box-shadow:inset 0 0 0 999px color-mix(in srgb, ${theme.editingRowColor} 45%, transparent)}
+        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td{color:${theme.selectedRowTextColor};background:${theme.selectedRowColor}!important}
+        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-content,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-selection-item,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-content-value,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-input-number,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-picker,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td input{background:transparent!important;color:${theme.selectedRowTextColor}!important}
+        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-selection-placeholder,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-placeholder{color:${theme.selectedRowTextColor}!important;opacity:.75}
+        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td input::placeholder{color:${theme.selectedRowTextColor}!important;opacity:.75}
+        [data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-suffix,[data-grid-editor="${props.variable}"] tbody tr[data-grid-selected-row="true"] td .ant-select-clear{color:${theme.selectedRowTextColor}!important;background:transparent!important}
+        [data-grid-editor="${props.variable}"] tfoot td{background:${theme.groupHeaderBackgroundColor};color:${theme.groupHeaderColor};font-weight:700;padding:6px 8px!important}
         [data-grid-editor="${props.variable}"] tr[data-grid-group] td{padding:2px 8px!important}
+        [data-grid-editor="${props.variable}"] tr[data-grid-frozen-row="true"] td{position:sticky;top:var(--flw-frozen-top,43px);z-index:2}
         [data-grid-editor="${props.variable}"] .flw-grid-toolbar .ant-btn{flex:none}
+        [data-grid-editor="${props.variable}"] .flw-grid-column-menu{opacity:1;background:transparent}
+        [data-grid-editor="${props.variable}"] th:hover .flw-grid-column-menu{background:${theme.headerBackgroundColor}}
         [data-grid-editor="${props.variable}"] .flw-grid-toolbar::-webkit-scrollbar{height:0}
-        [data-grid-scroll="${props.variable}"]::-webkit-scrollbar{width:10px;height:10px}
-        [data-grid-scroll="${props.variable}"]::-webkit-scrollbar-thumb{background:#c4cdd1;border-radius:5px;border:2px solid #fff}
-        [data-grid-scroll="${props.variable}"]::-webkit-scrollbar-track{background:#f0f2f3}`}</style>
+        [data-grid-scroll="${props.variable}"]::-webkit-scrollbar{width:12px;height:12px}
+        [data-grid-scroll="${props.variable}"]::-webkit-scrollbar-thumb{background:#7d8f99;border-radius:6px;border:2px solid #fff}
+        [data-grid-scroll="${props.variable}"]::-webkit-scrollbar-track{background:#eef1f3}`}</style>
       <div
         className="flw-grid-toolbar"
         data-grid-editing-toolbar={props.variable}
@@ -887,33 +980,13 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
         role="toolbar"
         aria-label={props.variable}
         style={{
-          display: 'flex', gap: 4, flexWrap: 'nowrap', overflowX: 'auto',
-          alignItems: 'center', marginBottom: 0, padding: '4px 6px',
-          background: /^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.toolbarBackgroundColor ?? '') ? props.gridStyle!.toolbarBackgroundColor : '#fafafa', border: '1px solid #d9d9d9',
-          borderBottom: 0, borderRadius: '8px 8px 0 0', minHeight: 40,
-          scrollbarWidth: 'none',
+          display: 'flex', gap: 6, flexWrap: 'nowrap', overflow: 'visible',
+          alignItems: 'center', marginBottom: 0, padding: '5px 8px',
+          background: theme.toolbarBackgroundColor, border: '1px solid #d9d9d9',
+          borderBottom: 0, borderRadius: `${theme.borderRadius}px ${theme.borderRadius}px 0 0`, minHeight: 42,
         }}
       >
         {props.toolbarStart}
-        {!disabled ? (
-          <>
-            <Tooltip title={tr('form.gridUndo')}>
-              <Button size="small" type="text" icon={<UndoOutlined />}
-                aria-label={tr('form.gridUndo')} disabled={!canUndo}
-                onClick={undo} />
-            </Tooltip>
-            <Tooltip title={tr('form.gridRedo')}>
-              <Button size="small" type="text" icon={<RedoOutlined />}
-                aria-label={tr('form.gridRedo')} disabled={!canRedo}
-                onClick={redo} />
-            </Tooltip>
-            <Tooltip title={tr('form.gridCopyRange')}>
-              <Button size="small" type="text" icon={<CopyOutlined />}
-                aria-label={tr('form.gridCopyRange')} disabled={!range}
-                onClick={() => void copyRange(false)} />
-            </Tooltip>
-          </>
-        ) : null}
         <Input
           size="small" allowClear prefix={<SearchOutlined />}
           data-grid-filter={props.variable}
@@ -921,64 +994,8 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
           placeholder={tr('form.gridFilterPlaceholder')}
           value={filterText}
           onChange={(event) => { setFilterText(event.target.value); setRange(null); }}
-          style={{ width: 128, flex: 'none' }}
+          style={{ flex: '1 1 140px', minWidth: 110, maxWidth: 240 }}
         />
-        <Select
-          size="small" showSearch={false} data-grid-group-by={props.variable}
-          aria-label={tr('form.gridGroupBy')}
-          value={groupKey ?? ''}
-          style={{ width: 132, flex: 'none' }}
-          options={[
-            { value: '', label: `${tr('form.gridGroupBy')}: ${tr('form.gridGroupNone')}` },
-            ...displayColumns.map((c) => ({
-              value: c.variable, label: `${tr('form.gridGroupBy')}: ${c.label}`,
-            })),
-          ]}
-          onChange={(value) => { setGroupKey(value || null); setRange(null); }}
-        />
-        <Segmented
-          size="small" data-grid-density={props.variable}
-          aria-label={tr('form.gridDensity')}
-          value={density}
-          options={[
-            { value: 'compact', label: tr('form.gridDensityCompact') },
-            { value: 'comfortable', label: tr('form.gridDensityComfortable') },
-          ]}
-          onChange={(value) => setDensity(value as GridDensity)}
-          style={{ flex: 'none' }}
-        />
-        {!disabled && props.gridEditing?.bulkEdit !== false && selectedRowIndexes.length > 0 ? (
-          <Popover trigger="click" content={bulkEditContent}
-            title={tr('form.gridBulkEdit')}>
-            <Button size="small" type="text">{tr('form.gridBulkEdit')}</Button>
-          </Popover>
-        ) : null}
-        {!disabled && checked.size > 0 ? (
-          <>
-            <Button size="small" type="text" danger icon={<DeleteOutlined />}
-              onClick={() => {
-                const result = bulkDeleteRows(
-                  rows, [...checked], props.minRows ?? 0);
-                if (result.deleted > 0) {
-                  commit(result.rows);
-                  setChecked(new Set());
-                  setRange(null);
-                }
-              }}>
-              {tr('form.gridBulkDelete', [checked.size])}
-            </Button>
-            <Button size="small" type="text" disabled={gridMaxed}
-              onClick={() => {
-                const result = bulkDuplicateRows(rows, [...checked], {
-                  maxRows: props.maxRows,
-                  createRow: (row) => props.createRow({ ...row }),
-                });
-                if (result.added > 0) commit(result.rows);
-              }}>
-              {tr('form.gridBulkDuplicate')}
-            </Button>
-          </>
-        ) : null}
         <span style={{ flex: 1, minWidth: 8 }} />
         {errorList.length > 0 ? (
           <Tag color="red" data-grid-error-count={errorList.length}
@@ -990,6 +1007,42 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
           trigger={['click']}
           menu={{
             items: [
+              { key: 'undo', label: tr('form.gridUndo'),
+                icon: <UndoOutlined />, disabled: disabled || !canUndo },
+              { key: 'redo', label: tr('form.gridRedo'),
+                icon: <RedoOutlined />, disabled: disabled || !canRedo },
+              { type: 'divider' as const },
+              { key: 'groupBy', label: tr('form.gridGroupBy'),
+                children: [
+                  { key: 'group:', label: `${groupKey ? '○' : '●'} ${tr('form.gridGroupNone')}` },
+                  ...displayColumns.map((c) => ({
+                    key: `group:${c.variable}`,
+                    label: `${groupKey === c.variable ? '●' : '○'} ${c.label}`,
+                  })),
+                ] },
+              { key: 'density', label: tr('form.gridDensity'),
+                children: [
+                  { key: 'density:compact',
+                    label: `${density === 'compact' ? '●' : '○'} ${tr('form.gridDensityCompact')}` },
+                  { key: 'density:comfortable',
+                    label: `${density === 'comfortable' ? '●' : '○'} ${tr('form.gridDensityComfortable')}` },
+                ] },
+              ...(enterprise?.pivot !== false && groupKey ? [{
+                key: 'pivot', label: pivotOpen ? 'Ẩn Pivot' : 'Hiện Pivot',
+              }] : []),
+              ...(!disabled && props.gridEditing?.bulkEdit !== false
+                && selectedRowIndexes.length > 0 ? [{
+                  key: 'bulkEdit', label: tr('form.gridBulkEdit'),
+                }] : []),
+              ...(!disabled && checked.size > 0 ? [
+                { key: 'bulkDelete',
+                  label: tr('form.gridBulkDelete', [checked.size]),
+                  icon: <DeleteOutlined /> },
+                { key: 'bulkDuplicate',
+                  label: tr('form.gridBulkDuplicate'),
+                  disabled: gridMaxed },
+              ] : []),
+              { type: 'divider' as const },
               { key: 'fillDown', label: tr('form.gridFillDown'),
                 icon: <DownOutlined />,
                 disabled: disabled || !range
@@ -1007,6 +1060,29 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                 disabled: !viewActive && pinned.size === 0 },
             ],
             onClick: ({ key }) => {
+              if (key === 'undo') undo();
+              if (key === 'redo') redo();
+              if (typeof key === 'string' && key.startsWith('group:')) {
+                setGroupKey(key.slice(6) || null); setRange(null);
+              }
+              if (typeof key === 'string' && key.startsWith('density:')) {
+                setDensity(key.slice(8) as GridDensity);
+              }
+              if (key === 'pivot') setPivotOpen((open) => !open);
+              if (key === 'bulkEdit') setBulkOpen((open) => !open);
+              if (key === 'bulkDelete') {
+                const result = bulkDeleteRows(rows, [...checked], props.minRows ?? 0);
+                if (result.deleted > 0) {
+                  commit(result.rows); setChecked(new Set()); setRange(null);
+                }
+              }
+              if (key === 'bulkDuplicate') {
+                const result = bulkDuplicateRows(rows, [...checked], {
+                  maxRows: props.maxRows,
+                  createRow: (row) => props.createRow({ ...row }),
+                });
+                if (result.added > 0) commit(result.rows);
+              }
               if (key === 'fillDown' && range) {
                 commitDisplay(
                   fillRangeDown(orderedRows, editableColumns, range));
@@ -1038,12 +1114,73 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
         >
           <Button size="small" type="text" icon={<MoreOutlined />}
             data-grid-overflow={props.variable}
-            aria-label={tr('form.gridMoreActions')}>
-            {tr('form.toolbarMore')}
-          </Button>
+            aria-label={tr('form.gridMoreActions')} title={tr('form.gridMoreActions')} />
         </Dropdown>
         {props.toolbarEnd}
       </div>
+      {bulkOpen && selectedRowIndexes.length > 0 ? (
+        <div data-grid-bulk-panel={props.variable} role="dialog"
+          aria-label={tr('form.gridBulkEdit')}
+          style={{ position: 'absolute', top: 44, right: 8, zIndex: 30,
+            background: '#fff', border: '1px solid #d9d9d9', borderRadius: 8,
+            boxShadow: '0 8px 20px rgba(0,0,0,.14)', padding: 10 }}>
+          {bulkEditContent}
+        </div>
+      ) : null}
+      {pivotOpen && groupKey ? (() => {
+        const valueColumn = displayColumns.find((c) => c.total)
+          ?? displayColumns.find((c) => c.variable !== groupKey);
+        const columnColumn = displayColumns.find((c) => !c.total
+          && c.variable !== groupKey);
+        if (!valueColumn || !columnColumn) return null;
+        const cells = pivotAggregate(
+          rows, groupKey, columnColumn.variable, valueColumn.variable);
+        const pivotRows = [...new Set(cells.map((c) => c.row))];
+        const pivotCols = [...new Set(cells.map((c) => c.column))];
+        const cellOf = (r: string, c: string) => cells.find(
+          (cell) => cell.row === r && cell.column === c);
+        return (
+          <div data-grid-pivot={props.variable} role="region"
+            aria-label="Bảng pivot tổng hợp"
+            style={{ border: `1px solid ${theme.gridLineColor}`,
+              borderTop: 0, padding: '6px 10px', overflowX: 'auto',
+              background: theme.toolbarBackgroundColor }}>
+            <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 4 }}>
+              Pivot: {displayColumns.find((c) => c.variable === groupKey)?.label}
+              {' × '}{columnColumn.label}{' · Σ '}{valueColumn.label}
+            </div>
+            <table style={{ borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead><tr>
+                <th style={{ textAlign: 'left', padding: '2px 8px',
+                  background: theme.groupHeaderBackgroundColor,
+                  color: theme.groupHeaderColor }}>
+                  {displayColumns.find((c) => c.variable === groupKey)?.label}
+                </th>
+                {pivotCols.map((c) => (
+                  <th key={c} style={{ textAlign: 'right', padding: '2px 8px',
+                    background: theme.groupHeaderBackgroundColor,
+                    color: theme.groupHeaderColor }}>{c || '—'}</th>
+                ))}
+              </tr></thead>
+              <tbody>
+                {pivotRows.map((r) => (
+                  <tr key={r} data-grid-pivot-row={r}>
+                    <td style={{ padding: '2px 8px', fontWeight: 600 }}>
+                      {r || '—'}</td>
+                    {pivotCols.map((c) => (
+                      <td key={c} data-grid-pivot-cell={`${r}|${c}`}
+                        style={{ textAlign: 'right', padding: '2px 8px' }}>
+                        {(cellOf(r, c)?.value ?? 0).toLocaleString(
+                          props.locale === 'vi' ? 'vi-VN' : 'en-US')}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })() : null}
       {filterPanel ? (
         <div data-grid-filter-panel={filterPanel.key} role="dialog"
           aria-label={`Lọc cột ${filterPanel.label}`}
@@ -1065,14 +1202,48 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
               value={filterPanel.text}
               onChange={(event) => setFilterPanel(
                 (prev) => prev && { ...prev, text: event.target.value })} />
+            {enterprise?.operatorFilters !== false ? (
+              <div style={{ marginTop: 8, display: 'flex', gap: 4 }}>
+                <Select size="small" data-grid-filter-operator={filterPanel.key}
+                  aria-label="Toán tử lọc"
+                  value={filterPanel.operator ?? 'contains'}
+                  style={{ width: 150 }}
+                  options={[
+                    { value: 'contains', label: 'Chứa (contains)' },
+                    { value: 'startsWith', label: 'Bắt đầu bằng' },
+                    { value: 'endsWith', label: 'Kết thúc bằng' },
+                    { value: 'equals', label: 'Bằng' },
+                    { value: 'notEquals', label: 'Khác' },
+                    { value: 'gt', label: 'Lớn hơn (>)' },
+                    { value: 'gte', label: 'Lớn hơn hoặc bằng (≥)' },
+                    { value: 'lt', label: 'Nhỏ hơn (<)' },
+                    { value: 'lte', label: 'Nhỏ hơn hoặc bằng (≤)' },
+                    { value: 'between', label: 'Trong khoảng (between)' },
+                    { value: 'isEmpty', label: 'Trống' },
+                    { value: 'isNotEmpty', label: 'Không trống' },
+                  ]}
+                  onChange={(value) => setFilterPanel(
+                    (prev) => prev && {
+                      ...prev, operator: value as FilterOperator })} />
+                {filterPanel.operator === 'between' ? (
+                  <Input size="small" data-grid-filter-value2={filterPanel.key}
+                    aria-label="Giá trị đến" placeholder="Đến…"
+                    value={filterPanel.value2 ?? ''}
+                    style={{ width: 90 }}
+                    onChange={(event) => setFilterPanel(
+                      (prev) => prev && {
+                        ...prev, value2: event.target.value })} />
+                ) : null}
+              </div>
+            ) : null}
             <div style={{ marginTop: 8, fontSize: 12 }}>Lọc theo màu dòng</div>
             <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
               {([
                 [undefined, 'Tất cả', '#ffffff'],
-                ['odd', 'Dòng lẻ', props.gridStyle?.oddRowColor ?? '#ffffff'],
-                ['even', 'Dòng chẵn', props.gridStyle?.evenRowColor ?? '#f6f9fb'],
+                ['odd', 'Dòng lẻ', theme.oddRowColor],
+                ['even', 'Dòng chẵn', theme.evenRowColor],
                 ['dirty', 'Đã sửa', DIRTY_DOT],
-                ['selected', 'Được chọn', props.gridStyle?.selectedRowColor ?? '#fff7cc'],
+                ['selected', 'Được chọn', theme.selectedRowColor],
               ] as const).map(([color, label, swatch]) => (
                 <button key={label} type="button"
                   data-grid-filter-color={color ?? 'all'}
@@ -1122,13 +1293,21 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
               onClick={() => {
                 setColumnFilters((prev) => {
                   const next = { ...prev };
+                  const operator = filterPanel.operator
+                    && filterPanel.operator !== 'contains'
+                    ? filterPanel.operator : undefined;
                   const filter = {
                     text: filterPanel.text.trim() || undefined,
                     values: filterPanel.values.length
                       ? filterPanel.values : undefined,
                     color: filterPanel.color,
+                    operator,
+                    value2: operator === 'between'
+                      ? filterPanel.value2?.trim() || undefined : undefined,
                   };
-                  if (filter.text || filter.values || filter.color) {
+                  if (filter.text || filter.values || filter.color
+                    || operator === 'isEmpty'
+                    || operator === 'isNotEmpty') {
                     next[filterPanel.key] = filter;
                   } else delete next[filterPanel.key];
                   return next;
@@ -1242,7 +1421,7 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
         data-grid-virtualized={win.virtualized || undefined}
         data-grid-rendered-rows={renderedItems.filter(
           (i) => i.type === 'row').length}
-        style={gridScrollStyle(props.gridContainer)}
+        style={{ ...gridScrollStyle(props.gridContainer), scrollbarWidth: 'auto', scrollbarColor: '#7d8f99 #eef1f3', ...(win.virtualized ? { overflowY: 'scroll' as const } : {}) }}
         onScroll={(event) => {
           const el = event.currentTarget;
           if (scrollRafRef.current) return;
@@ -1278,7 +1457,7 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
           className="flw-grid" data-grid={props.variable} role="grid"
           aria-label={props.variable}
           aria-rowcount={visibleIndexes.length}
-          aria-colcount={displayColumns.length + 2}
+          aria-colcount={displayColumns.length + (hasActionCol ? 2 : 1)}
           style={{
             width: tableWidth, minWidth: '100%',
             borderCollapse: 'separate', borderSpacing: 0,
@@ -1290,7 +1469,7 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
             {displayColumns.map((column) => (
               <col key={column.variable} style={{ width: widthOf(column) }} />
             ))}
-            <col style={{ width: ACTION_COL_WIDTH }} />
+            {hasActionCol ? <col style={{ width: actionColWidth }} /> : null}
           </colgroup>
           <thead>
             <tr role="row">
@@ -1317,7 +1496,7 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                   <th
                     key={column.variable} role="columnheader"
                     aria-colindex={colIndex + 2}
-                    aria-sort={ariaSortValue(sort, column.variable)}
+                    aria-sort={ariaSortValue(sorts.find((item) => item.key === column.variable) ?? null, column.variable)}
                     data-grid-column={column.variable}
                     data-grid-pinned={pinLeft !== undefined || pinnedRightOffset.has(column.variable) || undefined} data-grid-width-mode={column.widthMode ?? 'fixed'}
                     onDragOver={(event) => {
@@ -1346,7 +1525,10 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                   >
                     <span style={{
                       display: 'flex', alignItems: 'center', gap: 2,
-                      minWidth: 0,
+                      minWidth: 0, paddingRight: headerIcons.filter && headerIcons.menu
+                        ? 42
+                        : headerIcons.filter || headerIcons.menu
+                          || headerIcons.sort ? 22 : 4,
                     }}>
                       <button
                         type="button" draggable
@@ -1356,8 +1538,27 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                         onDragStart={() => {
                           dragColumnRef.current = column.variable;
                         }}
-                        onClick={() => {
-                          setSort((prev) => cycleSort(prev, column.variable));
+                        onClick={(event) => {
+                          if (event.shiftKey
+                            && enterprise?.multiSort !== false) {
+                            // R130 multi-sort kiểu Syncfusion: Shift+bấm
+                            // thêm/đảo/bỏ cột khỏi chuỗi sắp xếp.
+                            setSorts((prev) => {
+                              const at = prev.findIndex(
+                                (item) => item.key === column.variable);
+                              if (at < 0) return [...prev, {
+                                key: column.variable, direction: 'asc' as const }];
+                              if (prev[at].direction === 'asc') {
+                                return prev.map((item, i) => (i === at
+                                  ? { ...item, direction: 'desc' as const }
+                                  : item));
+                              }
+                              return prev.filter((_, i) => i !== at);
+                            });
+                          } else {
+                            setSort((prev) => cycleSort(
+                              prev, column.variable));
+                          }
                           setRange(null);
                         }}
                         style={{
@@ -1377,19 +1578,89 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                         }}>
                           {column.label}
                         </span>
-                        {sort?.key === column.variable ? (
-                          <span aria-hidden>
-                            {sort.direction === 'asc' ? '↑' : '↓'}
-                          </span>
-                        ) : null}
+                        {(() => {
+                          const at = sorts.findIndex(
+                            (item) => item.key === column.variable);
+                          return at >= 0 ? (
+                            <span aria-hidden
+                              data-grid-sort-indicator={column.variable}
+                              style={{ color: theme.accentColor,
+                                fontWeight: 700 }}>
+                              {sorts[at].direction === 'asc' ? '↑' : '↓'}
+                              {sorts.length > 1 ? at + 1 : ''}
+                            </span>
+                          ) : null;
+                        })()}
                         {pinned.has(column.variable) ? (
                           <PushpinOutlined aria-hidden style={{ fontSize: 10 }} />
                         ) : null}
                         {columnFilters[column.variable] ? (
                           <span aria-hidden data-grid-column-filtered={column.variable}
-                            style={{ color: /^#[0-9a-fA-F]{6}$/.test(props.gridStyle?.filterIndicatorColor ?? '') ? props.gridStyle!.filterIndicatorColor : '#0f766e', fontSize: 11 }}>⧩</span>
+                            style={{ color: theme.filterIndicatorColor, fontSize: 11 }}>⧩</span>
                         ) : null}
                       </button>
+                      {headerIcons.sort && (
+                        <button type="button"
+                          data-grid-sort-icon={column.variable}
+                          aria-label={`Sắp xếp ${column.label}`}
+                          onClick={() => {
+                            setSort((prev) => cycleSort(
+                              prev, column.variable));
+                            setRange(null);
+                          }}
+                          style={{ width: 20, height: 24, padding: 0,
+                            border: 'none', background: 'transparent',
+                            cursor: 'pointer',
+                            position: 'absolute', right: 4, top: '50%',
+                            transform: 'translateY(-50%)', zIndex: 3,
+                            display: 'inline-flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            lineHeight: 0.85, fontSize: 9,
+                            fontWeight: 700 }}>
+                          {(['asc', 'desc'] as const).map((dir) => {
+                            const active = sorts.some(
+                              (item) => item.key === column.variable
+                                && item.direction === dir);
+                            const sortedCol = sorts.some(
+                              (item) => item.key === column.variable);
+                            return (
+                              <span key={dir} aria-hidden style={{
+                                color: active ? theme.accentColor
+                                  : 'var(--ds-text-muted, #52616c)',
+                                opacity: sortedCol && !active ? 0.35 : 1,
+                              }}>{dir === 'asc' ? '▲' : '▼'}</span>
+                            );
+                          })}
+                        </button>
+                      )}
+                      {headerIcons.filter && (
+                        <Button size="small" type="text"
+                          icon={<FilterOutlined />}
+                          data-grid-column-filter={column.variable}
+                          data-filter-active={columnFilters[column.variable]
+                            ? true : undefined}
+                          aria-label={`Lọc cột ${column.label}`}
+                          onClick={() => {
+                            const current = columnFilters[column.variable];
+                            setFilterPanel({
+                              key: column.variable, label: column.label,
+                              text: current?.text ?? '',
+                              values: current?.values ?? [],
+                              color: current?.color,
+                              operator: current?.operator,
+                              value2: current?.value2 ?? '',
+                            });
+                          }}
+                          style={{ width: 20, height: 20, padding: 0,
+                            position: 'absolute',
+                            right: headerIcons.menu ? 24 : 4, top: '50%',
+                            transform: 'translateY(-50%)', zIndex: 3,
+                            color: columnFilters[column.variable]
+                              ? theme.filterIndicatorColor : undefined }} />
+                      )}
+                      {headerIcons.menu && (
                       <Dropdown trigger={['click']}
                         menu={columnMenu(column)}>
                         <Button size="small" type="text"
@@ -1397,8 +1668,12 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                           data-grid-column-menu={column.variable}
                           aria-label={tr(
                             'form.gridColumnMenu', [column.label])}
-                          style={{ width: 20, height: 20, padding: 0 }} />
+                          className="flw-grid-column-menu"
+                          style={{ width: 20, height: 20, padding: 0,
+                            position: 'absolute', right: 4, top: '50%',
+                            transform: 'translateY(-50%)', zIndex: 3 }} />
                       </Dropdown>
+                      )}
                     </span>
                     {props.gridEditing?.columnResize !== false && column.resizable !== false ? (<span
                       role="separator" aria-orientation="vertical"
@@ -1416,19 +1691,25 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                   </th>
                 );
               })}
-              <th role="columnheader"
-                style={{
-                  width: ACTION_COL_WIDTH, textAlign: 'center',
-                  padding: '6px 8px', position: 'sticky', top: 0, zIndex: 3,
-                }}>
-                {props.rowActions.label ?? tr('form.gridActions')}
-              </th>
+              {hasActionCol ? (
+                <th role="columnheader" aria-label={props.rowActions.label ?? tr('form.gridActions')}
+                  data-grid-action-column="true"
+                  style={{
+                    width: actionColWidth, minWidth: actionColWidth,
+                    textAlign: 'center', height: 44,
+                    boxSizing: 'border-box', verticalAlign: 'middle',
+                    padding: '8px 2px', position: 'sticky', top: 0, right: 0, zIndex: 6,
+                    boxShadow: '-2px 0 4px rgba(0,0,0,0.06)',
+                  }}>
+                  {props.rowActions.label ?? ''}
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {win.topPad > 0 ? (
               <tr aria-hidden data-grid-spacer="top">
-                <td colSpan={displayColumns.length + 2}
+                <td colSpan={displayColumns.length + (hasActionCol ? 2 : 1)}
                   style={{ height: win.topPad, padding: 0, border: 0 }} />
               </tr>
             ) : null}
@@ -1442,9 +1723,9 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                   <tr key={`group-${group.value}`} role="row"
                     data-grid-group={group.value}
                     style={{ height: rowHeight }}>
-                    <td colSpan={displayColumns.length + 2}
+                    <td colSpan={displayColumns.length + (hasActionCol ? 2 : 1)}
                       style={{
-                        background: '#eef6f5', fontWeight: 600,
+                        background: theme.groupHeaderBackgroundColor, color: theme.groupHeaderColor, fontWeight: 600,
                         
                       }}>
                       <Button size="small" type="text"
@@ -1493,6 +1774,8 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                   data-grid-original-row={rowIndex}
                   data-grid-parity={displayIndex % 2 === 0 ? 'odd' : 'even'}
                   data-grid-selected-row={checked.has(rowIndex) || undefined}
+                  data-grid-frozen-row={displayIndex < frozenCount
+                    || undefined}
                   data-grid-drop-row={dropRow === rowIndex || undefined}
                   onDragOver={(event) => {
                     if (dragRowRef.current !== null && !viewActive) {
@@ -1511,6 +1794,13 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                   }}
                   style={{
                     height: rowHeight,
+                    ...(displayIndex < frozenCount ? {
+                      // Chỉ td sticky (CSS var) — tr sticky chồng td
+                      // làm dòng đóng băng che dòng dưới.
+                      ['--flw-frozen-top' as string]:
+                        `${rowHeight + 9 + displayIndex * rowHeight}px`,
+                      boxShadow: `inset 0 -2px 0 ${theme.accentColor}`,
+                    } : {}),
                     ...(lockedOther ? { opacity: 0.65 } : {}),
                     ...(dropRow === rowIndex
                       ? { boxShadow: 'inset 0 2px 0 #0f766e' } : {}),
@@ -1638,8 +1928,12 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                         }}
                         style={{
                           verticalAlign: 'middle', padding: 0,
-                          position: pinLeft !== undefined || pinnedRightOffset.has(column.variable)
+                          position: displayIndex < frozenCount
+                            || pinLeft !== undefined || pinnedRightOffset.has(column.variable)
                             ? 'sticky' : 'relative',
+                          top: displayIndex < frozenCount
+                            ? rowHeight + 9 + displayIndex * rowHeight
+                            : undefined,
                           left: pinLeft, right: pinnedRightOffset.get(column.variable),
                           zIndex: pinLeft !== undefined || pinnedRightOffset.has(column.variable) ? 1 : undefined,
                           boxShadow: error
@@ -1682,7 +1976,7 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                             }}
                             style={{
                               position: 'absolute', right: -3, bottom: -3,
-                              width: 9, height: 9, background: '#0e7490',
+                              width: 9, height: 9, background: theme.accentColor,
                               border: '1.5px solid #fff',
                               cursor: 'crosshair', zIndex: 2,
                             }}
@@ -1691,9 +1985,11 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                       </td>
                     );
                   })}
-                  <td style={{
+                  {hasActionCol ? (
+                  <td data-grid-action-cell="true" style={{
                     verticalAlign: 'middle', textAlign: 'center',
-                    whiteSpace: 'nowrap',
+                    whiteSpace: 'nowrap', position: 'sticky', right: 0, zIndex: 2,
+                    boxShadow: '-2px 0 4px rgba(0,0,0,0.06)',
                   }}>
                     {props.rowActions.duplicate ? (
                       <Button
@@ -1722,12 +2018,13 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                       />
                     ) : null}
                   </td>
+                  ) : null}
                 </tr>
               );
             })}
             {visibleIndexes.length === 0 ? (
               <tr role="row">
-                <td colSpan={displayColumns.length + 2}
+                <td colSpan={displayColumns.length + (hasActionCol ? 2 : 1)}
                   style={{ textAlign: 'center', 
                     color: '#8c8c8c' }}>
                   {tr('form.gridViewStatus', [0, rows.length])}
@@ -1736,7 +2033,7 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
             ) : null}
             {win.bottomPad > 0 ? (
               <tr aria-hidden data-grid-spacer="bottom">
-                <td colSpan={displayColumns.length + 2}
+                <td colSpan={displayColumns.length + (hasActionCol ? 2 : 1)}
                   style={{ height: win.bottomPad, padding: 0, border: 0 }} />
               </tr>
             ) : null}
@@ -1756,12 +2053,13 @@ export function SubformGridEditor(props: SubformGridEditorProps) {
                     data-grid-total={column.variable}
                   >
                     {column.total
-                      ? (props.totals[column.variable] ?? 0).toLocaleString(
-                        props.locale === 'vi' ? 'vi-VN' : 'en-US')
+                      ? formatNumericValue(
+                        props.totals[column.variable] ?? 0,
+                        column.numeric, { locale: props.locale })
                       : null}
                   </td>
                 ))}
-                <td style={{ position: 'sticky', bottom: 0 }} />
+                {hasActionCol ? <td style={{ position: 'sticky', bottom: 0, right: 0 }} /> : null}
               </tr>
             </tfoot>
           ) : null}

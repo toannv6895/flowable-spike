@@ -246,6 +246,33 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
       ? { badgeColors: Object.fromEntries(Object.entries(raw.badgeColors)
           .filter(([, v]) => typeof v === 'string')) as Record<string, string> }
       : {}),
+    // R132 badgeStyles: chỉ hex/rgb an toàn + icon allowlist,
+    // chống CSS injection qua definition.
+    ...(isRecord(raw.badgeStyles)
+      ? { badgeStyles: Object.fromEntries(
+          Object.entries(raw.badgeStyles).flatMap(([k, v]) => {
+            if (!isRecord(v)) return [];
+            const safeColor = (c: unknown) => typeof c === 'string'
+              && /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9., %]+\))$/.test(c)
+              ? c : undefined;
+            const icons = ['check', 'x', 'sync', 'warning', 'info',
+              'calendar', 'user', 'star', 'pin', 'lock'];
+            const style = {
+              ...(safeColor(v.background)
+                ? { background: safeColor(v.background) } : {}),
+              ...(safeColor(v.color)
+                ? { color: safeColor(v.color) } : {}),
+              ...(typeof v.icon === 'string' && icons.includes(v.icon)
+                ? { icon: v.icon } : {}),
+            };
+            return Object.keys(style).length ? [[k, style]] : [];
+          })) as PageColumn['badgeStyles'] }
+      : {}),
+    ...(typeof raw.headerIcon === 'string'
+      && ['calendar', 'user', 'team', 'grid', 'database', 'filter',
+        'search', 'star', 'pin', 'info', 'check', 'warning']
+        .includes(raw.headerIcon)
+      ? { headerIcon: raw.headerIcon } : {}),
     ...(isRecord(raw.valueLabels)
       ? { valueLabels: Object.fromEntries(Object.entries(raw.valueLabels)
           .flatMap(([k, v]) => {

@@ -156,6 +156,28 @@ describe('cột/tìm kiếm cấu hình từ recordBinding', () => {
     expect(columnValueFilters(definition, {})).toBeNull();
   });
 
+  it('R132 operator mã hoá: gt/between/in/startsWith', () => {
+    expect(columnValueFilters(definition, { amount: 'gt:100' }))
+      .toEqual({ field: 'amount', op: 'gt', value: '100' });
+    expect(columnValueFilters(definition,
+      { amount: 'between:100..200' })).toEqual({ and: [
+      { field: 'amount', op: 'gte', value: '100' },
+      { field: 'amount', op: 'lte', value: '200' },
+    ] });
+    expect(columnValueFilters(definition,
+      { title: 'in:["A","B"]' }))
+      .toEqual({ field: 'title', op: 'in', value: ['A', 'B'] });
+    expect(columnValueFilters(definition,
+      { title: 'startsWith:CT' }))
+      .toEqual({ field: 'title', op: 'startswith', value: 'CT' });
+    expect(columnValueFilters(definition,
+      { fromDate: 'between:2027-01-01..2027-01-31' }))
+      .toEqual({ and: [
+        { field: 'fromDate', op: 'gte', value: '2027-01-01' },
+        { field: 'fromDate', op: 'lte', value: '2027-01-31' },
+      ] });
+  });
+
   it('lọc cột số/ngày dùng eq, chữ dùng contains', () => {
     expect(columnValueFilters(definition, {
       title: 'CT', amount: '2', fromDate: '2027-01-04',

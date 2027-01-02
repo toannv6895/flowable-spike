@@ -1,5 +1,6 @@
 import {
-  ComponentType, ExcelMode, FormComponent, PageColumn, RecordBinding,
+  ComponentType, ExcelMode, FormComponent, GridHeaderIconMode,
+  PageColumn, RecordBinding,
   RecordBindingView, RecordSelectable, RefreshTrigger, ValueSource,
 } from './schema';
 
@@ -176,6 +177,8 @@ export interface RecordListConfig {
   hideRowActions?: boolean;
   searchVariable?: string;
   hideSearch?: boolean;
+  /** R137 icon header cột, mặc định 'menu' (chỉ ⋮). */
+  headerIconMode?: GridHeaderIconMode;
 }
 
 /** Giải recordBinding.filter theo biến form hiện tại. */
@@ -216,6 +219,8 @@ export function effectiveRecordListConfig(
     hideRowActions: binding?.hideRowActions,
     searchVariable: binding?.searchVariable,
     hideSearch: binding?.hideSearch,
+    headerIconMode: binding?.headerIconMode
+      ?? component.tableConfig?.headerIconMode,
   };
 }
 

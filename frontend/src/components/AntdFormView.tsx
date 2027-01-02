@@ -1,5 +1,10 @@
 import { t as tr } from '../i18n';
 import {
+  antdDateFormat, numericStep,
+  resolveNumericConfig, roundNumeric,
+  type DateColumnConfig,
+} from '../formspike/columnFormat';
+import {
   fillWithoutSelf, matchAutocompleteText, resolvePopupPlacement,
   resolvePopupWidth, withSelectedOptions,
 } from '../formspike/autocompleteOptions';
@@ -19,6 +24,8 @@ import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import dayjs from 'dayjs';
 import { Identity } from '../api/types';
+import { CanonicalIcon, type CanonicalAction } from '../icons';
+import { defaultBadgeStyle } from './recordreports/shared';
 import { DS_ANTD_THEME, DS_TOKENS } from '../designSystem';
 import { identityHeaders, requestJson, workApi } from '../formspike/api';
 import {
@@ -239,6 +246,55 @@ interface Ctx {
 
 export interface DatasourceOption {
   label: string; value: string; raw?: Record<string, unknown>;
+  /** Enum hybrid badge mặc định dictionary/master/static,
+   *  properties badgeStyles override theo value. */
+  badge?: { background?: string; color?: string; icon?: string };
+}
+
+const SAFE_BADGE_COLOR = /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9., %]+\))$/;
+const BADGE_ICONS = ['check', 'x', 'sync', 'warning', 'info',
+  'calendar', 'user', 'star', 'pin', 'lock'];
+function badgeFromRaw(item: Record<string, unknown>, value: string,
+  override?: { background?: string; color?: string; icon?: string }) {
+  const attrs = isRecord(item.attributes) ? item.attributes : {};
+  const pick = (key: string) => {
+    const raw = item[key] ?? attrs[key];
+    return typeof raw === 'string' ? raw : undefined;
+  };
+  const safe = (c?: string) => c && SAFE_BADGE_COLOR.test(c)
+    ? c : undefined;
+  const icon = pick('icon');
+  const base = {
+    ...defaultBadgeStyle(value),
+    ...(safe(pick('background'))
+      ? { background: safe(pick('background')) } : {}),
+    ...(safe(pick('color')) ? { color: safe(pick('color')) } : {}),
+    ...(icon && BADGE_ICONS.includes(icon) ? { icon } : {}),
+  };
+  const merged = { ...base, ...override };
+  return merged.background || merged.color || merged.icon
+    ? merged : undefined;
+}
+export function EnumBadge({ label, badge }: {
+  label: string;
+  badge?: { background?: string; color?: string; icon?: string };
+}) {
+  if (!badge) return <>{label}</>;
+  return (
+    <span data-enum-badge={label} style={{
+      display: 'inline-flex', gap: 4, alignItems: 'center',
+      padding: '1px 8px', borderRadius: 999, fontSize: 12,
+      fontWeight: 600, whiteSpace: 'nowrap',
+      background: badge.background, color: badge.color,
+      border: '1px solid var(--ds-frame, #8496a1)',
+    }}>
+      {badge.icon && (
+        <CanonicalIcon action={badge.icon as CanonicalAction}
+          context="status" spin={badge.icon === 'sync'} />
+      )}
+      {label}
+    </span>
+  );
 }
 
 /**
@@ -278,6 +334,12 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown,
         const needle = query.trim().toLowerCase();
         const matchMode = 'matchMode' in ds ? ds.matchMode : undefined;
         found = staticOptions(ds, ctx.locale)
+          .map((o) => ({
+            ...o,
+            badge: { ...defaultBadgeStyle(o.value), ...o.badge,
+              ...('badgeStyles' in ds
+                ? ds.badgeStyles?.[o.value] : undefined) },
+          }))
           .filter((o) => !needle
             || matchAutocompleteText(o.label, needle, matchMode)
             || matchAutocompleteText(o.value, needle, matchMode));
@@ -293,15 +355,21 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown,
         // (vd productCode) không vào cell (value rỗng).
         const labelField = 'labelField' in ds ? ds.labelField : undefined;
         const valueField = 'valueField' in ds ? ds.valueField : undefined;
-        found = (body.items ?? []).map((item) => ({
-          label: String(item.label
-            ?? (labelField ? item[labelField] : undefined)
-            ?? item.value
-            ?? (valueField ? item[valueField] : undefined) ?? ''),
-          value: String(item.value
-            ?? (valueField ? item[valueField] : undefined) ?? ''),
-          raw: item,
-        }));
+        found = (body.items ?? []).map((item) => {
+          const value = String(item.value
+            ?? (valueField ? item[valueField] : undefined) ?? '');
+          return {
+            label: String(item.label
+              ?? (labelField ? item[labelField] : undefined)
+              ?? item.value
+              ?? (valueField ? item[valueField] : undefined) ?? ''),
+            value,
+            raw: item,
+            badge: badgeFromRaw(item, value,
+              'badgeStyles' in ds ? ds.badgeStyles?.[value]
+                : undefined),
+          };
+        });
       }
       if (seq.current !== mine) return;
       const kept = selectedRef.current.filter(
@@ -1455,10 +1523,29 @@ function FieldControl(props: {
         );
       },
     } : {};
+  const showEnumBadge = (dsFill && 'showBadge' in dsFill
+    && dsFill.showBadge)
+    || options.some((o) => o.badge);
+  const enumBadgeRender = showEnumBadge && !lookupColumns?.length
+    ? {
+      optionRender: (option: { data?: DatasourceOption;
+        label?: React.ReactNode }) => (
+        <EnumBadge label={String(option.data?.label
+          ?? option.label ?? '')} badge={option.data?.badge} />
+      ),
+      labelRender: (props: { label?: React.ReactNode;
+        value?: unknown }) => {
+        const chosen = options.find(
+          (o) => o.value === String(props.value ?? ''));
+        return chosen?.badge
+          ? <EnumBadge label={chosen.label} badge={chosen.badge} />
+          : <>{props.label}</>;
+      },
+    } : {};
   const selectProps = {
     showSearch: true, allowClear: true, filterOption: false,
     onSearch: handleSearch, options, loading: !loaded,
-    onChange: selectChange, ...lookupGrid,
+    onChange: selectChange, ...enumBadgeRender, ...lookupGrid,
     onFocus: updatePopupPlacement,
     onDropdownVisibleChange: (open: boolean) => {
       if (open) runEventActions(c.onOpen);
@@ -1545,18 +1632,57 @@ function FieldControl(props: {
       );
     case 'number': {
       const bounds = numericBounds(c);
-      return c.percent
-        ? <InputNumber {...common} min={bounds.min} max={bounds.max}
-            formatter={(v) => (v == null ? '' : `${v}%`)}
-            parser={(v) => Number(String(v ?? '').replace('%', '')) as never} />
-        : <InputNumber {...common} min={bounds.min} max={bounds.max} />;
+      // R138 kind/decimals/rounding từ properties cột/component:
+      // integer ép 0 thập phân, currency/percent hậu tố, làm tròn
+      // theo mode khi rời ô (antd precision + roundNumeric).
+      const numeric = resolveNumericConfig(c.numberConfig, undefined,
+        c.percent ? 'percent' : undefined);
+      const configured = Boolean(c.numberConfig || c.percent);
+      return (
+        <InputNumber {...common} min={bounds.min} max={bounds.max}
+          data-numeric-kind={numeric.kind}
+          precision={configured ? numeric.decimals : undefined}
+          step={configured ? numericStep(c.numberConfig) : undefined}
+          // Editor không nhóm nghìn (tránh nhảy cursor khi gõ như
+          // Syncfusion numericedit); lưới đọc mới format đầy đủ.
+          formatter={configured ? (v) => {
+            if (v == null) return '';
+            const num = Number(v);
+            if (Number.isNaN(num)) return String(v);
+            const text = roundNumeric(num, numeric.decimals,
+              numeric.rounding).toFixed(numeric.decimals);
+            const localized = ctx.locale === 'vi'
+              ? text.replace('.', ',') : text;
+            return numeric.kind === 'percent' ? `${localized}%`
+              : numeric.kind === 'currency'
+                ? `${localized} ${numeric.currencyCode === 'VND'
+                  ? '₫' : numeric.currencyCode}` : localized;
+          } : undefined}
+          parser={configured ? (v) => {
+            const raw = String(v ?? '').replace(/[^\d,.\-]/g, '');
+            // vi: "1.234,56" chấm=nghìn phẩy=thập phân; gõ
+            // "2.7"/"45000.567" một chấm duy nhất = thập phân.
+            const normalized = ctx.locale === 'vi'
+              ? raw.includes(',')
+                ? raw.replace(/\./g, '').replace(',', '.')
+                : (raw.match(/\./g) ?? []).length > 1
+                  ? raw.replace(/\./g, '') : raw
+              : raw.replace(/,/g, '');
+            const num = Number(normalized);
+            return (Number.isNaN(num) ? null
+              : roundNumeric(num, numeric.decimals,
+                numeric.rounding)) as never;
+          } : undefined} />
+      );
     }
     case 'date':
       return (
-        <DatePicker
-          {...common} format="YYYY-MM-DD"
-          // Giá trị lưu chuỗi YYYY-MM-DD như contract backend.
-          value={undefined}
+        <DateField
+          disabled={props.disabled}
+          placeholder={placeholder}
+          config={c.dateConfig}
+          value={props.value as string | undefined}
+          onChange={props.onChange as never}
         />
       );
     case 'select':
@@ -1754,17 +1880,28 @@ function FieldControl(props: {
   }
 }
 
-/** DatePicker cần value dayjs nhưng biến form là chuỗi: bọc chuyển đổi. */
+/** DatePicker cần value dayjs nhưng biến form là chuỗi ISO: bọc
+ *  chuyển đổi. R138 format hiển thị/nhập theo properties cột
+ *  (mặc định dd/MM/yyyy), icon lịch cuối ô, click mở calendar;
+ *  giá trị lưu vẫn YYYY-MM-DD (showTime thêm THH:mm). */
 function DateField(props: {
   value?: string; onChange?: (v: string | undefined) => void;
   disabled: boolean; placeholder?: string;
+  config?: DateColumnConfig;
 }) {
+  const showTime = Boolean(props.config?.showTime);
   return (
     <DatePicker
-      style={{ width: '100%' }} format="YYYY-MM-DD" disabled={props.disabled}
+      style={{ width: '100%' }}
+      format={antdDateFormat(props.config)}
+      showTime={showTime ? { format: 'HH:mm' } : false}
+      disabled={props.disabled}
       placeholder={props.placeholder}
+      data-date-format={antdDateFormat(props.config)}
       value={props.value ? dayjs(props.value) : null}
-      onChange={(date) => props.onChange?.(date ? date.format('YYYY-MM-DD') : undefined)}
+      onChange={(date) => props.onChange?.(date
+        ? date.format(showTime ? 'YYYY-MM-DDTHH:mm' : 'YYYY-MM-DD')
+        : undefined)}
     />
   );
 }
@@ -2683,7 +2820,7 @@ function renderComponent(
                 ) : null}
                 {isGrid ? (
                   <Suspense fallback={<Spin />}>
-                    <SubformGridEditor gridStyle={c.grid?.style} gridContainer={c.grid?.container} gridEditing={c.grid?.editing} showValidation={ctx.submitAttempt > 0 && (ctx.schema.validationDisplay ?? 'toast') !== 'toast'}
+                    <SubformGridEditor gridStyle={c.grid?.style} gridContainer={c.grid?.container} gridEditing={c.grid?.editing} gridEnterprise={c.grid?.enterprise} showValidation={ctx.submitAttempt > 0 && (ctx.schema.validationDisplay ?? 'toast') !== 'toast'}
                       toolbarStart={!disabledHere ? (<>
 {gridUi.addRow.enabled ? (
                       <Button size="small" icon={<PlusOutlined />} disabled={gridMaxed}
@@ -2939,6 +3076,7 @@ function renderComponent(
       const control = c.type === 'date' ? (
         <DateField
           disabled={disabled}
+          config={c.dateConfig}
           placeholder={c.placeholder === undefined
             ? undefined : resolveLabel(c.placeholder, ctx.locale)}
         />

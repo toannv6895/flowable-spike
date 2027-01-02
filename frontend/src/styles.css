@@ -7536,8 +7536,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-prima
 .ant-switch{box-shadow:inset 0 1px 3px rgba(23,37,43,.18)}
 .ant-tabs-tab{font-weight:550}.ant-tag{border-radius:999px;font-weight:550}
 .ant-table-thead>tr>th{background:var(--ds-surface-2)!important;color:var(--ds-text-muted)!important;
-  font-size:12px;font-weight:650;text-transform:none;letter-spacing:0}
+  font-size:14px;font-weight:650;text-transform:none;letter-spacing:0}
 .ant-table-tbody>tr:hover>td{background:var(--ds-primary-tint)!important}
+/* R136 gridLines Bảng dữ liệu: mặc định both — kẻ dọc phân tách cột
+   hiện rõ, designer chọn horizontal/vertical/none mới tắt. */
+[data-grid-lines="both"] .ant-table-thead>tr>th,[data-grid-lines="both"] .ant-table-tbody>tr>td,
+[data-grid-lines="vertical"] .ant-table-thead>tr>th,[data-grid-lines="vertical"] .ant-table-tbody>tr>td{border-right:1px solid #c9d4da}
+[data-grid-lines="both"] .ant-table-thead>tr>th:last-child,[data-grid-lines="both"] .ant-table-tbody>tr>td:last-child,
+[data-grid-lines="vertical"] .ant-table-thead>tr>th:last-child,[data-grid-lines="vertical"] .ant-table-tbody>tr>td:last-child{border-right:none}
+[data-grid-lines="vertical"] .ant-table-thead>tr>th,[data-grid-lines="vertical"] .ant-table-tbody>tr>td,
+[data-grid-lines="none"] .ant-table-thead>tr>th,[data-grid-lines="none"] .ant-table-tbody>tr>td{border-bottom:none!important}
 .card,.builder-properties,.builder-block-thumb,.builder-plugin-iframe{
   border-color:var(--ds-border-subtle);border-radius:var(--ds-radius-lg);
   box-shadow:var(--ds-shadow-sm)}

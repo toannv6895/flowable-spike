@@ -1,4 +1,9 @@
 import { t as tr } from '../i18n';
+import type {
+  DateColumnConfig, NumericColumnConfig,
+} from './columnFormat';
+
+export type { DateColumnConfig, NumericColumnConfig };
 // Schema form/page của mình (stencil-like) — nguồn sự thật.
 // Adapter chuyển sang antd schema; đổi renderer sau này không đổi model này.
 
@@ -222,6 +227,11 @@ export interface TableConfig {
   density?: 'compact' | 'default';
   /** R123 container dock/height như GridControl Form. */
   container?: GridContainerConfig;
+  /** R136 đường kẻ grid: mặc định 'both' (ngang + dọc phân tách cột). */
+  gridLines?: GridLines;
+  /** R137 icon header cột: mặc định 'menu' (chỉ ⋮, trong menu có
+   *  sort/filter/columns — không trùng phễu). */
+  headerIconMode?: GridHeaderIconMode;
 }
 
 export interface FormTab {
@@ -482,7 +492,21 @@ export function resolveLabel(label: LocalizedText | undefined, locale: Locale): 
  *  chuỗi gõ (mặc định mã/tên), fill = biến đích <- trường nguồn nạp khi
  *  chọn (vd productName <- name, unit <- unit, price <- price),
  *  limit = số gợi ý tối đa. parameters lọc phụ thuộc biến form. */
+/** Enum hybrid: value/label + màu nền/chữ/icon mặc định từ
+ *  dictionary/master data/static; properties override theo value. */
+export interface EnumBadgeStyle {
+  background?: string; color?: string; icon?: string;
+}
+export interface EnumOption {
+  label: LocalizedText; value: string;
+  background?: string; color?: string; icon?: string;
+}
+
 export interface AutocompleteFields {
+  /** Hiện badge màu/icon trong dropdown + ô đã chọn. */
+  showBadge?: boolean;
+  /** Override badge theo value, thắng mặc định dictionary/master. */
+  badgeStyles?: Record<string, EnumBadgeStyle>;
   searchFields?: string[];
   /** R124 cách khớp chuỗi gõ phía server (debounce + limit/paging):
    *  contains = LIKE %x% (mặc định, không dùng B-tree index thường,
@@ -507,8 +531,10 @@ export interface AutocompleteFields {
 }
 
 export type Datasource =
-  | { type: 'static'; options: { label: LocalizedText; value: string }[];
-      matchMode?: AutocompleteFields['matchMode'] }
+  | { type: 'static'; options: EnumOption[];
+      matchMode?: AutocompleteFields['matchMode'];
+      showBadge?: boolean;
+      badgeStyles?: Record<string, EnumBadgeStyle> }
   | ({ type: 'masterData'; collectionKey: string } & AutocompleteFields)
   | ({ type: 'serviceRegistry'; serviceKey: string; operationKey: string }
       & AutocompleteFields)
@@ -521,7 +547,7 @@ export type Datasource =
 
 /** Định dạng cũ ({kind: ...}) còn trong definition đã deploy trước đây. */
 export type LegacyDatasource =
-  | { kind: 'static'; options: { label: LocalizedText; value: string }[] }
+  | { kind: 'static'; options: EnumOption[] }
   | {
       kind: 'masterData'; collectionKey: string; labelField?: string;
       valueField?: string; parameters?: Record<string, unknown>;
@@ -692,6 +718,8 @@ export interface RecordBinding {
   searchVariable?: string;
   /** R119: ẩn ô tìm kiếm của grid (Toolbar Page đã có search). */
   hideSearch?: boolean;
+  /** R137 view list: icon header cột, mặc định 'menu' (chỉ ⋮). */
+  headerIconMode?: GridHeaderIconMode;
   /** view detail: trường hiện theo thứ tự; trống = mọi trường thấy được. */
   fields?: RecordBindingField[];
   /** view detail: view chỉ xem, edit sửa được, create tạo mới. */
@@ -742,6 +770,12 @@ export interface GridColumnConfig {
   align?: 'left' | 'center' | 'right';
   /** Cộng tổng cột ở chân bảng. */
   total?: boolean;
+  /** R138 cột date: format dd/MM/yyyy + showTime; thắng
+   *  dateConfig của component con. Editor calendar cuối ô. */
+  date?: DateColumnConfig;
+  /** R138 cột số: kind integer/float/currency/percent +
+   *  decimals + rounding; thắng numberConfig component con. */
+  numeric?: NumericColumnConfig;
 }
 
 export type GridDirtyIndicatorStyle = 'triangle' | 'dot' | 'none';
@@ -798,7 +832,40 @@ export interface GridContainerConfig {
   maxHeightPx?: number;
 }
 
+/** R130 preset theme học style Syncfusion (Material/Fluent) và
+ *  DevExpress GridView; màu riêng bên dưới ghi đè preset. */
+export type GridThemePreset =
+  'default' | 'syncfusionMaterial' | 'syncfusionFluent' | 'devexpress';
+
+/** R136 đường kẻ phân tách ô/cột grid (Syncfusion gridLines):
+ *  both = ngang + dọc (mặc định), horizontal = chỉ kẻ dòng,
+ *  vertical = chỉ kẻ cột, none = không kẻ trong (viền ngoài giữ). */
+export type GridLines = 'both' | 'horizontal' | 'vertical' | 'none';
+
+/** R137 icon header cột grid. Phễu và ⋮ trùng tính năng filter
+ *  (menu ⋮ đã có Filter…), nên mặc định chỉ hiện một:
+ *  menu = chỉ ⋮ sort/filter/columns (mặc định, gọn không trùng);
+ *  filterOnly = chỉ phễu mở thẳng popup lọc;
+ *  sortOnly = chỉ icon mũi tên lên/xuống (⇅) đảo chiều sort;
+ *  both = phễu + ⋮ (kiểu Syncfusion/Excel cũ);
+ *  none = không icon (sort vẫn bấm nhãn header). */
+export type GridHeaderIconMode =
+  'filterOnly' | 'sortOnly' | 'menu' | 'both' | 'none';
+
 export interface GridStyleConfig {
+  theme?: GridThemePreset;
+  accentColor?: string;
+  /** R136 mặc định 'both': border/dòng kẻ phân tách cột luôn hiện
+   *  trừ khi designer chọn horizontal/none. */
+  gridLines?: GridLines;
+  /** R137 mặc định 'menu': chỉ ⋮, không trùng phễu filter. */
+  headerIconMode?: GridHeaderIconMode;
+  gridLineColor?: string;
+  groupHeaderBackgroundColor?: string;
+  groupHeaderColor?: string;
+  borderRadius?: number;
+  headerFontSize?: number;
+  cellFontSize?: number;
   zebra?: boolean;
   oddRowColor?: string;
   evenRowColor?: string;
@@ -817,9 +884,21 @@ export interface GridStyleConfig {
   filterIndicatorColor?: string;
 }
 
+/** R130 enterprise UI integration (logic R129): designer bật/tắt
+ *  multi-sort (Shift+bấm header), lọc theo toán tử, đóng băng N dòng
+ *  đầu, panel pivot tổng hợp. Mặc định bật multi-sort/operator/pivot,
+ *  frozenRows mặc định 0. */
+export interface GridEnterpriseConfig {
+  multiSort?: boolean;
+  operatorFilters?: boolean;
+  frozenRows?: number;
+  pivot?: boolean;
+}
+
 export interface SubformGridConfig {
   display?: 'cards' | 'grid';
   style?: GridStyleConfig;
+  enterprise?: GridEnterpriseConfig;
   container?: GridContainerConfig;
   columns?: GridColumnConfig[];
   /** Cho nhập dòng từ CSV/TSV (dán hoặc file). Legacy của toolbar.import. */
@@ -1115,7 +1194,7 @@ export interface PropertyField {
   label?: LocalizedText;
   type?: PropertyFieldType;
   group?: LocalizedText;
-  options?: { label: LocalizedText; value: string }[];
+  options?: EnumOption[];
   required?: boolean;
   readOnly?: boolean;
   /** Che trong audit như password (kể cả khi type không phải password). */
@@ -1184,7 +1263,7 @@ export type SmartInputKind =
 export interface SmartInputConfig {
   kind: SmartInputKind;
   otpLength?: number;
-  options?: { label: LocalizedText; value: string }[];
+  options?: EnumOption[];
   swatches?: string[];
   maxLength?: number;
 }
@@ -1509,7 +1588,7 @@ export interface MatrixRow { key: string; label: LocalizedText }
 export interface MatrixColumn {
   key: string; label: LocalizedText; cellType: MatrixCellType;
   required?: boolean;
-  options?: { label: LocalizedText; value: string }[];
+  options?: EnumOption[];
 }
 export interface MatrixConfig {
   rows: MatrixRow[]; columns: MatrixColumn[];
@@ -1618,6 +1697,12 @@ export interface FormComponent {
   };
   /** number: hiển thị hậu tố % (preset phần trăm). */
   percent?: boolean;
+  /** R138 date: format hiển thị/nhập dd/MM/yyyy + showTime.
+   *  Giá trị lưu vẫn ISO YYYY-MM-DD. */
+  dateConfig?: DateColumnConfig;
+  /** R138 number: kind integer/float/currency/percent +
+   *  decimals + rounding (Syncfusion numericedit decimals). */
+  numberConfig?: NumericColumnConfig;
   datasource?: Datasource | LegacyDatasource;
   /** userPicker: mặc định 'userGroup'. */
   pickerKind?: PickerKind;
@@ -2115,7 +2200,7 @@ export type UnifiedPageSchema = FormSchema & {
 };
 
 export type CellType = 'text' | 'badge' | 'link' | 'userId' | 'localDate'
-  | 'number' | 'currency' | 'boolean' | 'custom';
+  | 'number' | 'currency' | 'percent' | 'boolean' | 'custom';
 
 /** Công thức cột grid tính phía server (structured reference
  *  [@field]/[field], row()/col()/cell(); không A1). Chuỗi ngắn suy
@@ -2181,10 +2266,24 @@ export interface PageColumn {
   align?: 'left' | 'center' | 'right';
   /** Lọc theo cột ở runtime (f_<field> contains phía server). */
   filterable?: boolean;
-  /** localDate: mẫu DD/MM/YYYY HH:mm; number/currency: số thập phân. */
+  /** localDate: mẫu DD/MM/YYYY HH:mm; number/currency: số thập phân.
+   *  Legacy — date/numeric bên dưới ưu tiên hơn khi có. */
   format?: string;
+  /** R138 cột date: format dd/MM/yyyy + showTime. */
+  date?: DateColumnConfig;
+  /** R138 cột số: kind/decimals/rounding/currencyCode. */
+  numeric?: NumericColumnConfig;
   /** badge/custom: map giá trị -> màu antd (vd completion=green). */
   badgeColors?: Record<string, string>;
+  /** R132 badge enum/status: map giá trị -> nền/chữ/icon
+   *  (vd PAID={background:'#e6f4ea',color:'#137333',icon:'check'},
+   *  PENDING={background:'#fef3c7',color:'#92400e',icon:'sync'}).
+   *  Designer cấu hình; thiếu thì mặc định theo trạng thái. */
+  badgeStyles?: Record<string, {
+    background?: string; color?: string; icon?: string;
+  }>;
+  /** R132 icon canonical cạnh nhãn header (calendar/user/grid/...). */
+  headerIcon?: string;
   /** Map giá trị thô -> nhãn hiển thị theo locale (vd completion -> Hoàn thành). */
   valueLabels?: Record<string, LocalizedText>;
   /** custom: template an toàn {{ $item.field }} (không HTML/eval). */

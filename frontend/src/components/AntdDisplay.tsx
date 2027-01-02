@@ -13,6 +13,8 @@ import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Identity } from '../api/types';
+import { CanonicalIcon, type CanonicalAction } from '../icons';
+import { defaultBadgeStyle } from './recordreports/shared';
 import { queryDataSource } from '../api/dataSources';
 import { DS_ANTD_THEME, DS_TOKENS } from '../designSystem';
 import { documentsApi, downloadFile, identityHeaders, requestJson, workApi } from '../formspike/api';
@@ -156,11 +158,32 @@ export function renderCell(
       borderRadius: style.background ? 4 : undefined }}>{node}</span>
   );
   switch (column.cellType) {
-    case 'badge':
+    case 'badge': {
+      const raw = formatCell(value);
+      const badge = { ...defaultBadgeStyle(raw),
+        ...column.badgeStyles?.[raw] };
+      const text = column.valueLabels?.[raw]
+        ? resolveLabel(column.valueLabels[raw], locale) : raw;
+      if (badge.background || badge.color || badge.icon) {
+        return (
+          <span data-status-badge={raw} style={{
+            display: 'inline-flex', gap: 4, alignItems: 'center',
+            padding: '1px 8px', borderRadius: 999, fontSize: 12,
+            fontWeight: 600, whiteSpace: 'nowrap',
+            background: badge.background, color: badge.color,
+            border: '1px solid var(--ds-frame, #8496a1)',
+          }}>
+            {badge.icon && (
+              <CanonicalIcon action={badge.icon as CanonicalAction}
+                context="status" spin={badge.icon === 'sync'} />
+            )}
+            {text}
+          </span>
+        );
+      }
       return <Tag color={style.badgeColor ?? badgeColor(column, value)}>
-        {column.valueLabels?.[formatCell(value)]
-          ? resolveLabel(column.valueLabels[formatCell(value)], locale)
-          : formatCell(value)}</Tag>;
+        {text}</Tag>;
+    }
     case 'custom': {
       const text = column.template
         ? renderCellTemplate(column.template, row) : formatCell(value);
@@ -183,11 +206,16 @@ export function renderCell(
       return wrap(users[formatCell(value)]
         ?? (value ? tr('common.user') : ''));
     case 'localDate':
-      return wrap(formatLocalDate(value, column.format));
+      return wrap(formatLocalDate(value, column.format, column.date));
     case 'number':
-      return wrap(formatNumberCell(value, column.format, false, locale));
+      return wrap(formatNumberCell(value, column.format, false, locale,
+        column.numeric));
     case 'currency':
-      return wrap(formatNumberCell(value, column.format, true, locale));
+      return wrap(formatNumberCell(value, column.format, true, locale,
+        column.numeric));
+    case 'percent':
+      return wrap(formatNumberCell(value, column.format, false, locale,
+        { kind: 'percent', ...column.numeric }));
     case 'boolean':
       return wrap(value === true || value === 'true'
         ? (tr('form.yes'))
@@ -210,7 +238,17 @@ export function proColumns(
   },
 ): ProColumns<Row>[] {
   return (columns ?? []).map((column, columnIndex) => ({
-    title: resolveLabel(column.label, locale),
+    title: column.headerIcon ? (
+      <span style={{ display: 'inline-flex', gap: 4,
+        alignItems: 'center' }}>
+        <span data-grid-header-icon={column.headerIcon}
+          style={{ display: 'inline-flex' }}>
+          <CanonicalIcon
+            action={column.headerIcon as CanonicalAction} />
+        </span>
+        {resolveLabel(column.label, locale)}
+      </span>
+    ) : resolveLabel(column.label, locale),
     dataIndex: column.name,
     key: column.name,
     sorter: column.sortable || undefined,
@@ -2351,7 +2389,8 @@ function RichDataTable(props: {
             </Button>
           )} />
       )}
-      <div data-grid-dock={c.tableConfig?.container?.dock ?? 'none'}
+      <div data-grid-lines={c.tableConfig?.gridLines ?? 'both'}
+        data-grid-dock={c.tableConfig?.container?.dock ?? 'none'}
         data-grid-height-mode={c.tableConfig?.container?.heightMode ?? 'auto'}
         style={gridContainerStyle(c.tableConfig?.container)}>
       <ProTable<Row>

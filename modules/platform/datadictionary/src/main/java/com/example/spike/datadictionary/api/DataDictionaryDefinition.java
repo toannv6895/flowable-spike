@@ -33,7 +33,15 @@ public record DataDictionaryDefinition(String key, String name, String tenantId,
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record TypeDef(String name, String kind, List<FieldDef> fields, String itemType,
-                          List<String> enumValues, Map<String, String> labels) {
+                          List<String> enumValues, Map<String, String> labels,
+                          @JsonInclude(JsonInclude.Include.NON_NULL)
+                          Map<String, EnumStyle> enumStyles) {
+
+        /** Compat constructor: enum hybrid styles optional. */
+        public TypeDef(String name, String kind, List<FieldDef> fields, String itemType,
+                       List<String> enumValues, Map<String, String> labels) {
+            this(name, kind, fields, itemType, enumValues, labels, null);
+        }
         public List<FieldDef> safeFields() {
             return fields == null ? List.of() : fields;
         }
@@ -41,6 +49,16 @@ public record DataDictionaryDefinition(String key, String name, String tenantId,
             if (kind == null || kind.isBlank()) return TypeKinds.OBJECT;
             return TypeKinds.CONTENT_ITEM.equalsIgnoreCase(kind) ? TypeKinds.CONTENT_ITEM : kind.toLowerCase();
         }
+    }
+
+    /** Enum hybrid presentation defaults: value -> badge
+     *  background/text color + canonical icon name. Form/Page
+     *  properties may override per value. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record EnumStyle(
+            @JsonInclude(JsonInclude.Include.NON_NULL) String background,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String color,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String icon) {
     }
 
     /**

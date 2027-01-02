@@ -9,6 +9,9 @@ import {
 import { ApiError, type Identity } from '../../../api/types';
 import type { RecordListConfig } from '../../../formspike/recordBinding';
 import { resolveLabel } from '../../../formspike/schema';
+import {
+  formatDateValue, formatNumericValue,
+} from '../../../formspike/columnFormat';
 import { Btn, Chip, SelectField } from '../../../ui';
 import { CanonicalIcon } from '../../../icons';
 import { GridControl, type GridControlColumn }
@@ -50,6 +53,22 @@ function filterInputType(typeRef?: string | null): string {
     return 'number';
   }
   return 'search';
+}
+
+/** R132: kiểu dữ liệu cột cho popup lọc typed của GridControl. */
+function gridDataType(typeRef?: string | null, cellType?: string) {
+  const ref = (typeRef ?? '').toLowerCase();
+  if (ref === 'date') return 'date' as const;
+  if (['datetime', 'timestamp', 'instant', 'date-time'].includes(ref)) {
+    return 'datetime' as const;
+  }
+  if (cellType === 'currency' || ['decimal', 'integer', 'long',
+    'double', 'float', 'number', 'money', 'quantity'].includes(ref)) {
+    return 'number' as const;
+  }
+  if (['boolean', 'bool'].includes(ref)) return 'boolean' as const;
+  if (ref === 'enum' || cellType === 'badge') return 'select' as const;
+  return 'text' as const;
 }
 
 /**
@@ -347,7 +366,8 @@ export function RecordListPanel({ identity, initialTypeKey,
     value ? resolveLabel(config?.statusLabels?.[value], locale) || value : value;
   const cellValue = (row: RecordView, column: ConfiguredListColumn) => {
     if (column.name === 'status') {
-      return <StatusChip status={statusLabel(row.status)} />;
+      return <StatusChip status={statusLabel(row.status)}
+        badgeStyle={column.badgeStyles?.[row.status ?? '']} />;
     }
     const field = fieldOf(column.name);
     const raw = row.data[column.name];
@@ -355,10 +375,22 @@ export function RecordListPanel({ identity, initialTypeKey,
       field?.kind === 'REFERENCE'
         ? referenceLabels[String(raw ?? '')] : undefined);
     if (column.cellType === 'badge') {
-      return <StatusChip status={text === '—' ? null : text} />;
+      return <StatusChip status={text === '—' ? null : text}
+        badgeStyle={column.badgeStyles?.[String(raw ?? '')]} />;
     }
-    if (column.cellType === 'currency' && text !== '—') {
-      return `${text} ₫`;
+    // R138 cột date/số theo properties (format dd/MM/yyyy,
+    // kind/decimals/rounding) thay vì text thô.
+    if (column.cellType === 'localDate' && raw != null && raw !== '') {
+      return formatDateValue(raw, column.date, column.format);
+    }
+    if ((column.cellType === 'number' || column.cellType === 'currency'
+      || column.cellType === 'percent') && raw != null && raw !== '') {
+      return formatNumericValue(raw, column.numeric, {
+        legacyFormat: column.format,
+        legacyKind: column.cellType === 'currency' ? 'currency'
+          : column.cellType === 'percent' ? 'percent' : 'float',
+        locale,
+      });
     }
     return text;
   };
@@ -412,11 +444,17 @@ export function RecordListPanel({ identity, initialTypeKey,
         labelText: headerLabel(column),
         sortable: Boolean(column.sortable) && column.name !== 'status',
         filterable: Boolean(column.filterable),
+        dataType: column.name === 'status' ? 'select' as const
+          : gridDataType(fieldOf(column.name)?.typeRef,
+            column.cellType),
+        value: (row: RecordView) => column.name === 'status'
+          ? row.status : row.data[column.name],
         filterInputType: filterInputType(fieldOf(column.name)?.typeRef),
         filterOptions: column.name === 'status'
           ? statusFilterOptions : undefined,
         align: column.cellType === 'currency'
           ? 'right' as const : numericAlign(column.name),
+        headerIcon: column.headerIcon,
         render: (row: RecordView) => cellValue(row, column),
       }))
       : [
@@ -437,6 +475,8 @@ export function RecordListPanel({ identity, initialTypeKey,
           filterable: !field.sensitive
             && field.kind !== 'CHILD_COLLECTION'
             && field.kind !== 'RELATION',
+          dataType: gridDataType(field.typeRef),
+          value: (row: RecordView) => row.data[field.name],
           filterInputType: filterInputType(field.typeRef),
           align: numericAlign(field.name),
           render: (row: RecordView) => displayValue(
@@ -447,6 +487,8 @@ export function RecordListPanel({ identity, initialTypeKey,
         })),
         {
           key: 'status', label: s('status'), labelText: s('status'),
+          dataType: 'select' as const,
+          value: (row: RecordView) => row.status,
           filterable: statuses.length > 0,
           filterOptions: statusFilterOptions,
           render: (row: RecordView) => (
@@ -455,6 +497,8 @@ export function RecordListPanel({ identity, initialTypeKey,
         {
           key: 'updatedAt', label: s('updatedAt'),
           labelText: s('updatedAt'),
+          dataType: 'datetime' as const,
+          value: (row: RecordView) => row.updatedAt,
           render: (row: RecordView) => formatDateTime(row.updatedAt),
         },
       ];
@@ -531,6 +575,15 @@ export function RecordListPanel({ identity, initialTypeKey,
             previousPage: s('previousPage'),
             nextPage: s('nextPage'),
             loading: s('loading'),
+            columns: s('columns'),
+            chooseColumn: s('chooseColumn'),
+            sortAscending: s('sortAscending'),
+            sortDescending: s('sortDescending'),
+            columnMenu: s('columnMenu'),
+            selectAll: s('selectAll'),
+            ok: s('ok'),
+            cancel: s('cancel'),
+            operator: s('operator'),
           }}
           selectable={selecting ? selectable : 'none'}
           selectedKeys={selected}
@@ -538,6 +591,13 @@ export function RecordListPanel({ identity, initialTypeKey,
           sort={sortField
             ? { key: sortField, ascending } : null}
           onSortChange={sortBy}
+          onSortDirection={(key, asc) => {
+            if (key === 'status') return;
+            setSortField(key);
+            setAscending(asc);
+            setPage(1);
+          }}
+          headerIconMode={config?.headerIconMode}
           filters={gridFilters}
           onFilterChange={filterBy}
           search={config?.hideSearch || externalKeyword !== undefined

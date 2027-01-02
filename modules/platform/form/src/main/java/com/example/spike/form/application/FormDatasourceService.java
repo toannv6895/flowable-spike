@@ -297,6 +297,22 @@ public class FormDatasourceService implements FormDatasources {
                 ObjectNode item = itemNode(label, value);
                 item.put("code", value);
                 item.put("name", label);
+                // Enum hybrid: dictionary khai màu/icon mặc định,
+                // properties phía form override khi hiển thị badge.
+                if (type.enumStyles() != null) {
+                    var style = type.enumStyles().get(value);
+                    if (style != null) {
+                        if (style.background() != null) {
+                            item.put("background", style.background());
+                        }
+                        if (style.color() != null) {
+                            item.put("color", style.color());
+                        }
+                        if (style.icon() != null) {
+                            item.put("icon", style.icon());
+                        }
+                    }
+                }
                 items.add(item);
             }
             return Map.of("items", items);

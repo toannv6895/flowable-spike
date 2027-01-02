@@ -22,18 +22,24 @@ export type ColumnFormatPreset =
 export function applyColumnFormatPreset(
   column: PageColumn, preset: ColumnFormatPreset,
 ): PageColumn {
-  const base = { ...column, format: undefined, badgeColors: undefined };
+  const base = { ...column, format: undefined, badgeColors: undefined,
+    date: undefined, numeric: undefined };
   switch (preset) {
     case 'currency':
-      return { ...base, cellType: 'currency', align: 'right', format: '0' };
+      return { ...base, cellType: 'currency', align: 'right',
+        numeric: { kind: 'currency' as const, decimals: 0 } };
     case 'number':
-      return { ...base, cellType: 'number', align: 'right', format: '0' };
+      return { ...base, cellType: 'number', align: 'right',
+        numeric: { kind: 'float' as const, decimals: 0 } };
     case 'percent':
-      return { ...base, cellType: 'number', align: 'right', format: '0.0%' };
+      return { ...base, cellType: 'percent', align: 'right',
+        numeric: { kind: 'percent' as const, decimals: 1 } };
     case 'date':
-      return { ...base, cellType: 'localDate', format: 'DD/MM/YYYY' };
+      return { ...base, cellType: 'localDate',
+        date: { format: 'dd/MM/yyyy' } };
     case 'datetime':
-      return { ...base, cellType: 'localDate', format: 'DD/MM/YYYY HH:mm' };
+      return { ...base, cellType: 'localDate',
+        date: { format: 'dd/MM/yyyy HH:mm', showTime: true } };
     case 'status':
       return { ...base, cellType: 'badge', align: 'center',
         badgeColors: { APPROVED: 'green', PENDING: 'gold',
@@ -48,8 +54,12 @@ export function columnFormatPreset(column: PageColumn): ColumnFormatPreset {
   if (column.cellType === 'currency') return 'currency';
   if (column.cellType === 'badge') return 'status';
   if (column.cellType === 'localDate') {
-    return column.format?.includes('HH') ? 'datetime' : 'date';
+    return column.date?.showTime
+      || (column.date?.format ?? column.format)?.includes('HH')
+      ? 'datetime' : 'date';
   }
+  if (column.cellType === 'percent'
+    || column.numeric?.kind === 'percent') return 'percent';
   if (column.cellType === 'number') {
     return column.format?.includes('%') ? 'percent' : 'number';
   }

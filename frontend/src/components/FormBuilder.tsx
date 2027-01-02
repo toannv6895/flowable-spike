@@ -183,6 +183,10 @@ import {
   ColumnFormatPreset, resetColumn,
 } from '../formspike/tableChart';
 import { AllocationPanelEditor } from './elements/AllocationPanelEditor';
+import {
+  DATE_FORMAT_PRESETS,
+  type DateColumnConfig, type NumericColumnConfig,
+} from '../formspike/columnFormat';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -5617,6 +5621,10 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
             ['editingRowColor', 'Màu dòng đang sửa', '#f0fdfa'],
             ['toolbarBackgroundColor', 'Màu nền toolbar grid', '#fafafa'],
             ['filterIndicatorColor', 'Màu chỉ báo lọc header', '#0f766e'],
+            ['accentColor', 'Màu nhấn (accent/sort/fill)', '#0f766e'],
+            ['gridLineColor', 'Màu đường kẻ grid', '#e8e8e8'],
+            ['groupHeaderBackgroundColor', 'Màu nền header nhóm/pivot', '#eef6f5'],
+            ['groupHeaderColor', 'Màu chữ header nhóm/pivot', '#134e4a'],
           ] as const).map(([key, label, fallback]) => (
             <div className="field" key={key}>
               <label htmlFor={`prop-grid-${key}`}>{label}</label>
@@ -5636,6 +5644,50 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
                   selectedBorderWidth: Number(event.target.value) || 0 } } })} />
           </div>
           <div className="field">
+            <label htmlFor="prop-grid-theme">Theme grid (preset style)</label>
+            <SelectField id="prop-grid-theme"
+              value={component.grid?.style?.theme ?? 'default'}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                style: { ...component.grid?.style,
+                  theme: event.target.value as NonNullable<
+                    typeof component.grid>['style'] extends infer S
+                    ? S extends { theme?: infer T } ? T : never : never } } })}>
+              <option value="default">Mặc định (teal)</option>
+              <option value="syncfusionMaterial">Syncfusion Material</option>
+              <option value="syncfusionFluent">Syncfusion Fluent</option>
+              <option value="devexpress">DevExpress GridView</option>
+            </SelectField>
+          </div>
+          <div className="field">
+            <label htmlFor="prop-grid-lines">Đường kẻ grid (gridLines)</label>
+            <SelectField id="prop-grid-lines"
+              value={component.grid?.style?.gridLines ?? 'both'}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                style: { ...component.grid?.style,
+                  gridLines: event.target.value as
+                    'both' | 'horizontal' | 'vertical' | 'none' } } })}>
+              <option value="both">Cả hai — kẻ ngang + dọc cột (mặc định)</option>
+              <option value="horizontal">Chỉ kẻ ngang (dòng)</option>
+              <option value="vertical">Chỉ kẻ dọc (cột)</option>
+              <option value="none">Không đường kẻ trong</option>
+            </SelectField>
+          </div>
+          <div className="field">
+            <label htmlFor="prop-grid-header-icon-mode">Icon header cột (headerIconMode)</label>
+            <SelectField id="prop-grid-header-icon-mode"
+              value={component.grid?.style?.headerIconMode ?? 'menu'}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                style: { ...component.grid?.style,
+                  headerIconMode: event.target.value as
+                    'filterOnly' | 'sortOnly' | 'menu' | 'both' | 'none' } } })}>
+              <option value="menu">Chỉ ⋮ — sort/filter/columns (mặc định)</option>
+              <option value="filterOnly">Chỉ phễu — mở thẳng lọc</option>
+              <option value="sortOnly">Chỉ mũi tên lên/xuống — sắp xếp</option>
+              <option value="both">Phễu + ⋮</option>
+              <option value="none">Không icon header</option>
+            </SelectField>
+          </div>
+          <div className="field">
             <label htmlFor="prop-grid-density">Mật độ dòng</label>
             <SelectField id="prop-grid-density"
               value={component.grid?.style?.density ?? 'compact'}
@@ -5649,6 +5701,26 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
           <GridContainerPropertyEditor value={component.grid?.container}
             onChange={(container) => onPatch({ grid: {
               ...component.grid, container } })} />
+          {([
+            ['multiSort', 'Multi-sort Shift+bấm header'],
+            ['operatorFilters', 'Lọc theo toán tử (between/gt/…)'],
+            ['pivot', 'Panel Pivot tổng hợp theo nhóm'],
+          ] as const).map(([key, label]) => (
+            <CheckboxField key={key} className="builder-check" label={label}
+              checked={component.grid?.enterprise?.[key] !== false}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                enterprise: { ...component.grid?.enterprise,
+                  [key]: event.target.checked } } })} />
+          ))}
+          <div className="field">
+            <label htmlFor="prop-grid-frozen-rows">Đóng băng N dòng đầu (frozen rows)</label>
+            <TextField id="prop-grid-frozen-rows" type="number" min={0} max={10}
+              value={component.grid?.enterprise?.frozenRows ?? 0}
+              onChange={(event) => onPatch({ grid: { ...component.grid,
+                enterprise: { ...component.grid?.enterprise,
+                  frozenRows: Math.max(0, Math.min(10,
+                    Number(event.target.value) || 0)) } } })} />
+          </div>
           {([
             ['bulkEdit', 'Sửa hàng loạt (bulk edit)'],
             ['fillHandle', 'Fill handle ô vuông kéo điền như Excel'],
@@ -5710,6 +5782,18 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
                 <CheckboxField className="builder-check" label="Cho kéo resize"
                   checked={cfg.resizable !== false}
                   onChange={(e) => patchCol({ resizable: e.target.checked })} />
+                {child.type === 'date' ? (
+                  <ColumnFormatFields kind="date" idPrefix={variable}
+                    date={cfg.date ?? child.dateConfig}
+                    onDate={(date) => patchCol({ date })}
+                    onNumeric={() => undefined} />
+                ) : null}
+                {child.type === 'number' ? (
+                  <ColumnFormatFields kind="numeric" idPrefix={variable}
+                    numeric={cfg.numeric ?? child.numberConfig}
+                    onDate={() => undefined}
+                    onNumeric={(numeric) => patchCol({ numeric })} />
+                ) : null}
               </div>
             );
           })}
@@ -5740,6 +5824,27 @@ function PropertyPanel({ propQuery, paletteMode, identity, locale, component, co
       <P1CPropertyEditor component={component} onPatch={onPatch} />
       <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
+      )}
+      {component.type === 'date' && (
+        <div className="field" data-date-format-props="true">
+          <label>Định dạng ngày (date format)</label>
+          <ColumnFormatFields kind="date" idPrefix={component.id}
+            date={component.dateConfig}
+            onDate={(dateConfig) => onPatch({ dateConfig })}
+            onNumeric={() => undefined} />
+        </div>
+      )}
+      {component.type === 'number' && (
+        <div className="field" data-numeric-format-props="true">
+          <label>Định dạng số (numeric)</label>
+          <ColumnFormatFields kind="numeric" idPrefix={component.id}
+            numeric={component.numberConfig
+              ?? (component.percent ? { kind: 'percent' } : undefined)}
+            onDate={() => undefined}
+            onNumeric={(numberConfig) => onPatch({ numberConfig,
+              percent: numberConfig.kind === 'percent'
+                ? true : undefined })} />
+        </div>
       )}
       {component.masked && (
         <div className="field">
@@ -6410,6 +6515,35 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
           </SelectField>
         </div>
       </div>
+      <div className="field">
+        <label htmlFor="prop-table-grid-lines">Đường kẻ grid (gridLines)</label>
+        <SelectField id="prop-table-grid-lines"
+          value={component.tableConfig?.gridLines ?? 'both'}
+          onChange={(e) => onPatch({ tableConfig: {
+            ...component.tableConfig,
+            gridLines: e.target.value as
+              'both' | 'horizontal' | 'vertical' | 'none' } })}>
+          <option value="both">Cả hai — kẻ ngang + dọc cột (mặc định)</option>
+          <option value="horizontal">Chỉ kẻ ngang (dòng)</option>
+          <option value="vertical">Chỉ kẻ dọc (cột)</option>
+          <option value="none">Không đường kẻ trong</option>
+        </SelectField>
+      </div>
+      <div className="field">
+        <label htmlFor="prop-table-header-icon-mode">Icon header cột (headerIconMode)</label>
+        <SelectField id="prop-table-header-icon-mode"
+          value={component.tableConfig?.headerIconMode ?? 'menu'}
+          onChange={(e) => onPatch({ tableConfig: {
+            ...component.tableConfig,
+            headerIconMode: e.target.value as
+              'filterOnly' | 'sortOnly' | 'menu' | 'both' | 'none' } })}>
+          <option value="menu">Chỉ ⋮ — sort/filter/columns (mặc định)</option>
+          <option value="filterOnly">Chỉ phễu — mở thẳng lọc</option>
+          <option value="sortOnly">Chỉ mũi tên lên/xuống — sắp xếp</option>
+          <option value="both">Phễu + ⋮</option>
+          <option value="none">Không icon header</option>
+        </SelectField>
+      </div>
       <GridContainerPropertyEditor value={component.tableConfig?.container}
         onChange={(container) => onPatch({ tableConfig: {
           ...component.tableConfig, container } })} />
@@ -6504,6 +6638,86 @@ function DatatableOptionsEditor({ component, variables = [], onPatch }: {
   );
 }
 
+/** R138 properties cột date/numeric (Syncfusion format+edit params,
+ *  DevExpress dataType+format): date format dd/MM/yyyy + giờ;
+ *  numeric kind integer/float/currency/percent + decimals +
+ *  rounding + mã tiền. Dùng chung cột lưới Form và cột Page. */
+function ColumnFormatFields(props: {
+  kind: 'date' | 'numeric';
+  date?: DateColumnConfig;
+  numeric?: NumericColumnConfig;
+  onDate: (next: DateColumnConfig) => void;
+  onNumeric: (next: NumericColumnConfig) => void;
+  idPrefix: string;
+}) {
+  if (props.kind === 'date') {
+    const format = props.date?.format ?? 'dd/MM/yyyy';
+    const preset = (DATE_FORMAT_PRESETS as readonly string[])
+      .includes(format) ? format : 'custom';
+    return (
+      <>
+        <SelectField aria-label="Định dạng ngày (date format)"
+          data-column-date-format={props.idPrefix}
+          value={preset}
+          onChange={(e) => props.onDate({ ...props.date,
+            format: e.target.value === 'custom'
+              ? format : e.target.value })}>
+          {DATE_FORMAT_PRESETS.map((f) => (
+            <option key={f} value={f}>{f}</option>))}
+          <option value="custom">Tuỳ chỉnh…</option>
+        </SelectField>
+        {preset === 'custom' ? (
+          <TextField aria-label="Định dạng ngày tuỳ chỉnh"
+            placeholder="dd/MM/yyyy" value={format}
+            onChange={(e) => props.onDate({ ...props.date,
+              format: e.target.value || undefined })} />
+        ) : null}
+        <CheckboxField className="builder-check"
+          label="Kèm giờ (showTime)"
+          checked={Boolean(props.date?.showTime)}
+          onChange={(e) => props.onDate({ ...props.date,
+            showTime: e.target.checked || undefined })} />
+      </>
+    );
+  }
+  const numeric = props.numeric ?? {};
+  return (
+    <>
+      <SelectField aria-label="Loại số (numeric kind)"
+        data-column-numeric-kind={props.idPrefix}
+        value={numeric.kind ?? 'float'}
+        onChange={(e) => props.onNumeric({ ...numeric,
+          kind: e.target.value as NumericColumnConfig['kind'] })}>
+        <option value="integer">Số nguyên (integer)</option>
+        <option value="float">Số thập phân (float)</option>
+        <option value="currency">Tiền tệ (currency)</option>
+        <option value="percent">Phần trăm (percent)</option>
+      </SelectField>
+      <TextField aria-label="Số thập phân (decimals)" type="number"
+        placeholder="Decimals 0–6" value={numeric.decimals ?? ''}
+        onChange={(e) => props.onNumeric({ ...numeric,
+          decimals: e.target.value === '' ? undefined
+            : Math.min(6, Math.max(0, Number(e.target.value))) })} />
+      <SelectField aria-label="Làm tròn (rounding)"
+        value={numeric.rounding ?? 'half-up'}
+        onChange={(e) => props.onNumeric({ ...numeric,
+          rounding: e.target.value as NumericColumnConfig['rounding'] })}>
+        <option value="half-up">Half-up (0,5 lên)</option>
+        <option value="half-even">Half-even (ngân hàng)</option>
+        <option value="floor">Floor (xuống)</option>
+        <option value="ceil">Ceil (lên)</option>
+        <option value="truncate">Truncate (cắt)</option>
+      </SelectField>
+      {numeric.kind === 'currency' ? (
+        <TextField aria-label="Mã tiền (currencyCode)"
+          placeholder="VND" value={numeric.currencyCode ?? ''}
+          onChange={(e) => props.onNumeric({ ...numeric,
+            currencyCode: e.target.value.toUpperCase() || undefined })} />
+      ) : null}
+    </>
+  );
+}
+
 function ColumnsEditor({ component, onPatch }: {
   component: FormComponent;
   onPatch: (patch: Partial<FormComponent>) => void;
@@ -6579,6 +6793,7 @@ function ColumnsEditor({ component, onPatch }: {
             <option value="localDate">date</option>
             <option value="number">number</option>
             <option value="currency">currency</option>
+            <option value="percent">percent</option>
             <option value="boolean">boolean</option>
             <option value="custom">custom</option>
           </SelectField>
@@ -6596,6 +6811,43 @@ function ColumnsEditor({ component, onPatch }: {
                 ? { ...c, template: event.target.value || undefined }
                 : c))}  />
           )}
+          <SelectField aria-label={tr('formBuilder.columnHeaderIcon')}
+            value={column.headerIcon ?? ''}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? { ...c, headerIcon: event.target.value || undefined }
+              : c))}>
+            <option value="">—</option>
+            {['calendar', 'user', 'team', 'grid', 'database',
+              'filter', 'search', 'star', 'pin', 'info', 'check',
+              'warning'].map((icon) => (
+              <option key={icon} value={icon}>{icon}</option>
+            ))}
+          </SelectField>
+          {(column.cellType === 'badge' || column.cellType === 'custom') && (
+            <TextField aria-label={tr('formBuilder.columnBadgeStyles')}
+              placeholder="PAID=#e6f4ea/#137333/check,PENDING=#fef3c7/#92400e/sync"
+              value={Object.entries(column.badgeStyles ?? {})
+                .map(([k, v]) => `${k}=${v.background ?? ''}/${v.color ?? ''}/${v.icon ?? ''}`)
+                .join(',')}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, badgeStyles: Object.fromEntries(
+                    event.target.value.split(',')
+                      .map((pair) => pair.split('='))
+                      .filter((pair) => pair.length === 2
+                        && pair[0].trim())
+                      .map(([k, v]) => {
+                        const [background, color, icon] = v.split('/');
+                        return [k.trim(), {
+                          ...(background?.trim()
+                            ? { background: background.trim() } : {}),
+                          ...(color?.trim()
+                            ? { color: color.trim() } : {}),
+                          ...(icon?.trim()
+                            ? { icon: icon.trim() } : {}),
+                        }];
+                      })) }
+                : c))}  />
+          )}
           {(column.cellType === 'badge' || column.cellType === 'custom') && (
             <TextField aria-label={tr('formBuilder.columnBadgeColor')} placeholder={tr('formBuilder.completionGreen')}
               value={Object.entries(column.badgeColors ?? {})
@@ -6607,14 +6859,26 @@ function ColumnsEditor({ component, onPatch }: {
                       .map(([k, v]) => [k.trim(), v.trim()])) }
                 : c))}  />
           )}
-          {(column.cellType === 'localDate' || column.cellType === 'number'
-            || column.cellType === 'currency') && (
-            <TextField aria-label={tr('formBuilder.columnFormat')} placeholder={tr('formBuilder.dDMMYYYYHHMm')}
-              value={column.format ?? ''}
-              onChange={(event) => setColumns(columns.map((c, i) => i === index
-                ? { ...c, format: event.target.value || undefined }
-                : c))}  />
-          )}
+          {column.cellType === 'localDate' ? (
+            <ColumnFormatFields kind="date" idPrefix={column.name}
+              date={column.date ?? (column.format
+                ? { format: column.format } : undefined)}
+              onDate={(date) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, date, format: undefined } : c))}
+              onNumeric={() => undefined} />
+          ) : null}
+          {(column.cellType === 'number' || column.cellType === 'currency'
+            || column.cellType === 'percent') ? (
+            <ColumnFormatFields kind="numeric" idPrefix={column.name}
+              numeric={column.numeric ?? {
+                kind: column.cellType === 'currency' ? 'currency'
+                  : column.cellType === 'percent' ? 'percent' : 'float',
+              }}
+              onDate={() => undefined}
+              onNumeric={(numeric) => setColumns(columns.map(
+                (c, i) => i === index
+                  ? { ...c, numeric, format: undefined } : c))} />
+          ) : null}
           <SelectField aria-label={tr('formBuilder.columnAlignment')} value={column.align ?? ''}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, align: (event.target.value || undefined) as typeof column.align }
@@ -8146,6 +8410,32 @@ function DatasourceFieldMapping({ datasource, variables, setDatasource }: {
           <option value="endsWith">endsWith — LIKE %x</option>
           <option value="exact">exact — =</option>
         </select>
+      </div>
+      <div className="field">
+        <CheckboxField className="builder-check"
+          label={tr('formBuilder.showBadge')}
+          checked={Boolean(datasource.showBadge)}
+          onChange={(event) => setDatasource({ ...datasource,
+            showBadge: event.target.checked || undefined })} />
+        <TextField aria-label={tr('formBuilder.columnBadgeStyles')}
+          placeholder="PAID=#e6f4ea/#137333/check,PENDING=#fef3c7/#92400e/sync"
+          value={Object.entries(datasource.badgeStyles ?? {})
+            .map(([k, v]) => `${k}=${v.background ?? ''}/${v.color ?? ''}/${v.icon ?? ''}`)
+            .join(',')}
+          onChange={(event) => setDatasource({ ...datasource,
+            badgeStyles: Object.fromEntries(
+              event.target.value.split(',')
+                .map((pair) => pair.split('='))
+                .filter((pair) => pair.length === 2 && pair[0].trim())
+                .map(([k, v]) => {
+                  const [background, color, icon] = v.split('/');
+                  return [k.trim(), {
+                    ...(background?.trim()
+                      ? { background: background.trim() } : {}),
+                    ...(color?.trim() ? { color: color.trim() } : {}),
+                    ...(icon?.trim() ? { icon: icon.trim() } : {}),
+                  }];
+                })) })} />
       </div>
       <div className="grid-2">
         <div className="field">

@@ -289,9 +289,15 @@ export const ALL_COMPONENT_TYPES = [
 
 export function staticOptions(
   ds: Datasource | undefined, locale: Locale,
-): { label: string; value: string }[] {
+): { label: string; value: string;
+  badge?: { background?: string; color?: string; icon?: string } }[] {
   if (!ds || ds.type !== 'static') return [];
-  return ds.options.map((o) => ({ label: resolveLabel(o.label, locale), value: o.value }));
+  return ds.options.map((o) => ({
+    label: resolveLabel(o.label, locale), value: o.value,
+    badge: o.background || o.color || o.icon
+      ? { background: o.background, color: o.color, icon: o.icon }
+      : undefined,
+  }));
 }
 
 export { isEmptyValue };

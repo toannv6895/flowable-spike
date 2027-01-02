@@ -1,4 +1,8 @@
 import { ConditionalRule, PageColumn } from './schema';
+import {
+  formatDateValue, formatNumericValue,
+  type DateColumnConfig, type NumericColumnConfig,
+} from './columnFormat';
 
 export type Row = Record<string, unknown>;
 
@@ -45,35 +49,34 @@ export function renderCellTemplate(template: string, row: Row): string {
     (_m, field: string) => cellText(rowField(row, field)));
 }
 
-export function formatLocalDate(value: unknown, format?: string): string {
+export function formatLocalDate(
+  value: unknown, format?: string, config?: DateColumnConfig,
+): string {
   if (value === null || value === undefined || value === '') return '';
   const date = value instanceof Date ? value : new Date(String(value));
   if (Number.isNaN(date.getTime())) return cellText(value);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const pattern = format && /[DMYHms]/.test(format) ? format : 'DD/MM/YYYY HH:mm';
-  return pattern
-    .replace('YYYY', String(date.getFullYear()))
-    .replace('MM', pad(date.getMonth() + 1))
-    .replace('DD', pad(date.getDate()))
-    .replace('HH', pad(date.getHours()))
-    .replace('mm', pad(date.getMinutes()))
-    .replace('ss', pad(date.getSeconds()));
+  // Legacy không format = ngày giờ; có config/format thì theo mẫu.
+  return formatDateValue(value, config,
+    format ?? (config ? undefined : 'DD/MM/YYYY HH:mm'));
 }
 
 export function formatNumberCell(
-  value: unknown, format?: string, currency = false, locale: 'vi' | 'en' = 'vi',
+  value: unknown, format?: string, currency = false,
+  locale: 'vi' | 'en' = 'vi', config?: NumericColumnConfig,
 ): string {
   const num = typeof value === 'number' ? value : Number(value);
   if (value === null || value === undefined || value === '' || Number.isNaN(num)) {
     return cellText(value);
   }
-  const decimals = format !== undefined && /^\d+$/.test(format)
-    ? Math.min(6, Number(format)) : currency ? 0 : undefined;
-  return new Intl.NumberFormat(locale === 'vi' ? 'vi-VN' : 'en-US', {
-    ...(currency ? { style: 'currency' as const, currency: locale === 'vi' ? 'VND' : 'USD' } : {}),
-    ...(decimals !== undefined
-      ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals } : {}),
-  }).format(num);
+  // Legacy percent preset format '0.0%' vẫn hiện %.
+  const legacyKind = currency ? 'currency' as const
+    : format?.includes('%') ? 'percent' as const : 'float' as const;
+  const legacyDecimals = format?.match(/^0\.(0+)%$/)?.[1].length;
+  return formatNumericValue(value, config, {
+    legacyFormat: legacyDecimals !== undefined
+      ? String(legacyDecimals) : format,
+    legacyKind, locale,
+  });
 }
 
 export function badgeColor(column: PageColumn, value: unknown): string {

@@ -16,7 +16,8 @@ describe('R57 table/chart editor logic', () => {
     expect(money.width).toBe(140);
     expect(columnFormatPreset(money)).toBe('currency');
     const date = applyColumnFormatPreset(col, 'datetime');
-    expect(date.format).toBe('DD/MM/YYYY HH:mm');
+    expect(date.date).toEqual(
+      { format: 'dd/MM/yyyy HH:mm', showTime: true });
     expect(columnFormatPreset(date)).toBe('datetime');
     const status = applyColumnFormatPreset(col, 'status');
     expect(status.cellType).toBe('badge');

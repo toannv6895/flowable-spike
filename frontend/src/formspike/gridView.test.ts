@@ -143,3 +143,27 @@ describe('gridView mergeDisplayRows', () => {
     expect(merged[4].code).toBe('SP-999');
   });
 });
+
+describe('gridView R130 enterprise pipeline', () => {
+  it('multi-sort unit asc rồi qty desc qua buildGridView', () => {
+    const view = buildGridView({
+      rows, keys: ['code', 'unit', 'qty'],
+      sorts: [{ key: 'unit', direction: 'asc' },
+        { key: 'qty', direction: 'desc' }],
+    });
+    // Hộp(SP-001) < Ram(qty 10 SP-010, qty 3 SP-002), rỗng cuối
+    expect(view.visibleIndexes).toEqual([1, 2, 0, 3]);
+  });
+  it('operator between + isNotEmpty qua columnFilters', () => {
+    const between = buildGridView({
+      rows, keys: ['amount'],
+      columnFilters: { amount: { operator: 'between', text: '200000', value2: '600000' } },
+    });
+    expect(between.visibleIndexes).toEqual([0, 1]);
+    const notEmpty = buildGridView({
+      rows, keys: ['unit'],
+      columnFilters: { unit: { operator: 'isNotEmpty' } },
+    });
+    expect(notEmpty.visibleIndexes).toEqual([0, 1, 2]);
+  });
+});

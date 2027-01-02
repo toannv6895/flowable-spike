@@ -3,6 +3,9 @@ import type {
   RecordTypeDef,
   RecordView,
 } from '../../api/recordReports';
+import type {
+  DateColumnConfig, NumericColumnConfig,
+} from '../../formspike/columnFormat';
 
 /**
  * Logic thuần màn báo cáo/in + bản ghi (test không cần server):
@@ -210,6 +213,15 @@ export interface ConfiguredListColumn {
   sortable?: boolean;
   filterable?: boolean;
   hidden?: boolean;
+  headerIcon?: string;
+  badgeStyles?: Record<string, {
+    background?: string; color?: string; icon?: string;
+  }>;
+  badgeColors?: Record<string, string>;
+  /** R138 format cột date/numeric + legacy format string. */
+  format?: string;
+  date?: DateColumnConfig;
+  numeric?: NumericColumnConfig;
 }
 
 /**
@@ -267,7 +279,11 @@ export function searchFilterForFields(
   return clauses.length === 1 ? clauses[0] : { or: clauses };
 }
 
-/** Lọc theo cột filterable: chữ contains, số/ngày/bool/enum eq. */
+/** Lọc theo cột filterable: chữ contains, số/ngày/bool/enum eq.
+ *  R132: giá trị mã hoá `op:value` từ popup lọc typed (GridControl)
+ *  -> clause operator thật của server (eq/ne/lt/lte/gt/gte/in/
+ *  contains/startswith); between tách gte+lte. Giá trị trần giữ
+ *  hành vi legacy. */
 export function columnValueFilters(
   definition: RecordTypeDef,
   values: Record<string, string>,
@@ -275,22 +291,50 @@ export function columnValueFilters(
 ): Record<string, unknown> | null {
   const fields = new Map(definition.fields.map(
     (field) => [field.name, field]));
-  const clauses = Object.entries(values)
-    .filter(([name, value]) => value.trim() !== ""
-      && fields.get(name) != null
-      && (includeSensitive || !fields.get(name)?.sensitive))
-    .map(([name, value]) => {
-      const ref = (fields.get(name)?.typeRef ?? "").toLowerCase();
-      const exact = ["decimal", "integer", "long", "double", "float",
-          "number", "money", "quantity", "date", "datetime",
-          "timestamp", "instant", "date-time", "boolean",
-          "bool", "enum"].includes(ref);
-      return {
-        field: name,
-        op: exact ? "eq" : "contains",
-        value: value.trim(),
-      };
+  const clauses: Record<string, unknown>[] = [];
+  for (const [name, raw] of Object.entries(values)) {
+    const value = raw.trim();
+    if (!value || fields.get(name) == null
+      || (!includeSensitive && fields.get(name)?.sensitive)) continue;
+    const match = /^(contains|startsWith|eq|ne|gt|gte|lt|lte|between|in):([\s\S]*)$/
+      .exec(value);
+    if (match) {
+      const [, operator, operand] = match;
+      if (operator === "between") {
+        const [from, to] = operand.split("..");
+        if (from?.trim()) {
+          clauses.push({ field: name, op: "gte", value: from.trim() });
+        }
+        if (to?.trim()) {
+          clauses.push({ field: name, op: "lte", value: to.trim() });
+        }
+      } else if (operator === "in") {
+        try {
+          const list = JSON.parse(operand) as unknown[];
+          if (Array.isArray(list) && list.length > 0) {
+            clauses.push({ field: name, op: "in", value: list });
+          }
+        } catch { /* operand hỏng: bỏ clause, không gửi rác */ }
+      } else if (operand.trim()) {
+        clauses.push({
+          field: name,
+          op: operator === "startsWith" ? "startswith" : operator,
+          value: operand.trim(),
+        });
+      }
+      continue;
+    }
+    const ref = (fields.get(name)?.typeRef ?? "").toLowerCase();
+    const exact = ["decimal", "integer", "long", "double", "float",
+        "number", "money", "quantity", "date", "datetime",
+        "timestamp", "instant", "date-time", "boolean",
+        "bool", "enum"].includes(ref);
+    clauses.push({
+      field: name,
+      op: exact ? "eq" : "contains",
+      value,
     });
+  }
   if (clauses.length === 0) return null;
   return clauses.length === 1 ? clauses[0] : { and: clauses };
 }

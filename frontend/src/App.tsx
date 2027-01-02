@@ -10,7 +10,7 @@ import {
   visibleAreas as selectVisibleAreas, visibleDesignViews,
   visibleWorkSections, runtimeShellMode, isStudioUser,
 } from './api/rbacPermissions';
-import { DesignShell, UtilityView } from './components/DesignShell';
+import type { UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
 import { EnvironmentBanner } from './components/EnvironmentPanel';
 import {
@@ -40,9 +40,29 @@ import { CanonicalIcon } from './icons';
 import { Btn } from './ui';
 import type { DocumentItem } from './formspike/api';
 
-const WorkPanel = lazy(() =>
-  import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
-);
+// R132 profile: DesignShell kéo toàn bộ editor/model panel vào
+// initial chunk (3,77MB) dù app user chỉ mở Work/grid vài dòng.
+// Lazy như Work/Hub/Inspect: chỉ tải khi vào khu Design.
+const loadDesignShell = () => import('./components/DesignShell')
+  .then((m) => ({ default: m.DesignShell }));
+const DesignShell = lazy(loadDesignShell);
+
+const loadWorkPanel = () => import('./components/WorkPanel')
+  .then((m) => ({ default: m.WorkPanel }));
+const WorkPanel = lazy(loadWorkPanel);
+
+// R132: preload chunk khu vực theo hash ngay khi module load,
+// song song parse main + gọi permissions, thay vì waterfall
+// main -> permissions -> WorkPanel -> WorkspaceAppWork -> grid.
+if (typeof window !== 'undefined') {
+  const hash = window.location.hash;
+  if (hash.startsWith('#/work') || hash.startsWith('#/app')) {
+    void loadWorkPanel();
+  } else if (!hash.startsWith('#/hub')
+    && !hash.startsWith('#/inspect')) {
+    void loadDesignShell();
+  }
+}
 
 const HubShell = lazy(() =>
   import('./components/hub/HubShell').then((m) => ({ default: m.HubShell })),
@@ -569,6 +589,7 @@ export default function App() {
         </Btn>
       )}
       {area === 'design' && visibleAreas.design && !ordinaryUser && (
+        <Suspense fallback={<EditorLoading centered />}>
         <DesignShell identity={identity} utility={designView}
           onUtilityChange={setDesignView}
           onOpenDocument={(item) => {
@@ -578,6 +599,7 @@ export default function App() {
             window.history.replaceState(null, '', WORK_HASH);
             setArea('work');
           }} />
+        </Suspense>
       )}
       {area === 'work' && visibleAreas.work && (
         <Suspense fallback={<EditorLoading centered />}>

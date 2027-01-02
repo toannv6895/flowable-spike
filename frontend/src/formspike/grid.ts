@@ -1,5 +1,8 @@
 import type { FormComponent, GridColumnConfig, GridDirtyIndicatorStyle, GridEditingConfig } from './schema';
 import { resolveLabel, type Locale } from './schema';
+import type {
+  DateColumnConfig, NumericColumnConfig,
+} from './columnFormat';
 
 // Logic thuần cho grid master-detail (subform repeat, display=grid):
 // cột suy từ component con (variable=tên trường, label=tên cột,
@@ -18,6 +21,9 @@ export interface ResolvedGridColumn {
   align?: 'left' | 'center' | 'right';
   total: boolean;
   required: boolean;
+  /** R138 format hiệu dụng: override cột thắng config component. */
+  date?: DateColumnConfig;
+  numeric?: NumericColumnConfig;
   component: FormComponent;
 }
 
@@ -51,7 +57,16 @@ export function resolveGridColumns(
           ?? (child.type === 'number' ? 'right' as const : undefined),
         total: Boolean(over?.total),
         required: Boolean(child.required),
-        component: child,
+        date: over?.date ?? child.dateConfig,
+        numeric: over?.numeric ?? child.numberConfig
+          ?? (child.percent ? { kind: 'percent' as const } : undefined),
+        // Editor ô đọc config từ component: gộp override vào bản
+        // sao để date calendar/number decimals theo cột.
+        component: {
+          ...child,
+          dateConfig: over?.date ?? child.dateConfig,
+          numberConfig: over?.numeric ?? child.numberConfig,
+        },
       };
     });
 }

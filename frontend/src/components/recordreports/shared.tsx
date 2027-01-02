@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Btn } from '../../ui';
-import { CanonicalIcon } from '../../icons';
+import { CanonicalIcon, type CanonicalAction } from '../../icons';
 import { useRecordReportStrings } from './strings';
 
 /** Khung dùng chung cụm báo cáo/in + bản ghi: ít chữ, token sẵn có. */
@@ -105,22 +105,55 @@ export function Notice({ kind, children }: {
   );
 }
 
-export function StatusChip({ status }: { status: string | null }) {
+export interface BadgeStyle {
+  background?: string; color?: string; icon?: string;
+}
+
+/** Mặc định badge enum/status (designer ghi đè bằng badgeStyles):
+ *  checked/paid/approved xanh + tick, pending vàng + sync quay,
+ *  rejected/cancelled/refunded đỏ + x. */
+export function defaultBadgeStyle(status: string): BadgeStyle {
+  const key = status.trim().toUpperCase();
+  if (['PAID', 'APPROVED', 'CHECKED', 'PUBLISHED', 'ACTIVE',
+    'COMPLETED', 'DONE', 'SUCCESS'].includes(key)) {
+    return { background: '#e6f4ea', color: '#137333', icon: 'check' };
+  }
+  if (['PENDING', 'WAITING', 'IN_PROGRESS', 'PROCESSING']
+    .includes(key)) {
+    return { background: '#fef3c7', color: '#92400e', icon: 'sync' };
+  }
+  if (['REJECTED', 'CANCELLED', 'CANCELED', 'REFUNDED', 'FAILED',
+    'ERROR'].includes(key)) {
+    return { background: '#fce8e6', color: '#b3261e', icon: 'x' };
+  }
+  return {};
+}
+
+export function StatusChip({ status, badgeStyle }: {
+  status: string | null;
+  badgeStyle?: BadgeStyle;
+}) {
   const s = useRecordReportStrings();
   if (!status) return null;
   const label = status === 'DRAFT' ? s('draft')
     : status === 'PUBLISHED' ? s('published')
       : status === 'RETIRED' ? s('retired') : status;
+  const style = { ...defaultBadgeStyle(status), ...badgeStyle };
   return (
-    <span style={{
-      display: 'inline-flex', padding: '1px 8px', borderRadius: 999,
+    <span data-status-badge={status} style={{
+      display: 'inline-flex', gap: 4, alignItems: 'center',
+      padding: '1px 8px', borderRadius: 999,
       fontSize: 12, border: '1px solid var(--ds-frame, #8496a1)',
-      color: status === 'PUBLISHED'
-        ? 'var(--ds-success, #157347)' : 'inherit',
-      background: status === 'PUBLISHED'
-        ? 'var(--ds-success-bg, #eef7f1)' : 'transparent',
-      whiteSpace: 'nowrap',
-    }}>{label}</span>
+      color: style.color ?? 'inherit',
+      background: style.background ?? 'transparent',
+      whiteSpace: 'nowrap', fontWeight: 600,
+    }}>
+      {style.icon && (
+        <CanonicalIcon action={style.icon as CanonicalAction}
+          context="status" spin={style.icon === 'sync'} />
+      )}
+      {label}
+    </span>
   );
 }
 
