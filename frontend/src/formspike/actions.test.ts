@@ -3,6 +3,7 @@ import { FormAction, FormComponent } from './schema';
 import {
   applyDefaultValues, componentActions, computeComputedValues,
   detailActionScope, hasButtonPermission, isDetailActionComponent,
+  isDuplicateOutcomeButton,
   OnChangeGuard, runActionChain, safeNavigationUrl,
 } from './actions';
 
@@ -40,6 +41,42 @@ describe('componentActions legacy compatibility', () => {
     })).toEqual([{ kind: 'event', channelKey: 'ch', eventKey: 'ev' }]);
     expect(componentActions({ id: 'b5', type: 'button', label: 'Plain' }))
       .toEqual([]);
+  });
+});
+
+describe('isDuplicateOutcomeButton (R98 duplicate Gửi ticket)', () => {
+  const outcomes = [
+    { value: 'create', primary: true, label: { vi: 'Gửi ticket', en: 'Send ticket' } },
+    { value: 'cancel', ignoreValidation: true, label: { vi: 'Huỷ', en: 'Cancel' } },
+  ];
+
+  it('plain canvas button matching outcome label is duplicate', () => {
+    expect(isDuplicateOutcomeButton(
+      { id: 'f7', type: 'button', label: { vi: 'Gửi ticket', en: 'Send ticket' } },
+      outcomes)).toBe(true);
+    expect(isDuplicateOutcomeButton(
+      { id: 'f8', type: 'button', label: ' send ticket ' }, outcomes)).toBe(true);
+  });
+
+  it('button with its own action is kept', () => {
+    expect(isDuplicateOutcomeButton({
+      id: 'b1', type: 'button', label: 'Gửi ticket',
+      actions: [{ kind: 'assign', targetVariable: 'x', expression: "'1'" }],
+    }, outcomes)).toBe(false);
+    expect(isDuplicateOutcomeButton({
+      id: 'b2', type: 'button', label: 'Gửi ticket',
+      onClick: [{ kind: 'assign', targetVariable: 'x', expression: "'1'" }],
+    }, outcomes)).toBe(false);
+  });
+
+  it('different label, no outcomes, or non-button is kept', () => {
+    expect(isDuplicateOutcomeButton(
+      { id: 'b3', type: 'button', label: 'Tính SLA' }, outcomes)).toBe(false);
+    expect(isDuplicateOutcomeButton(
+      { id: 'b4', type: 'button', label: 'Gửi ticket' }, [])).toBe(false);
+    expect(isDuplicateOutcomeButton(
+      { id: 'b5', type: 'actionButton', label: 'Gửi ticket' },
+      outcomes)).toBe(false);
   });
 });
 

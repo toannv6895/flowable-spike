@@ -2867,6 +2867,12 @@ function FormOverviewPanel({ schema, isPage, onPatch }: {
             </Btn>)}
         </Modal>
       </div>
+      <ActionListEditor label={tr('formBuilder.eventOnLoad')}
+        actions={schema.onLoad ?? []}
+        componentIds={collectComponentIds(schema.components)}
+        onChange={(next) => onPatch({
+          onLoad: next.length ? next : undefined,
+        })} />
     </div>
   );
 }

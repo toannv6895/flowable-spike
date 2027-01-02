@@ -182,6 +182,9 @@ export function normalizeFormDefinition(
       ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
     ...(typeof record.version === 'number'
       ? { version: record.version } : {}),
+    // R100 onLoad cấp form/page: giữ nguyên chuỗi hành động.
+    ...(Array.isArray(record.onLoad) && record.onLoad.length > 0
+      ? { onLoad: record.onLoad as FormSchema['onLoad'] } : {}),
   };
 }
 
@@ -940,5 +943,8 @@ export function normalizeUnifiedPageDefinition(
       ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
     ...(typeof record.version === 'number'
       ? { version: record.version } : {}),
+    // R100 onLoad cấp form/page: giữ nguyên chuỗi hành động.
+    ...(Array.isArray(record.onLoad) && record.onLoad.length > 0
+      ? { onLoad: record.onLoad as FormSchema['onLoad'] } : {}),
   };
 }

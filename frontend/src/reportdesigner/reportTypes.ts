@@ -576,6 +576,10 @@ export type TableProps = {
   groupFooterLabel?: TableFooterLabel;
   /** Master-detail empty master row: HIDE (default) or SHOW. */
   emptyDetailRow?: "HIDE" | "SHOW";
+  /** Hide data rows whose displayed fields are all blank/zero
+   *  (e.g. a seeded blank invoice line). Default false: the row
+   *  prints as authored. */
+  hideEmptyRows?: boolean;
   overflowPolicy?: OverflowPolicy;
   columnGroups?: ColumnGroup[];
   style?: TableStyleProps;
@@ -1008,4 +1012,22 @@ export function rotationCss(
 export const TENANT_FONT_REF = /^tenant:([a-z][a-z0-9-]{2,63})@v([1-9][0-9]*)$/;
 export function isTenantFontRef(family?: string): boolean {
   return !!family && TENANT_FONT_REF.test(family);
+}
+
+/** A table row is "empty" when every displayed field is null,
+ *  blank text, or numeric zero. A row with a name but qty 0 is
+ *  NOT empty. */
+export function isEmptyTableRow(
+  row: Record<string, unknown> | undefined,
+  fieldKeys: string[],
+): boolean {
+  if (!row || !fieldKeys.length) return false;
+  return fieldKeys.every((key) => {
+    const v = row[key];
+    if (v == null) return true;
+    if (typeof v === "number") return v === 0;
+    const text = String(v).trim();
+    return text === "" || text === "0" || text === "0.0"
+      || text === "0.00";
+  });
 }

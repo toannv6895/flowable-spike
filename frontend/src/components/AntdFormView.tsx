@@ -27,7 +27,8 @@ import {
 import {
   applyDefaultValues, componentActions, computeComputedValues,
   flatFormComponents, hasButtonPermission, newSubformRow, OnChangeGuard,
-  detailActionScope, isDetailActionComponent, runActionChain,
+  detailActionScope, isDetailActionComponent, isDuplicateOutcomeButton,
+  runActionChain,
   safeNavigationUrl,
 } from '../formspike/actions';
 import {
@@ -2048,6 +2049,10 @@ function renderComponent(
     case 'userEventListenerButton':
     case 'expressionButton':
     case 'serviceButton':
+      // R98: nút canvas không action trùng nhãn outcome = nút gửi
+      // trùng với footer outcome; ẩn để chỉ còn một nút gửi thật.
+      if (ctx.schema.modelType !== 'page'
+        && isDuplicateOutcomeButton(c, ctx.schema.outcomes)) return null;
       if (!hasButtonPermission(c, ctx.userGroups)) return null;
       return <ActionButtonView ctx={ctx} component={c} scope={scope} />;
     case 'link':
@@ -3085,6 +3090,27 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       };
     }, [executeAction]);
   runActionsRef.current = runActions;
+
+  // R100 onLoad cấp form/page: chạy một lần cho mỗi definition
+  // (key + nội dung chuỗi) sau khi mount, kể cả xem thử trong
+  // designer; sửa chuỗi trong designer thì chạy lại bản mới.
+  const onLoadGuardRef = useRef('');
+  useEffect(() => {
+    const actions = props.schema.onLoad;
+    if (!actions?.length) return;
+    const guardKey = `${props.schema.key}:${JSON.stringify(actions)}`;
+    if (onLoadGuardRef.current === guardKey) return;
+    onLoadGuardRef.current = guardKey;
+    const host: FormComponent = {
+      id: '__onLoad', type: 'button',
+      label: { vi: 'Khi mở', en: 'On load' },
+    };
+    void runActionsRef.current(host, actions).then((result) => {
+      if (!result.ok && result.error) {
+        handlersRef.current?.onApiError?.(result.error);
+      }
+    });
+  }, [props.schema]);
 
   // Nối element bản ghi: chọn dòng ghi selectionVariable (chi
   // tiết/nút kề bên đọc cùng biến tự nạp), events chạy chuỗi

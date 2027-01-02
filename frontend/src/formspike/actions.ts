@@ -1,5 +1,6 @@
 import {
-  FormAction, FormComponent, isDisplayComponent,
+  FormAction, FormComponent, FormOutcome, isDisplayComponent,
+  LocalizedText,
 } from './schema';
 import {
   effectiveComputed, effectiveDefaultValue,
@@ -95,6 +96,38 @@ export function componentActions(component: FormComponent): FormAction[] {
  * masterDetail (cùng tập nút ở cấp form thường). Component còn lại
  * trong detail render chỉ đọc theo dòng đang chọn.
  */
+function labelTexts(label: LocalizedText | undefined): string[] {
+  if (!label) return [];
+  const raw = typeof label === 'string' ? [label] : [label.vi, label.en];
+  return raw
+    .map((text) => text?.trim().toLocaleLowerCase())
+    .filter((text): text is string => Boolean(text));
+}
+
+/**
+ * R98: nút gốc trên canvas không gắn action nào mà nhãn trùng một
+ * outcome của form là nút gửi trùng — outcome ở footer mới là đường
+ * submit thật (validation + outcome value), nút canvas bấm không làm
+ * gì. Renderer ẩn nút canvas này để chỉ còn một nút gửi; nút có
+ * action/onClick/confirm/recordBinding riêng thì giữ nguyên.
+ */
+export function isDuplicateOutcomeButton(
+  component: FormComponent, outcomes: FormOutcome[] | undefined,
+): boolean {
+  if (component.type !== 'button' || !outcomes?.length) return false;
+  if (componentActions(component).length > 0
+    || component.onClick?.length
+    || component.confirm
+    || component.recordBinding
+    || component.planItemDefinitionId !== undefined) {
+    return false;
+  }
+  const own = new Set(labelTexts(component.label));
+  if (own.size === 0) return false;
+  return outcomes.some((outcome) => labelTexts(outcome.label)
+    .some((text) => own.has(text)));
+}
+
 export function isDetailActionComponent(component: FormComponent): boolean {
   return [
     'button', 'actionButton', 'serviceButton', 'expressionButton',

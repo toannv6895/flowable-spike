@@ -35,7 +35,7 @@ import {
 import { formatDecimalPattern } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
-  conditionalStylesOf, lengthMm, rotationCss,
+  conditionalStylesOf, isEmptyTableRow, lengthMm, rotationCss,
   mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
   tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
@@ -1419,7 +1419,16 @@ export default function PagelessViewer({ value, parameters = {},
     // of one group would break the rowspan and orphan the Cộng.
     // All loaded rows render; the cursor still loads more on scroll
     // and the last group is marked incomplete until fully loaded.
-    const visibleIndices = grouped
+    const hideEmpty = real && table?.hideEmptyRows === true;
+    const emptyFieldKeys = (table?.columns ?? [])
+      .map((c) => c.expression?.kind === "FIELD"
+        ? c.expression.ref : undefined)
+      .filter((k): k is string => !!k);
+    const dropEmpty = (indices: number[]) => hideEmpty
+      ? indices.filter((i) => !isEmptyTableRow(
+          tRows[i], emptyFieldKeys))
+      : indices;
+    const visibleIndices = dropEmpty(grouped
       ? (real
         ? Array.from({ length: tRows.length }, (_, i) => i)
         : sampleRows)
@@ -1428,7 +1437,7 @@ export default function PagelessViewer({ value, parameters = {},
           ? Array.from({ length: tRows.length }, (_, i) => i)
           : Array.from({ length: win.end - win.start },
             (_, i) => win.start + i))
-        : sampleRows.slice(win.start, win.end);
+        : sampleRows.slice(win.start, win.end));
     const alignClass = (leaf: typeof leaves[number]) =>
       leaf.numeric ? "num"
         : leaf.align === "CENTER" ? "center"

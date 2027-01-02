@@ -2475,7 +2475,8 @@ public final class ReportDefinitionValidator {
                 Set.of("columns", "repeatHeader", "headerMode",
                         "overflowPolicy", "columnGroups", "style",
                         "rowNumber", "footerMode", "footerLabel",
-                        "groupFooterLabel", "emptyDetailRow", "rows",
+                        "groupFooterLabel", "emptyDetailRow", "hideEmptyRows",
+                        "rows",
                         "widthMode", "engine", "dataset", "groups",
                         "carryForward"),
                 path + ".table", "REPORT_TABLE_PROPS");
@@ -2493,6 +2494,12 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_TABLE_PROPS",
                     path + ".table.emptyDetailRow",
                     "Dòng chi tiết rỗng chỉ nhận ẩn hoặc hiện");
+        }
+        if (table.containsKey("hideEmptyRows")
+                && !(table.get("hideEmptyRows") instanceof Boolean)) {
+            ctx.error("REPORT_TABLE_PROPS",
+                    path + ".table.hideEmptyRows",
+                    "Ẩn dòng không có dữ liệu phải là đúng/sai");
         }
         validateFooterLabel(ctx, table.get("footerLabel"),
                 path + ".table.footerLabel");

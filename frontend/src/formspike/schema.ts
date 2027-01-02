@@ -1964,6 +1964,10 @@ export interface FormSchema {
   allowedGroups?: string[];
   components: FormComponent[];
   outcomes: FormOutcome[];
+  /** R100: chuỗi hành động chạy một lần khi mở form/page (Appsmith
+   *  onPageLoad / SurveyJS onAfterRender): gán mặc định, reload
+   *  datasource, gọi service. Sửa ở panel tổng quan designer. */
+  onLoad?: FormAction[];
   /**
    * Phiên bản ngữ nghĩa biểu thức của định nghĩa (core generic GĐ1):
    * vắng mặt/1 = evaluator v1 cũ (form đang chạy giữ nguyên kết quả),

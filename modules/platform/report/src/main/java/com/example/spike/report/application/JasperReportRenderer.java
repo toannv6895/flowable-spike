@@ -853,6 +853,59 @@ public final class JasperReportRenderer {
                 .toList();
     }
 
+
+    /** hideEmptyRows table property: a row is empty when every
+     *  displayed FIELD column is null, blank, or numeric zero
+     *  (a named row with qty 0 is not empty). Only tables on the
+     *  report dataset filter the shared rows. */
+    private static List<Map<String, Object>> dropEmptyTableRows(
+            Map<String, Object> definition,
+            List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return rows;
+        }
+        java.util.Set<String> fieldKeys = new java.util.LinkedHashSet<>();
+        for (Map<String, Object> band
+                : asMapList(definition.get("bands"))) {
+            for (Map<String, Object> element
+                    : asMapList(band.get("elements"))) {
+                Map<String, Object> table = asMap(element.get("table"));
+                if (!"TABLE".equals(String.valueOf(element.get("type")))
+                        || !Boolean.TRUE.equals(
+                                table.get("hideEmptyRows"))
+                        || table.get("dataset") != null) {
+                    continue;
+                }
+                for (Map<String, Object> column
+                        : asMapList(table.get("columns"))) {
+                    Map<String, Object> expr =
+                            asMap(column.get("expression"));
+                    if ("FIELD".equals(
+                            String.valueOf(expr.get("kind")))) {
+                        fieldKeys.add(String.valueOf(expr.get("ref")));
+                    }
+                }
+            }
+        }
+        if (fieldKeys.isEmpty()) {
+            return rows;
+        }
+        return rows.stream().filter(row -> fieldKeys.stream()
+                .anyMatch(key -> {
+                    Object v = row.get(key);
+                    if (v == null) {
+                        return false;
+                    }
+                    if (v instanceof Number n) {
+                        return n.doubleValue() != 0;
+                    }
+                    String text = String.valueOf(v).trim();
+                    return !text.isEmpty() && !"0".equals(text)
+                            && !"0.0".equals(text)
+                            && !"0.00".equals(text);
+                })).toList();
+    }
+
     private static double lengthMm(Object length) {
         Map<String, Object> map = asMap(length);
         if (!(map.get("value") instanceof Number number)) {
@@ -1349,6 +1402,10 @@ public final class JasperReportRenderer {
         // stable group-first order before profile, totals, catalog
         // aggregates and fill all see the same row sequence.
         rows = ReportGroupMerge.sortedRows(definition, rows);
+        // hideEmptyRows: drop rows whose displayed table fields
+        // are all blank/zero (seeded blank invoice line) before
+        // totals/profile/fill, so STT and sums stay consistent.
+        rows = dropEmptyTableRows(definition, rows);
         // C7-F2: zebra conditional style reads a synthetic row
         // index; REPORT_COUNT is null in that style context.
         if (rows != null && !rows.isEmpty()) {

@@ -1596,6 +1596,11 @@
             "SHOW"
           ]
         },
+        "hideEmptyRows": {
+          "default": false,
+          "description": "Drop rows whose displayed FIELD columns are all null, blank, or numeric zero before totals and fill.",
+          "type": "boolean"
+        },
         "footerLabel": {
           "additionalProperties": false,
           "properties": {

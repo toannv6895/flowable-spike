@@ -2122,6 +2122,7 @@ export default function ReportDesigner({
           : undefined;
         return (
           <span className="rd-text-value" style={{
+            whiteSpace: "pre-line",
             fontWeight: style?.bold ? 700 : undefined,
             fontStyle: style?.italic ? "italic" : undefined,
           }}>
@@ -4163,7 +4164,13 @@ export default function ReportDesigner({
                                 {elementDisplayName(value, element)}:{" "}
                               </span>
                             )}
-                            <span className="rd-element-body">
+                            <span className="rd-element-body" style={{
+                              justifyContent:
+                                (style?.align ?? element.align) === "CENTER"
+                                  ? "center"
+                                  : (style?.align ?? element.align) === "RIGHT"
+                                    ? "flex-end" : "flex-start",
+                            }}>
                               {renderElementBody(element)}
                             </span>
                             {dropElementKey === element.key
@@ -6210,6 +6217,9 @@ export default function ReportDesigner({
                         ...primary.table![labelKey]!, align },
                     })} />
                 )) : null)}
+                {switchRow(t("reportTable.hideEmptyRows"),
+                  primary.table.hideEmptyRows ?? false,
+                  (hideEmptyRows) => patchTable({ hideEmptyRows }))}
                 {propRow(t("reportTable.emptyDetail"), (
                   <Select size="small" className="rd-grow"
                     disabled={locked}
