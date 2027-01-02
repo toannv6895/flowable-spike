@@ -30,6 +30,12 @@ import com.example.spike.eventregistry.application.EventRuntimeService;
  * at-least-once and the receiver must dedup on {@code eventId}
  * (carried in the payload envelope fields below).
  *
+ * <p>Event key: the channel declares which event it carries, so
+ * the runtime is called with no event-key override. The outbox
+ * {@code event_type} (record.transitioned, ...) is not an event
+ * definition key and must not be passed as one; it stays available
+ * in the payload envelope.
+ *
  * <p>Payload mapping: envelope fields ({@code eventId},
  * {@code eventType}, {@code aggregateId}, {@code correlationId},
  * {@code causationId}, {@code executionId}, {@code aggregateVersion},
@@ -73,7 +79,7 @@ public class EventRegistryDeliveryHandler implements EventDeliveryHandler {
         EventRuntimeService.PublishResult result;
         try {
             result = runtime.publishInbound(delivery.tenantId(), channelKey,
-                    delivery.eventType(), payload,
+                    null, payload,
                     delivery.eventId().toString(),
                     RelayConstants.SOURCE_RELAY);
         } catch (EventRegistryException e) {
@@ -104,7 +110,7 @@ public class EventRegistryDeliveryHandler implements EventDeliveryHandler {
             Map<String, Object> payload) {
         try {
             return runtime.sendOutbound(delivery.tenantId(), channelKey,
-                    delivery.eventType(), payload,
+                    null, payload,
                     delivery.eventId().toString(),
                     RelayConstants.SOURCE_RELAY);
         } catch (EventRegistryException e) {

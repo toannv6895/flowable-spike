@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -71,7 +72,7 @@ class EventRegistryDeliveryHandlerTest {
         ArgumentCaptor<Map<String, Object>> payload =
                 ArgumentCaptor.forClass(Map.class);
         verify(runtime).publishInbound(eq("tenant-a"),
-                eq("leaveChannel"), eq("record.transitioned"),
+                eq("leaveChannel"), isNull(),
                 payload.capture(),
                 eq(delivery.eventId().toString()),
                 eq(RelayConstants.SOURCE_RELAY));
@@ -122,7 +123,7 @@ class EventRegistryDeliveryHandlerTest {
         DeliveryContext delivery = delivery("eventRegistry:webhookOut");
         handler.handle(delivery);
         verify(runtime).sendOutbound(eq("tenant-a"), eq("webhookOut"),
-                eq("record.transitioned"), any(),
+                isNull(), any(),
                 eq(delivery.eventId().toString()),
                 eq(RelayConstants.SOURCE_RELAY));
     }
