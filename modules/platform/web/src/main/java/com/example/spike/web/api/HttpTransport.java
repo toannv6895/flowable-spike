@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
 
+import javax.net.ssl.SSLContext;
+
 /**
  * Transport abstraction so REST execution can be tested with an in-process
  * stub where direct TCP is unavailable, and so production can swap in a
@@ -47,6 +49,29 @@ public interface HttpTransport {
                           Map<String, String> headers, String body)
             throws IOException, InterruptedException {
         return send(method, target.uri().toString(), headers, body);
+    }
+
+    /**
+     * Pinned send with caller timeouts and a per-call TLS context
+     * (Service Registry mTLS, Q4). A null timeout means the
+     * transport default; a null {@code sslContext} means JVM
+     * default trust with no client certificate. The default
+     * implementation refuses a non-null context instead of
+     * silently sending without the client certificate
+     * (fail-closed); the production transport overrides it.
+     */
+    default Response send(EgressTarget target, String method,
+                          Map<String, String> headers, String body,
+                          Duration connectTimeout, Duration requestTimeout,
+                          SSLContext sslContext)
+            throws IOException, InterruptedException {
+        if (sslContext != null) {
+            throw new IOException("Transport does not support a "
+                    + "per-call TLS context (mTLS); refusing to send "
+                    + "without the client certificate");
+        }
+        return send(target, method, headers, body,
+                connectTimeout, requestTimeout);
     }
 
     /** Pinned send with caller timeouts (OIDC/directory paths). */

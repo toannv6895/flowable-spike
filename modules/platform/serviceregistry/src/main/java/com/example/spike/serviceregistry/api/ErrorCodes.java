@@ -26,6 +26,9 @@ public final class ErrorCodes {
     public static final String SQL_NOT_ALLOWED = "SQL_NOT_ALLOWED";
     public static final String BEAN_TYPE_INVALID = "BEAN_TYPE_INVALID";
     public static final String OPENAPI_INVALID = "OPENAPI_INVALID";
+    public static final String SERVICE_CIRCUIT_OPEN = "SERVICE_CIRCUIT_OPEN";
+    public static final String MULTIPART_TOO_LARGE = "MULTIPART_TOO_LARGE";
+    public static final String MTLS_CONFIG_INVALID = "MTLS_CONFIG_INVALID";
 
     private ErrorCodes() {
     }

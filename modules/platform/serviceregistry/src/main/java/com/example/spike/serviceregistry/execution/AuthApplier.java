@@ -11,6 +11,7 @@ import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.web.api.HttpConstants;
+import javax.net.ssl.SSLContext;
 import org.springframework.stereotype.Component;
 
 /** Applies a definition's auth profile to outgoing request headers. */
@@ -54,8 +55,63 @@ public class AuthApplier {
                     secretResolver.resolve(context, auth.secretRef()));
             case AuthTypes.OAUTH2 -> headers.put(HttpConstants.AUTHORIZATION,
                     HttpConstants.BEARER_PREFIX + oauth2TokenProvider.token(definition, auth, destinationUrl));
+            case AuthTypes.DIGEST -> {
+                // Challenge-response: no header until the server
+                // answers 401 with WWW-Authenticate; the executor
+                // resends once via digestPassword (RFC 7616, Q4).
+            }
             default -> throw new ServiceRegistryException(ErrorCodes.AUTH_TYPE_UNSUPPORTED, 400,
                     "Unsupported auth type " + auth.type());
         }
+    }
+
+    private SecretContext context(ServiceDefinition definition,
+                                  String destinationUrl) {
+        return SecretContext.tenant(
+                definition.effectiveTenant(),
+                SecretContext.Purpose.SERVICE_AUTH,
+                SecretContext.Destination.fromUrl(destinationUrl));
+    }
+
+    /**
+     * Resolve the Digest password for one challenge response. The
+     * value is hashed by the caller and never logged or echoed.
+     */
+    public String digestPassword(ServiceDefinition definition,
+                                 String destinationUrl) {
+        return secretResolver.resolve(
+                context(definition, destinationUrl),
+                definition.auth().secretRef());
+    }
+
+    /**
+     * Build the per-execution mTLS context from the auth profile's
+     * {@code secret://} references, or {@code null} when the
+     * profile carries no mTLS material (JVM default trust, no
+     * client certificate — the pre-Q4 behavior).
+     */
+    public SSLContext sslContext(ServiceDefinition definition,
+                                 String destinationUrl) {
+        ServiceDefinition.AuthProfile auth = definition.auth();
+        if (auth == null || !auth.hasMtls()) {
+            return null;
+        }
+        SecretContext context = context(definition, destinationUrl);
+        String clientCert = isSet(auth.clientCertRef())
+                ? secretResolver.resolve(context, auth.clientCertRef())
+                : null;
+        String clientCertPassword = isSet(auth.clientCertPasswordRef())
+                ? secretResolver.resolve(context,
+                        auth.clientCertPasswordRef())
+                : null;
+        String caCert = isSet(auth.caCertRef())
+                ? secretResolver.resolve(context, auth.caCertRef())
+                : null;
+        return MtlsContextFactory.build(clientCert,
+                clientCertPassword, caCert);
+    }
+
+    private static boolean isSet(String value) {
+        return value != null && !value.isBlank();
     }
 }

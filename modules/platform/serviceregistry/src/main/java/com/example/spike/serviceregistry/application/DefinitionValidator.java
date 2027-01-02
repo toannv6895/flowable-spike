@@ -61,6 +61,15 @@ public class DefinitionValidator {
             validateTenantSecretRef(
                     definition.auth().clientSecretRef(),
                     "auth.clientSecretRef");
+            validateTenantSecretRef(definition.auth().clientCertRef(),
+                    "auth.clientCertRef");
+            validateTenantSecretRef(
+                    definition.auth().clientCertPasswordRef(),
+                    "auth.clientCertPasswordRef");
+            validateTenantSecretRef(definition.auth().caCertRef(),
+                    "auth.caCertRef");
+            validateDigest(definition);
+            validateMtls(definition);
             validateOAuthClientKey(definition.auth());
         }
         definition.operations().forEach((opKey, op) -> {
@@ -73,6 +82,8 @@ public class DefinitionValidator {
                 op.headers().forEach((name, value) ->
                         validateHeader(opKey, name, value));
             }
+            validateResilience(opKey, op.resilience());
+            validateMultipart(opKey, op.multipart());
         });
     }
 
@@ -211,6 +222,119 @@ public class DefinitionValidator {
                 throw invalid(field + " must not embed credentials "
                         + "(userinfo); use the auth profile secretRef");
             }
+        }
+    }
+
+    /** Q4: DIGEST needs a username and a secret:// password. */
+    private void validateDigest(ServiceDefinition definition) {
+        ServiceDefinition.AuthProfile auth = definition.auth();
+        if (!"DIGEST".equalsIgnoreCase(
+                auth.type() == null ? "" : auth.type())) {
+            return;
+        }
+        if (!isSet(auth.username()) || !isSet(auth.secretRef())) {
+            throw invalid("auth type DIGEST requires auth.username "
+                    + "and auth.secretRef (secret://<name>)");
+        }
+    }
+
+    /** Q4: mTLS material only over https; cert needs its password ref pairing checked at runtime. */
+    private void validateMtls(ServiceDefinition definition) {
+        ServiceDefinition.AuthProfile auth = definition.auth();
+        if (!auth.hasMtls()) {
+            return;
+        }
+        String baseUrl = definition.baseUrl();
+        if (baseUrl == null
+                || !baseUrl.trim().toLowerCase(Locale.ROOT)
+                        .startsWith("https://")) {
+            throw invalid("mTLS references (auth.clientCertRef / "
+                    + "auth.caCertRef) require an https baseUrl");
+        }
+    }
+
+    /** Q4: resilience ranges; caps mirror the executor ceilings. */
+    private void validateResilience(String opKey,
+            ServiceDefinition.ResiliencePolicy policy) {
+        if (policy == null) {
+            return;
+        }
+        requireRange(opKey, "resilience.maxAttempts",
+                policy.maxAttempts(), 1, 5);
+        requireRange(opKey, "resilience.initialBackoffMs",
+                policy.initialBackoffMs(), 0, 60_000);
+        requireRange(opKey, "resilience.maxBackoffMs",
+                policy.maxBackoffMs(), 0, 300_000);
+        requireRange(opKey, "resilience.connectTimeoutMs",
+                policy.connectTimeoutMs(), 100, 30_000);
+        requireRange(opKey, "resilience.requestTimeoutMs",
+                policy.requestTimeoutMs(), 100, 120_000);
+        if (policy.backoffMultiplier() != null
+                && (policy.backoffMultiplier() < 1.0
+                        || policy.backoffMultiplier() > 10.0)) {
+            throw invalid("resilience.backoffMultiplier in operation "
+                    + opKey + " must be between 1 and 10");
+        }
+        if (policy.retryOnStatus() != null) {
+            for (Integer status : policy.retryOnStatus()) {
+                if (status == null || status < 400 || status > 599) {
+                    throw invalid("resilience.retryOnStatus in "
+                            + "operation " + opKey
+                            + " must contain HTTP error statuses");
+                }
+            }
+        }
+        ServiceDefinition.CircuitBreakerPolicy breaker =
+                policy.circuitBreaker();
+        if (breaker != null) {
+            requireRange(opKey,
+                    "resilience.circuitBreaker.failureThreshold",
+                    breaker.failureThreshold(), 1, 100);
+            requireRange(opKey,
+                    "resilience.circuitBreaker.openDurationMs",
+                    breaker.openDurationMs(), 100, 3_600_000);
+            requireRange(opKey,
+                    "resilience.circuitBreaker.halfOpenPermittedCalls",
+                    breaker.halfOpenPermittedCalls(), 1, 10);
+        }
+    }
+
+    /** Q4: multipart parts and size cap (hard ceiling 64 MiB). */
+    private void validateMultipart(String opKey,
+            ServiceDefinition.MultipartSpec spec) {
+        if (spec == null) {
+            return;
+        }
+        if (spec.parts() == null || spec.parts().isEmpty()) {
+            throw invalid("multipart.parts in operation " + opKey
+                    + " must contain at least one part");
+        }
+        requireRange(opKey, "multipart.maxTotalBytes",
+                spec.maxTotalBytes(), 1, 64L * 1024 * 1024);
+        for (ServiceDefinition.MultipartPart part : spec.parts()) {
+            if (!isSet(part.name())
+                    || part.name().matches(".*[\"\\r\\n].*")) {
+                throw invalid("multipart part name in operation "
+                        + opKey + " is required and must not contain "
+                        + "quotes or line breaks");
+            }
+            String encoding = part.contentEncoding();
+            if (encoding != null && !encoding.isBlank()
+                    && !"TEXT".equalsIgnoreCase(encoding)
+                    && !"BASE64".equalsIgnoreCase(encoding)) {
+                throw invalid("multipart part '" + part.name()
+                        + "' contentEncoding in operation " + opKey
+                        + " must be TEXT or BASE64");
+            }
+        }
+    }
+
+    private void requireRange(String opKey, String field, Number value,
+                              long min, long max) {
+        if (value != null
+                && (value.longValue() < min || value.longValue() > max)) {
+            throw invalid(field + " in operation " + opKey
+                    + " must be between " + min + " and " + max);
         }
     }
 

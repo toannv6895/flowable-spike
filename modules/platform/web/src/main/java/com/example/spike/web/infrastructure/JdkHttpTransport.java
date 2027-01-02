@@ -85,16 +85,30 @@ public class JdkHttpTransport implements HttpTransport {
                          Map<String, String> headers, String body,
                          Duration connectTimeout,
                          Duration requestTimeout) throws IOException {
+        return send(target, method, headers, body,
+                connectTimeout, requestTimeout, null);
+    }
+
+    @Override
+    public Response send(EgressTarget target, String method,
+                         Map<String, String> headers, String body,
+                         Duration connectTimeout,
+                         Duration requestTimeout,
+                         SSLContext perCallSslContext) throws IOException {
         target.claim();
         PinnedHttpSender.Result result = PinnedHttpSender.send(
                 target.uri(), target.host(), target.pinnedAddresses(),
                 target.checkedAt(), method, headers, body,
                 Map.of(HttpConstants.ACCEPT,
                         HttpConstants.APPLICATION_JSON),
-                connectTimeout, requestTimeout, maxResponseBytes,
-                sslContext);
-        // Response headers stay dropped, as before pinning
-        // (callers that need them use their own transport).
-        return new Response(result.status(), result.body());
+                connectTimeout == null ? CONNECT_TIMEOUT : connectTimeout,
+                requestTimeout == null ? REQUEST_TIMEOUT : requestTimeout,
+                maxResponseBytes,
+                perCallSslContext == null ? sslContext
+                        : perCallSslContext);
+        // Q4: response headers are returned (Digest auth needs
+        // WWW-Authenticate); additive for existing callers.
+        return new Response(result.status(), result.body(),
+                result.headers());
     }
 }
