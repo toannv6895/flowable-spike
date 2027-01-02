@@ -1,6 +1,8 @@
 package com.example.spike.eventregistry.relay;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -10,6 +12,7 @@ import org.springframework.stereotype.Service;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.kernel.error.ApiException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -47,17 +50,63 @@ public class EventDeliveryOpsService {
 
     private final EventDeliveryRepository repository;
     private final AuditTrail auditTrail;
+    private final ObjectProvider<EventOutboxRelay> relayProvider;
 
     @Autowired
     public EventDeliveryOpsService(EventDeliveryRepository repository,
-                                   AuditTrail auditTrail) {
+                                   AuditTrail auditTrail,
+                                   ObjectProvider<EventOutboxRelay>
+                                           relayProvider) {
         this.repository = repository;
         this.auditTrail = auditTrail;
+        this.relayProvider = relayProvider;
     }
 
     /** Test constructor: no unified audit sink. */
     public EventDeliveryOpsService(EventDeliveryRepository repository) {
-        this(repository, null);
+        this(repository, null, null);
+    }
+
+    /** Pause this tenant only; other tenants keep flowing (Q5). */
+    public void pause(String tenantId, String actorId, String reason) {
+        repository.setPaused(tenantId, true, actorId, reason);
+        LOG.info("Event relay pause tenant={} actor={} reason={}",
+                tenantId, actorId, reason);
+        audit(tenantId, "event.relay.pause", actorId, tenantId,
+                "reason=" + reason);
+    }
+
+    public void resume(String tenantId, String actorId, String reason) {
+        repository.setPaused(tenantId, false, actorId, reason);
+        LOG.info("Event relay resume tenant={} actor={} reason={}",
+                tenantId, actorId, reason);
+        audit(tenantId, "event.relay.resume", actorId, tenantId,
+                "reason=" + reason);
+    }
+
+    /** Real DB numbers for the caller tenant plus instance counters. */
+    public Map<String, Object> status(String tenantId) {
+        Map<String, Object> status = new LinkedHashMap<>();
+        EventOutboxRelay relay = relayProvider == null ? null
+                : relayProvider.getIfAvailable();
+        status.put("enabled", relay != null && relay.isEnabled());
+        status.put("paused", repository.isPaused(tenantId));
+        status.put("tenantId", tenantId);
+        Map<String, Long> byStatus = repository.countByStatus(tenantId);
+        status.put("byStatus", byStatus);
+        status.put("pending",
+                byStatus.getOrDefault(RelayConstants.PENDING, 0L));
+        status.put("failed",
+                byStatus.getOrDefault(RelayConstants.FAILED, 0L));
+        status.put("delivered",
+                byStatus.getOrDefault(RelayConstants.SENT, 0L));
+        status.put("oldestPendingAgeSeconds",
+                repository.oldestPendingAgeSeconds(tenantId));
+        if (relay != null) {
+            status.put("instanceSentTotal", relay.sentTotal());
+            status.put("instanceFailedTotal", relay.failedTotal());
+        }
+        return status;
     }
 
     /** DLQ/ops list for one tenant (Q5); never cross-tenant. */

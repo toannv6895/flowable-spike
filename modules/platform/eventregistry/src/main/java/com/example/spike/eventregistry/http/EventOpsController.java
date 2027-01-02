@@ -112,6 +112,48 @@ public class EventOpsController {
         return body;
     }
 
+    @PostMapping(ApiPaths.OPS_RELAY_PAUSE)
+    public Map<String, Object> pause(
+            @RequestBody(required = false) OpsRequest request,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireOps(user, tenant, groups);
+        opsService.pause(identity.effectiveTenant(), identity.userId(),
+                request == null ? null : request.reason());
+        return opsService.status(identity.effectiveTenant());
+    }
+
+    @PostMapping(ApiPaths.OPS_RELAY_RESUME)
+    public Map<String, Object> resume(
+            @RequestBody(required = false) OpsRequest request,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireOps(user, tenant, groups);
+        opsService.resume(identity.effectiveTenant(), identity.userId(),
+                request == null ? null : request.reason());
+        return opsService.status(identity.effectiveTenant());
+    }
+
+    @GetMapping(ApiPaths.OPS_RELAY_STATUS)
+    public Map<String, Object> status(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = requireOps(user, tenant, groups);
+        return opsService.status(identity.effectiveTenant());
+    }
+
     static Map<String, Object> deliveryView(
             EventDeliveryRepository.DeliveryRow row) {
         Map<String, Object> view = new LinkedHashMap<>();

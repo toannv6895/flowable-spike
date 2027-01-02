@@ -185,6 +185,18 @@ public class EventOutboxRelay {
         return seconds + jitter;
     }
 
+    public boolean isEnabled() {
+        return properties.isEnabled();
+    }
+
+    public long sentTotal() {
+        return sentTotal.get();
+    }
+
+    public long failedTotal() {
+        return failedTotal.get();
+    }
+
     /** Ops snapshot: counters plus live queue shape. */
     public Map<String, Object> metrics() {
         return Map.of(

@@ -88,6 +88,10 @@ public class EventDeliveryRepository {
                       from event_delivery c
                      where c.status = 'PENDING'
                        and c.next_attempt_at <= now()
+                       and not exists (
+                               select 1 from event_relay_pause pz
+                                where pz.tenant_id = c.tenant_id
+                                  and pz.paused)
                        and (c.ordering_key is null or not exists (
                                select 1 from event_delivery p
                                 where p.tenant_id = c.tenant_id
@@ -287,6 +291,59 @@ public class EventDeliveryRepository {
                     -1)
                   from event_delivery where status = 'PENDING'
                 """, Long.class);
+        return age == null ? -1 : age;
+    }
+
+    /** Pause/resume one tenant (Q5, V94 table). */
+    public void setPaused(String tenantId, boolean paused,
+                          String actorId, String reason) {
+        jdbc.update("""
+                insert into event_relay_pause
+                    (tenant_id, paused, updated_by, reason, updated_at)
+                values (?, ?, ?, ?, now())
+                on conflict (tenant_id) do update
+                    set paused = excluded.paused,
+                        updated_by = excluded.updated_by,
+                        reason = excluded.reason,
+                        updated_at = now()
+                """, tenantId, paused, actorId, truncate(reason));
+    }
+
+    public boolean isPaused(String tenantId) {
+        Boolean paused = jdbc.queryForObject("""
+                select coalesce(
+                    (select paused from event_relay_pause
+                      where tenant_id = ?), false)
+                """, Boolean.class, tenantId);
+        return Boolean.TRUE.equals(paused);
+    }
+
+    public long pausedTenantCount() {
+        Long n = jdbc.queryForObject(
+                "select count(*) from event_relay_pause where paused",
+                Long.class);
+        return n == null ? 0 : n;
+    }
+
+    /** Tenant-scoped counts for ops status (Q5). */
+    public Map<String, Long> countByStatus(String tenantId) {
+        Map<String, Long> counts = new java.util.LinkedHashMap<>();
+        jdbc.query("select status, count(*) as n from event_delivery"
+                + " where tenant_id = ? group by status",
+                rs -> {
+                    counts.put(rs.getString("status"), rs.getLong("n"));
+                }, tenantId);
+        return counts;
+    }
+
+    public long oldestPendingAgeSeconds(String tenantId) {
+        Long age = jdbc.queryForObject("""
+                select coalesce(
+                    extract(epoch from now() - min(created_at))::bigint,
+                    -1)
+                  from event_delivery
+                 where status = 'PENDING' and tenant_id = ?
+                """, Long.class, tenantId);
         return age == null ? -1 : age;
     }
 

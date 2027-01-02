@@ -375,4 +375,89 @@ class Q5RelayBrokerPgTest {
                 + seeded.deliveryId() + " skippedId="
                 + poison.deliveryId());
     }
+
+    @Test
+    void pauseStopsTenantResumeSendsStatusHealthMetrics()
+            throws Exception {
+        deployEvent();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String topic = "q5-pause-kafka-" + suffix;
+        channelService.deploy(TENANT,
+                channel("q5PauseKafkaIn" + suffix, "inbound", "kafka",
+                        topic, Map.of("concurrency", "1",
+                                "groupId", "q5-pause-" + suffix)));
+        channelService.deploy(TENANT,
+                channel("q5PauseKafkaOut" + suffix, "outbound", "kafka",
+                        topic, Map.of("recordKeyField", "loanId")));
+        String loanId = "L-Q5PAUSE-" + UUID.randomUUID();
+        Seeded seeded = seedDelivery(
+                "eventRegistry:q5PauseKafkaOut" + suffix, loanId);
+
+        // Pause tenant: relay khong claim, message nam PENDING.
+        mockMvc.perform(post("/api/event-registry/ops/relay/pause")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"maintenance q5\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paused").value(true))
+                .andExpect(jsonPath("$.enabled").value(true));
+        relay.runOnce();
+        assertThat(deliveryStatus(seeded.deliveryId()))
+                .isEqualTo("PENDING");
+
+        // Status so that + 403 khi thieu quyen.
+        mockMvc.perform(get("/api/event-registry/ops/relay/status")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-events"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paused").value(true))
+                .andExpect(jsonPath("$.pending").isNumber())
+                .andExpect(jsonPath("$.failed").isNumber())
+                .andExpect(jsonPath("$.delivered").isNumber());
+        mockMvc.perform(get("/api/event-registry/ops/relay/status")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-forms"))
+                .andExpect(status().isForbidden());
+
+        // Health indicator UP + metrics gauge co so that.
+        var health = (org.springframework.boot.health.contributor
+                .HealthIndicator) context.getBean(
+                        "eventRelayHealthIndicator");
+        assertThat(health.health().getStatus().getCode())
+                .isEqualTo("UP");
+        assertThat(health.health().getDetails())
+                .containsEntry("enabled", true);
+        var meters = context.getBean(
+                io.micrometer.core.instrument.MeterRegistry.class);
+        assertThat(meters.find("event_relay_deliveries")
+                .tag("status", "PENDING").gauge()).isNotNull();
+        assertThat(meters.find("event_relay_paused_tenants").gauge()
+                .value()).isGreaterThanOrEqualTo(1.0);
+
+        // Resume: gui tiep qua broker.
+        mockMvc.perform(post("/api/event-registry/ops/relay/resume")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"done q5\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paused").value(false));
+        relay.runOnce();
+        assertThat(deliveryStatus(seeded.deliveryId())).isEqualTo("SENT");
+        awaitBrokerReceived(loanId);
+        Long pauseAudit = jdbc.queryForObject("""
+                select count(*) from unified_audit
+                 where tenant_id = ? and actor = 'q5-ops'
+                   and action in ('event.relay.pause',
+                                  'event.relay.resume')
+                """, Long.class, TENANT);
+        assertThat(pauseAudit).isGreaterThanOrEqualTo(2);
+        System.out.println("Q5-PAUSE-EVIDENCE deliveryId="
+                + seeded.deliveryId() + " loanId=" + loanId);
+    }
 }

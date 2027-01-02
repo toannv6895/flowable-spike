@@ -2,6 +2,12 @@ package com.example.spike;
 
 import com.example.spike.audit.application.AuditFailureMonitor;
 import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.eventregistry.relay.EventDeliveryRepository;
+import com.example.spike.eventregistry.relay.EventOutboxRelay;
+import com.example.spike.eventregistry.relay.RelayConstants;
+import io.micrometer.core.instrument.Gauge;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
@@ -56,6 +62,94 @@ public class ObservabilityConfig {
                         + "(warn inventory / enforce denials; list "
                         + "endpoints count once per request)")
                 .register(registry);
+    }
+
+    /**
+     * Q5: event relay queue shape as Prometheus gauges (real DB
+     * counts, all tenants) plus instance sent/failed counters and
+     * paused-tenant count. A missing relay table (dev H2, relay
+     * off) yields NaN gauges instead of breaking the scrape.
+     */
+    @Bean
+    MeterBinder eventRelayMeterBinder(
+            EventDeliveryRepository deliveries,
+            EventOutboxRelay relay) {
+        return (MeterRegistry registry) -> {
+            for (String status : java.util.List.of(
+                    RelayConstants.PENDING, RelayConstants.SENDING,
+                    RelayConstants.SENT, RelayConstants.FAILED,
+                    RelayConstants.SKIPPED)) {
+                Gauge.builder("event_relay_deliveries", deliveries,
+                                repo -> countOrNan(repo, status))
+                        .tag("status", status)
+                        .description("Event relay deliveries by status")
+                        .register(registry);
+            }
+            Gauge.builder("event_relay_paused_tenants", deliveries,
+                            repo -> {
+                                try {
+                                    return repo.pausedTenantCount();
+                                } catch (RuntimeException e) {
+                                    return Double.NaN;
+                                }
+                            })
+                    .description("Tenants with relay paused")
+                    .register(registry);
+            FunctionCounter.builder("event_relay_sent", relay,
+                            EventOutboxRelay::sentTotal)
+                    .description("Deliveries sent by this instance")
+                    .register(registry);
+            FunctionCounter.builder("event_relay_failed", relay,
+                            EventOutboxRelay::failedTotal)
+                    .description("Deliveries failed by this instance")
+                    .register(registry);
+        };
+    }
+
+    private static double countOrNan(EventDeliveryRepository repo,
+                                     String status) {
+        try {
+            return repo.countByStatus().getOrDefault(status, 0L);
+        } catch (RuntimeException e) {
+            return Double.NaN;
+        }
+    }
+
+    /**
+     * Q5: relay health. Disabled is UP (deliberate off, not an
+     * outage); enabled but the delivery table unreachable is DOWN;
+     * otherwise UP with pending/failed/paused detail. Not in the
+     * readiness group: relay lag must not pull the task from LB.
+     */
+    @Bean
+    HealthIndicator eventRelayHealthIndicator(
+            EventDeliveryRepository deliveries,
+            EventOutboxRelay relay) {
+        return () -> {
+            if (!relay.isEnabled()) {
+                return Health.up()
+                        .withDetail("enabled", false)
+                        .build();
+            }
+            try {
+                var byStatus = deliveries.countByStatus();
+                return Health.up()
+                        .withDetail("enabled", true)
+                        .withDetail("pending", byStatus.getOrDefault(
+                                RelayConstants.PENDING, 0L))
+                        .withDetail("failed", byStatus.getOrDefault(
+                                RelayConstants.FAILED, 0L))
+                        .withDetail("pausedTenants",
+                                deliveries.pausedTenantCount())
+                        .withDetail("oldestPendingAgeSeconds",
+                                deliveries.oldestPendingAgeSeconds())
+                        .build();
+            } catch (RuntimeException e) {
+                return Health.down(e)
+                        .withDetail("enabled", true)
+                        .build();
+            }
+        };
     }
 
     @Bean

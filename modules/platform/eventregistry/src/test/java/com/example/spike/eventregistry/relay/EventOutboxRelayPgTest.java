@@ -79,6 +79,12 @@ class EventOutboxRelayPgTest {
             }
             st.execute("create table relay_test_effect ("
                     + "event_id uuid primary key, note text)");
+            // Mirror V94 pause table (claim excludes paused tenants).
+            st.execute("create table event_relay_pause ("
+                    + "tenant_id text primary key,"
+                    + " paused boolean not null default false,"
+                    + " updated_by text, reason text,"
+                    + " updated_at timestamptz not null default now())");
         }
         jdbc = new JdbcTemplate(ds);
         repository = new EventDeliveryRepository(jdbc);
