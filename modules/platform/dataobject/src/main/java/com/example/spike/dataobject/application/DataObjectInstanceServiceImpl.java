@@ -17,6 +17,7 @@ import com.example.spike.dataobject.api.DataObjectDefinition;
 import com.example.spike.dataobject.api.DataObjectException;
 import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.dataobject.api.ErrorCodes;
+import com.example.spike.dataobject.api.InstanceEgressScope;
 import com.example.spike.dataobject.infrastructure.persistence.AuditLogEntity;
 import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanceEntity;
 import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanceRepository;
@@ -28,6 +29,8 @@ import com.example.spike.serviceregistry.api.ServiceExecutionService;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -235,37 +238,47 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     @Override
     public DataObjectInstance create(String definitionKey, JsonNode data) {
         return routed("instance.create", definitionKey, true, routing -> {
+            DataObjectInstance created;
             if (routing.record()) {
                 checkAllowed(routing.definition());
                 JsonNode prepared = validateData(routing.tenant(),
                         routing.definition(), data, null);
-                return recordAdapter.create(routing.tenant(), routing.definition(),
-                        prepared);
+                created = recordAdapter.create(routing.tenant(),
+                        routing.definition(), prepared);
+            } else {
+                created = legacyCreate(definitionKey, data);
             }
-            return legacyCreate(definitionKey, data);
+            return maskIfEgress(routing, created);
         });
     }
 
     @Override
     public DataObjectInstance get(String definitionKey, Long id) {
         return routed("instance.get", definitionKey, false, routing -> {
+            DataObjectInstance found;
             if (routing.record()) {
                 checkAllowed(routing.definition());
-                return recordAdapter.get(routing.tenant(), routing.definition(), id);
+                found = recordAdapter.get(routing.tenant(),
+                        routing.definition(), id);
+            } else {
+                found = legacyGet(definitionKey, id);
             }
-            return legacyGet(definitionKey, id);
+            return maskIfEgress(routing, found);
         });
     }
 
     @Override
     public DataObjectInstance lookup(String definitionKey, String externalId) {
         return routed("instance.lookup", definitionKey, false, routing -> {
+            DataObjectInstance found;
             if (routing.record()) {
                 checkAllowed(routing.definition());
-                return recordAdapter.lookup(routing.tenant(), routing.definition(),
-                        externalId);
+                found = recordAdapter.lookup(routing.tenant(),
+                        routing.definition(), externalId);
+            } else {
+                found = legacyLookup(definitionKey, externalId);
             }
-            return legacyLookup(definitionKey, externalId);
+            return maskIfEgress(routing, found);
         });
     }
 
@@ -274,23 +287,46 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                                           Map<String, String> filters, int page,
                                           int size) {
         return routed("instance.search", definitionKey, false, routing -> {
+            if (egressMasked()) {
+                Taint taint = taintFor(routing.tenant(),
+                        routing.definition());
+                if (taint.maskAll() || !taint.masked().isEmpty()) {
+                    return egressSearch(routing, definitionKey, query,
+                            filters, page, size, taint);
+                }
+            }
+            DataObjectInstance.Page result;
             if (routing.record()) {
                 checkAllowed(routing.definition());
-                return recordAdapter.search(routing.tenant(), routing.definition(),
-                        query, filters, page, size);
+                result = recordAdapter.search(routing.tenant(),
+                        routing.definition(), query, filters, page, size);
+            } else {
+                result = legacySearch(definitionKey, query, filters, page,
+                        size);
             }
-            return legacySearch(definitionKey, query, filters, page, size);
+            return maskPageIfEgress(routing, result);
         });
     }
 
     @Override
     public List<DataObjectInstance> listAll(String definitionKey) {
         return routed("instance.listAll", definitionKey, false, routing -> {
+            List<DataObjectInstance> all;
             if (routing.record()) {
                 checkAllowed(routing.definition());
-                return recordAdapter.listAll(routing.tenant(), routing.definition());
+                all = recordAdapter.listAll(routing.tenant(),
+                        routing.definition());
+            } else {
+                all = legacyListAll(definitionKey);
             }
-            return legacyListAll(definitionKey);
+            if (!egressMasked()) {
+                return all;
+            }
+            Taint taint = taintFor(routing.tenant(), routing.definition());
+            return all.stream()
+                    .map(instance -> maskInstance(routing.definition(),
+                            taint, instance))
+                    .toList();
         });
     }
 
@@ -298,14 +334,18 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     @Override
     public DataObjectInstance update(String definitionKey, Long id, JsonNode data) {
         return routed("instance.update", definitionKey, true, routing -> {
+            JsonNode effective = preserveTaintedOnUpdate(routing, id, data);
+            DataObjectInstance updated;
             if (routing.record()) {
                 checkAllowed(routing.definition());
                 JsonNode prepared = validateData(routing.tenant(),
-                        routing.definition(), data, id);
-                return recordAdapter.update(routing.tenant(), routing.definition(),
-                        id, prepared);
+                        routing.definition(), effective, id);
+                updated = recordAdapter.update(routing.tenant(),
+                        routing.definition(), id, prepared);
+            } else {
+                updated = legacyUpdate(definitionKey, id, effective);
             }
-            return legacyUpdate(definitionKey, id, data);
+            return maskIfEgress(routing, updated);
         });
     }
 
@@ -316,16 +356,21 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                                              int expectedVersion) {
         return routed("instance.updateExpected", definitionKey, true,
                 routing -> {
+                    JsonNode effective = preserveTaintedOnUpdate(routing,
+                            id, data);
+                    DataObjectInstance updated;
                     if (routing.record()) {
                         checkAllowed(routing.definition());
                         JsonNode prepared = validateData(routing.tenant(),
-                                routing.definition(), data, id);
-                        return recordAdapter.updateExpected(routing.tenant(),
-                                routing.definition(), id, prepared,
-                                expectedVersion);
+                                routing.definition(), effective, id);
+                        updated = recordAdapter.updateExpected(
+                                routing.tenant(), routing.definition(), id,
+                                prepared, expectedVersion);
+                    } else {
+                        updated = legacyUpdateExpected(definitionKey, id,
+                                effective, expectedVersion);
                     }
-                    return legacyUpdateExpected(definitionKey, id, data,
-                            expectedVersion);
+                    return maskIfEgress(routing, updated);
                 });
     }
 
@@ -506,7 +551,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         } else {
             // Q2: filter/keyword/page in the database, not in memory.
             return legacySearchSql(tenant, definitionKey, query, filters,
-                    pageIndex, pageSize);
+                    pageIndex, pageSize, null);
         }
         int from = Math.min(pageIndex * pageSize, all.size());
         int to = Math.min(from + pageSize, all.size());
@@ -673,6 +718,267 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     }
 
 
+
+    // ---------- QA Q2 vong 3: egress mask sensitive/taint ----------
+
+    static final String UNMASK_GROUP = "data-steward";
+    static final String MASK = "***";
+
+    /** masked = truong taint; maskAll = dictionary khai nhung khong
+     *  giai duoc (fail-closed); visibleFields = field khong mask. */
+    private record Taint(java.util.Set<String> masked, boolean maskAll,
+                         List<String> visibleFields) {
+    }
+
+    @Override
+    public java.util.Set<String> taintedFieldNames(
+            String tenantId, DataObjectDefinition definition,
+            java.util.Set<String> groups) {
+        if (groups != null && groups.contains(UNMASK_GROUP)) {
+            return java.util.Set.of();
+        }
+        Taint taint = taintFor(tenantId, definition);
+        return taint.maskAll() ? null : taint.masked();
+    }
+
+    private boolean steward() {
+        var principal = userContext.get();
+        return principal != null && principal.groups() != null
+                && principal.groups().contains(UNMASK_GROUP);
+    }
+
+    private boolean egressMasked() {
+        return InstanceEgressScope.active() && !steward();
+    }
+
+    private Taint taintFor(String tenant, DataObjectDefinition definition) {
+        if (definition.dictionaryKey() == null
+                || definition.dictionaryKey().isBlank()
+                || definition.typeName() == null
+                || definition.typeName().isBlank()) {
+            return new Taint(java.util.Set.of(), false, List.of());
+        }
+        try {
+            var dictionary = dictionaryService.getRequired(tenant,
+                    definition.dictionaryKey());
+            var type = dictionary.type(definition.typeName());
+            if (type == null) {
+                return new Taint(java.util.Set.of(), true, List.of());
+            }
+            java.util.Set<String> masked = type.taintedFieldNames(dictionary);
+            List<String> visible = type.safeFields().stream()
+                    .map(field -> field.name())
+                    .filter(name -> name != null && !masked.contains(name))
+                    .toList();
+            return new Taint(masked, false, visible);
+        } catch (RuntimeException e) {
+            // Dictionary khai trong definition nhung khong doc duoc:
+            // khong chung minh duoc field nao sach -> mask tat ca
+            // (fail-closed), steward van thay day du.
+            LOG.warn("egress mask fail-closed {}/{}: {}", tenant,
+                    definition.key(), e.getMessage());
+            return new Taint(java.util.Set.of(), true, List.of());
+        }
+    }
+
+    private DataObjectInstance maskIfEgress(Routing routing,
+                                            DataObjectInstance instance) {
+        if (!egressMasked() || instance == null) {
+            return instance;
+        }
+        return maskInstance(routing.definition(),
+                taintFor(routing.tenant(), routing.definition()), instance);
+    }
+
+    private DataObjectInstance.Page maskPageIfEgress(
+            Routing routing, DataObjectInstance.Page page) {
+        if (!egressMasked() || page == null) {
+            return page;
+        }
+        Taint taint = taintFor(routing.tenant(), routing.definition());
+        return new DataObjectInstance.Page(
+                page.items().stream()
+                        .map(instance -> maskInstance(routing.definition(),
+                                taint, instance))
+                        .toList(),
+                page.page(), page.size(), page.total());
+    }
+
+    private DataObjectInstance maskInstance(DataObjectDefinition definition,
+                                            Taint taint,
+                                            DataObjectInstance instance) {
+        if (instance == null
+                || (!taint.maskAll() && taint.masked().isEmpty())) {
+            return instance;
+        }
+        String externalId = instance.externalId();
+        if (externalId != null && (taint.maskAll()
+                || taint.masked().contains(definition.externalIdField()))) {
+            externalId = MASK;
+        }
+        String businessKey = instance.businessKey();
+        if (businessKey != null && (taint.maskAll()
+                || taint.masked().contains(definition.lookupKeyField()))) {
+            businessKey = MASK;
+        }
+        return new DataObjectInstance(instance.id(),
+                instance.definitionKey(), instance.tenantId(), externalId,
+                businessKey, maskData(instance.data(), taint),
+                instance.version(), instance.createdAt(),
+                instance.updatedAt(), instance.createdBy(),
+                instance.updatedBy(), instance.identityLinks());
+    }
+
+    /** Mask de quy: moi khoa trung ten truong taint o bat ky do sau
+     *  nao (object long nhau/mang) deu thanh ***. */
+    private JsonNode maskData(JsonNode data, Taint taint) {
+        if (data == null) {
+            return null;
+        }
+        if (data.isObject()) {
+            ObjectNode copy = objectMapper.createObjectNode();
+            data.properties().forEach(entry -> {
+                if (taint.maskAll()
+                        || taint.masked().contains(entry.getKey())) {
+                    copy.put(entry.getKey(), MASK);
+                } else {
+                    copy.set(entry.getKey(),
+                            maskData(entry.getValue(), taint));
+                }
+            });
+            return copy;
+        }
+        if (data.isArray()) {
+            ArrayNode copy = objectMapper.createArrayNode();
+            data.forEach(item -> copy.add(maskData(item, taint)));
+            return copy;
+        }
+        return data;
+    }
+
+    /**
+     * Search egress non-steward khi co truong taint: filter tren
+     * truong mask bi chan (oracle), keyword chi khop tren du lieu da
+     * mask/field khong mask, ket qua mask. Cross-tenant/allowedGroups
+     * giu nguyen qua checkAllowed + getRequired o routed().
+     */
+    private DataObjectInstance.Page egressSearch(
+            Routing routing, String definitionKey, String query,
+            Map<String, String> filters, int page, int size, Taint taint) {
+        checkAllowed(routing.definition());
+        if (filters != null) {
+            for (String field : filters.keySet()) {
+                String root = field.split("\\.")[0];
+                if (taint.maskAll() || taint.masked().contains(root)) {
+                    throw new DataObjectException(
+                            ErrorCodes.INSTANCE_INVALID, 400,
+                            "Field " + root + " is masked and cannot be "
+                                    + "used as a search filter");
+                }
+            }
+        }
+        int pageSize = Math.min(Math.max(1, size),
+                DataObjectDefaults.MAX_PAGE_SIZE);
+        int pageIndex = Math.max(0, page);
+        boolean keyword = query != null && !query.isBlank();
+        if (taint.maskAll() && keyword) {
+            return new DataObjectInstance.Page(List.of(), pageIndex,
+                    pageSize, 0);
+        }
+        if (!keyword) {
+            DataObjectInstance.Page result = routing.record()
+                    ? recordAdapter.search(routing.tenant(),
+                            routing.definition(), query, filters, page, size)
+                    : legacySearch(definitionKey, query, filters, page,
+                            size);
+            return maskPage(routing.definition(), taint, result);
+        }
+        if (!routing.record() && !routing.definition().serviceBacked()) {
+            DataObjectInstance.Page result = legacySearchSql(
+                    routing.tenant(), definitionKey, query, filters,
+                    pageIndex, pageSize, taint.visibleFields());
+            return maskPage(routing.definition(), taint, result);
+        }
+        // RECORD/service-backed: adapter quet toan bo trong bo nho,
+        // khop keyword tren ban da mask de khong thanh oracle.
+        List<DataObjectInstance> raw = routing.record()
+                ? recordAdapter.listAll(routing.tenant(),
+                        routing.definition())
+                : legacyListAll(definitionKey);
+        List<DataObjectInstance> matched = raw.stream()
+                .map(instance -> maskInstance(routing.definition(), taint,
+                        instance))
+                .filter(instance -> matches(instance, query,
+                        filters == null ? Map.of() : filters))
+                .toList();
+        int from = Math.min(pageIndex * pageSize, matched.size());
+        int to = Math.min(from + pageSize, matched.size());
+        return new DataObjectInstance.Page(matched.subList(from, to),
+                pageIndex, pageSize, matched.size());
+    }
+
+    private DataObjectInstance.Page maskPage(DataObjectDefinition definition,
+                                             Taint taint,
+                                             DataObjectInstance.Page page) {
+        return new DataObjectInstance.Page(
+                page.items().stream()
+                        .map(instance -> maskInstance(definition, taint,
+                                instance))
+                        .toList(),
+                page.page(), page.size(), page.total());
+    }
+
+    /**
+     * Update egress non-steward: payload echo tu ban da mask
+     * (truong taint = "***") hoac bo sot truong taint thi giu gia tri
+     * dang luu, khong ghi de/xoa du lieu sensitive. Steward va duong
+     * noi bo giu nguyen ngu nghia ghi de toan bo. Service-backed
+     * khong co ban ghi de doi chieu nen giu nguyen payload.
+     */
+    private JsonNode preserveTaintedOnUpdate(Routing routing, Long id,
+                                             JsonNode data) {
+        if (!egressMasked() || data == null || !data.isObject()
+                || routing.definition().serviceBacked()) {
+            return data;
+        }
+        Taint taint = taintFor(routing.tenant(), routing.definition());
+        if (!taint.maskAll() && taint.masked().isEmpty()) {
+            return data;
+        }
+        JsonNode existing;
+        if (routing.record()) {
+            checkAllowed(routing.definition());
+            existing = recordAdapter.get(routing.tenant(),
+                    routing.definition(), id).data();
+        } else {
+            existing = parse(requireEntity(routing.tenant(),
+                    routing.definition().key(), id).getDataJson());
+        }
+        if (existing == null || !existing.isObject()) {
+            return data;
+        }
+        ObjectNode merged = (ObjectNode) data.deepCopy();
+        java.util.Set<String> fields = new java.util.HashSet<>();
+        if (taint.maskAll()) {
+            existing.properties().forEach(e -> fields.add(e.getKey()));
+        } else {
+            fields.addAll(taint.masked());
+        }
+        for (String field : fields) {
+            JsonNode incoming = merged.get(field);
+            boolean echoMask = incoming != null && incoming.isString()
+                    && MASK.equals(incoming.asString());
+            if (incoming == null || echoMask) {
+                if (existing.has(field)) {
+                    merged.set(field, existing.get(field).deepCopy());
+                } else {
+                    merged.remove(field);
+                }
+            }
+        }
+        return merged;
+    }
+
     // ---------- internals ----------
 
     private void checkAllowed(DataObjectDefinition definition) {
@@ -728,7 +1034,8 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
 
     private DataObjectInstance.Page legacySearchSql(
             String tenant, String definitionKey, String query,
-            Map<String, String> filters, int pageIndex, int pageSize) {
+            Map<String, String> filters, int pageIndex, int pageSize,
+            List<String> keywordFields) {
         StringBuilder where = new StringBuilder(
                 " WHERE tenant_id = ? AND definition_key = ?");
         java.util.List<Object> params = new ArrayList<>(
@@ -747,10 +1054,38 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
             }
         }
         if (query != null && !query.isBlank()) {
-            where.append(" AND LOWER(data_json) LIKE ? ESCAPE '\\'");
-            params.add("%" + query.toLowerCase(java.util.Locale.ROOT)
-                    .replace("\\", "\\\\").replace("%", "\\%")
-                    .replace("_", "\\_") + "%");
+            // QA Q2 vong 3: egress non-steward keyword chi quet field
+            // khong mask (keywordFields), khong quet data_json tho lam
+            // oracle gia tri sensitive. null = duong noi bo cu.
+            if (keywordFields == null) {
+                where.append(" AND LOWER(data_json) LIKE ? ESCAPE '\\'");
+            } else if (keywordFields.isEmpty()) {
+                where.append(" AND 1 = 0");
+            } else {
+                StringBuilder concat = new StringBuilder();
+                for (String field : keywordFields) {
+                    if (!field.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                        continue;
+                    }
+                    if (!concat.isEmpty()) {
+                        concat.append(" || ' ' || ");
+                    }
+                    concat.append("COALESCE(")
+                            .append(constraints.jsonExpr(field))
+                            .append(", '')");
+                }
+                if (concat.isEmpty()) {
+                    where.append(" AND 1 = 0");
+                } else {
+                    where.append(" AND LOWER(").append(concat)
+                            .append(") LIKE ? ESCAPE '\\'");
+                }
+            }
+            if (where.toString().contains("LIKE ?")) {
+                params.add("%" + query.toLowerCase(java.util.Locale.ROOT)
+                        .replace("\\", "\\\\").replace("%", "\\%")
+                        .replace("_", "\\_") + "%");
+            }
         }
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM do_instance" + where, Long.class,

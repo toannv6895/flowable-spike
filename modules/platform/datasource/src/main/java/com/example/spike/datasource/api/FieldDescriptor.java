@@ -52,6 +52,11 @@ public record FieldDescriptor(
      * permission; visibility stays governed by
      * {@code requiredPermission} alone.
      */
+    /** Mask toan bo gia tri o output (truong sensitive/taint). */
+    public FieldDescriptor fullMask() {
+        return masked(Masking.FULL);
+    }
+
     public FieldDescriptor masked(Masking value) {
         return new FieldDescriptor(key, label, type, false, false, false,
                 false, value, requiredPermission);

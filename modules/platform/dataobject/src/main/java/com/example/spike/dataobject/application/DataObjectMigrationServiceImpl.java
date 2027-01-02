@@ -523,8 +523,11 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                         if (first != null) {
                             problems.add(new DirtyInstance(entity.getId(),
                                     "DUPLICATE_UNIQUE",
-                                    uniqueField + " value " + value
-                                            + " already used by instance "
+                                    // QA Q2 vong 3: khong nhung gia tri
+                                    // unique vao report (truong unique co
+                                    // the la sensitive/taint).
+                                    uniqueField
+                                            + " value already used by instance "
                                             + first));
                         }
                     }

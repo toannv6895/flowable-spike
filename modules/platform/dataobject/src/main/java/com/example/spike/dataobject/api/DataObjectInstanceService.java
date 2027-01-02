@@ -55,6 +55,19 @@ public interface DataObjectInstanceService {
         delete(definitionKey, id);
     }
 
+    /**
+     * Truong sensitive/taint cua definition doi voi caller co
+     * {@code groups} (QA Q2 vong 3): steward tra tap rong, dictionary
+     * khai nhung khong giai duoc tra {@code null} = mask tat ca
+     * (fail-closed). Be mat egress ngoai REST (datasource provider)
+     * dung de khai masking descriptor khop instance API.
+     */
+    default java.util.Set<String> taintedFieldNames(
+            String tenantId, DataObjectDefinition definition,
+            java.util.Set<String> groups) {
+        return null;
+    }
+
     DataObjectInstance.IdentityLink addLink(Long instanceId, String linkType,
                                             String targetType, String targetId);
 

@@ -778,13 +778,17 @@ metric.apiSurfaceExpressionClasses=15
 metric.apiSurfaceExpressionPublicMembers=13
 metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
-metric.apiSurfaceRecordmodelPublicMembers=67
+# Q2 fix3 2027-01-02 mask instance API: RecordTypeDefinition.taintedFieldNames
+# (recordmodel 67->68) + FieldDescriptor.fullMask (datasource 28->29) de
+# descriptor datasource khai masking taint khong tang coupling import;
+# coupling crossModuleImports giu nguyen baseline. Architect review o QA retest3.
+metric.apiSurfaceRecordmodelPublicMembers=68
 metric.frameworkApiRecordmodel=9
 metric.apiSurfaceRecordstoreClasses=57
 metric.apiSurfaceRecordstorePublicMembers=190
 metric.frameworkApiRecordstore=10
 metric.apiSurfaceDatasourceClasses=18
-metric.apiSurfaceDatasourcePublicMembers=28
+metric.apiSurfaceDatasourcePublicMembers=29
 metric.frameworkApiDatasource=0
 metric.apiSurfaceDatagraphClasses=2
 metric.apiSurfaceDatagraphPublicMembers=25

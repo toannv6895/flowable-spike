@@ -99,6 +99,7 @@ public class DataObjectController {
         };
         // A blocked/incomplete apply is a conflict, not a success:
         // 409 with the full report body (dirty list included).
+        report = scrubCutoverReport(report, groups);
         boolean blockedApply = "apply".equals(action)
                 && (report.state()
                         == DataObjectMigrationService.CutoverState.MIGRATING
@@ -107,6 +108,49 @@ public class DataObjectController {
         return blockedApply
                 ? ResponseEntity.status(409).body(report)
                 : ResponseEntity.ok(report);
+    }
+
+    /**
+     * QA Q2 vòng 3: dirty detail có thể nhúng giá trị định danh
+     * (externalId/businessKey/unique) — caller design không phải
+     * data-steward chỉ thấy lớp lỗi, steward thấy chi tiết đầy đủ.
+     */
+    private DataObjectMigrationService.MigrationReport scrubCutoverReport(
+            DataObjectMigrationService.MigrationReport report, String groups) {
+        if (report == null || report.dirty() == null
+                || report.dirty().isEmpty() || isSteward(groups)) {
+            return report;
+        }
+        var dirty = report.dirty().stream().map(entry -> {
+            String detail = entry.detail();
+            if (detail != null && (detail.contains("externalId '")
+                    || detail.contains("businessKey '")
+                    || detail.contains(" value "))) {
+                detail = "value redacted for non-steward caller";
+            }
+            return new DataObjectMigrationService.DirtyInstance(
+                    entry.legacyId(), entry.errorClass(), detail);
+        }).toList();
+        return new DataObjectMigrationService.MigrationReport(
+                report.tenantId(), report.definitionKey(), report.state(),
+                report.dryRun(), report.legacyCount(), report.recordCount(),
+                report.migratedCount(), dirty, report.dirtyTotal(),
+                report.warnings(), report.transformations(),
+                report.legacyChecksum(), report.recordChecksum(),
+                report.checksumMatch(), report.excludedLegacyIds(),
+                report.message());
+    }
+
+    private boolean isSteward(String groups) {
+        if (groups == null || groups.isBlank()) {
+            return false;
+        }
+        for (String group : groups.split(",")) {
+            if ("data-steward".equals(group.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private DataObjectMigrationService migration() {
@@ -179,7 +223,8 @@ public class DataObjectController {
                                      @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         authenticate(user, tenant, groups);
         try {
-            return instanceService.create(key, data);
+            return InstanceEgressScope.masked(
+                    () -> instanceService.create(key, data));
         } finally {
             userContext.clear();
         }
@@ -198,7 +243,8 @@ public class DataObjectController {
         try {
             Map<String, String> filters = new HashMap<>(params);
             filters.keySet().removeAll(Set.of("q", "page", "size"));
-            return instanceService.search(key, q, filters, page, size);
+            return InstanceEgressScope.masked(
+                    () -> instanceService.search(key, q, filters, page, size));
         } finally {
             userContext.clear();
         }
@@ -211,7 +257,8 @@ public class DataObjectController {
                                   @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         authenticate(user, tenant, groups);
         try {
-            return instanceService.get(key, id);
+            return InstanceEgressScope.masked(
+                    () -> instanceService.get(key, id));
         } finally {
             userContext.clear();
         }
@@ -224,7 +271,8 @@ public class DataObjectController {
                                      @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         authenticate(user, tenant, groups);
         try {
-            return instanceService.update(key, id, data);
+            return InstanceEgressScope.masked(
+                    () -> instanceService.update(key, id, data));
         } finally {
             userContext.clear();
         }
@@ -251,7 +299,8 @@ public class DataObjectController {
                                      @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         authenticate(user, tenant, groups);
         try {
-            return instanceService.lookup(key, externalId);
+            return InstanceEgressScope.masked(
+                    () -> instanceService.lookup(key, externalId));
         } finally {
             userContext.clear();
         }

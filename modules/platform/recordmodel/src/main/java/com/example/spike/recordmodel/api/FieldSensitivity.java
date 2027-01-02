@@ -58,15 +58,31 @@ public final class FieldSensitivity {
             changed = false;
             for (FieldDef field : fields) {
                 if (field == null || field.name() == null
-                        || tainted.contains(field.name())
-                        || !field.computed()) {
+                        || tainted.contains(field.name())) {
                     continue;
                 }
-                for (String ref : referencedNames(
-                        field.computedExpression().source())) {
-                    if (tainted.contains(ref) || opaque.contains(ref)) {
-                        tainted.add(field.name());
-                        changed = true;
+                // QA Q2 vong 3: defaultExpression doc truong taint
+                // (bonus = salary * 3) cung taint nhu computed;
+                // truoc day chi computed nen bonus lo qua record
+                // datasource/event payload.
+                java.util.List<String> expressions = new java.util.ArrayList<>(2);
+                if (field.computedExpression() != null
+                        && field.computedExpression().source() != null) {
+                    expressions.add(field.computedExpression().source());
+                }
+                if (field.defaultExpression() != null
+                        && field.defaultExpression().source() != null) {
+                    expressions.add(field.defaultExpression().source());
+                }
+                for (String expression : expressions) {
+                    for (String ref : referencedNames(expression)) {
+                        if (tainted.contains(ref) || opaque.contains(ref)) {
+                            tainted.add(field.name());
+                            changed = true;
+                            break;
+                        }
+                    }
+                    if (changed) {
                         break;
                     }
                 }

@@ -66,7 +66,7 @@ public class RecordDataSourceProvider implements DataSourceProvider {
             return definitions.listCurrent(actor.tenantId()).stream()
                 .filter(def -> def.status()
                         == RecordTypeDefinition.DefinitionStatus.PUBLISHED)
-                    .map(this::descriptor).toList();
+                    .map(def -> descriptor(actor, def)).toList();
         } catch (RecordModelException e) {
             // Record definitions need PostgreSQL; on the H2 dev profile
             // the catalog simply has no record sources instead of
@@ -87,7 +87,7 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         }
         try {
             return definitions.published(actor.tenantId(), typeKey)
-                    .map(this::descriptor);
+                    .map(def -> descriptor(actor, def));
         } catch (RecordModelException e) {
             if (com.example.spike.recordmodel.api.ErrorCodes.REQUIRES_POSTGRES.equals(e.errorCode())) {
                 return Optional.empty();
@@ -113,7 +113,15 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         RecordPage page = store.query(actorContext(actor), typeKey,
                 new RecordQuery(filter, sort, cursor, limit, offset));
         List<Map<String, Object>> rows = page.items().stream()
-                .map(this::row).toList();
+                .map(view -> maskRow(actor.groups().contains("data-steward")
+                        ? java.util.Set.of()
+                        : descriptor.fields().stream()
+                                .filter(FieldDescriptor::sensitive)
+                                .map(FieldDescriptor::key)
+                                .collect(java.util.stream.Collectors
+                                        .toSet()),
+                        row(view)))
+                .toList();
         int effectiveOffset = offset == null ? 0 : offset;
         boolean hasMore = page.nextCursor() != null;
         return Optional.of(new QueryResult(descriptor.id(), rows,
@@ -178,6 +186,12 @@ public class RecordDataSourceProvider implements DataSourceProvider {
     public List<Map<String, Object>> load(DataSourceActor actor,
             String sourceId, Map<String, Object> parameters, int scanCap) {
         String typeKey = typeKey(sourceId);
+        java.util.Set<String> loadTainted =
+                actor.groups().contains("data-steward")
+                ? java.util.Set.of()
+                : definitions.published(actor.tenantId(), typeKey)
+                        .map(RecordTypeDefinition::taintedFieldNames)
+                        .orElse(java.util.Set.of());
         if (typeKey == null) {
             throw DataSourceException.notFound(sourceId);
         }
@@ -194,7 +208,8 @@ public class RecordDataSourceProvider implements DataSourceProvider {
                         "Record source exceeds the scan cap; "
                                 + "use filter/aggregate pushdown");
             }
-            page.items().forEach(view -> rows.add(row(view)));
+            page.items().forEach(view -> rows.add(
+                    maskRow(loadTainted, row(view))));
             cursor = page.nextCursor();
             if (cursor == null || page.items().isEmpty()) {
                 break;
@@ -207,7 +222,8 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         return rows;
     }
 
-    private DataSourceDescriptor descriptor(RecordTypeDefinition def) {
+    private DataSourceDescriptor descriptor(DataSourceActor actor,
+                                            RecordTypeDefinition def) {
         List<FieldDescriptor> fields = new ArrayList<>(List.of(
                 FieldDescriptor.text("id", "Mã bản ghi"),
                 FieldDescriptor.text("status", "Trạng thái"),
@@ -218,6 +234,8 @@ public class RecordDataSourceProvider implements DataSourceProvider {
                 FieldDescriptor.text("updatedBy", "Người cập nhật"),
                 FieldDescriptor.dateTime("updatedAt", "Cập nhật cuối"),
                 FieldDescriptor.number("rowVersion", "Phiên bản dòng")));
+        java.util.Set<String> tainted =
+                def.taintedFieldNames();
         for (FieldDef field : def.safeFields()) {
             if (field.effectiveKind() != FieldKind.SCALAR
                     && field.effectiveKind() != FieldKind.REFERENCE) {
@@ -229,8 +247,12 @@ public class RecordDataSourceProvider implements DataSourceProvider {
                     true, true, true,
                     field.aggregatable() || type == FieldType.NUMBER,
                     Masking.NONE, null);
-            if (field.sensitive()) {
-                descriptor = descriptor.masked(Masking.FULL);
+            // QA Q2 vong 3: mask ca truong computed taint tu
+            // sensitive (pay8 = pay4*2), khong chi sensitive truc
+            // tiep; steward thay day du.
+            if (!actor.groups().contains("data-steward")
+                    && tainted.contains(field.name())) {
+                descriptor = descriptor.fullMask();
             }
             fields.add(descriptor);
         }
@@ -271,6 +293,22 @@ public class RecordDataSourceProvider implements DataSourceProvider {
             return FieldType.DATE;
         }
         return FieldType.STRING;
+    }
+
+    /** Mask truong sensitive/taint trong row cho actor khong phai
+     *  steward, truoc khi registry ap masking/unmask-permission. */
+    private Map<String, Object> maskRow(java.util.Set<String> masked,
+                                        Map<String, Object> row) {
+        if (masked.isEmpty()) {
+            return row;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(row);
+        masked.forEach(field -> {
+            if (copy.containsKey(field)) {
+                copy.put(field, "***");
+            }
+        });
+        return copy;
     }
 
     private Map<String, Object> row(RecordView view) {

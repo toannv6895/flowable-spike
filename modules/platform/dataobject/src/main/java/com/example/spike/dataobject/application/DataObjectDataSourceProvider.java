@@ -12,6 +12,7 @@ import com.example.spike.dataobject.api.DataObjectDefinition;
 import com.example.spike.dataobject.api.DataObjectDefinitionService;
 import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.dataobject.api.InstanceEgressScope;
 import com.example.spike.datasource.api.Capabilities;
 import com.example.spike.datasource.api.DataSourceActor;
 import com.example.spike.datasource.api.DataSourceDescriptor;
@@ -54,7 +55,7 @@ public class DataObjectDataSourceProvider implements DataSourceProvider {
     public List<DataSourceDescriptor> list(DataSourceActor actor) {
         return definitions.list(actor.tenantId()).stream()
                 .filter(def -> allowed(actor, def))
-                .map(this::descriptor).toList();
+                .map(def -> descriptor(actor, def)).toList();
     }
 
     @Override
@@ -67,7 +68,7 @@ public class DataObjectDataSourceProvider implements DataSourceProvider {
         return definitions.list(actor.tenantId()).stream()
                 .filter(def -> def.key().equals(key))
                 .filter(def -> allowed(actor, def))
-                .findFirst().map(this::descriptor);
+                .findFirst().map(def -> descriptor(actor, def));
     }
 
     @Override
@@ -81,7 +82,11 @@ public class DataObjectDataSourceProvider implements DataSourceProvider {
         userContext.set(new CurrentUserContext.Principal(
                 actor.userId(), actor.tenantId(), actor.groups()));
         try {
-            List<DataObjectInstance> all = instances.listAll(key);
+            // QA Q2 vong 3: egress mask sensitive/taint cho actor
+            // khong phai data-steward, ke ca khi actor co quyen
+            // datasource:field:unmask o tang registry.
+            List<DataObjectInstance> all = InstanceEgressScope.masked(
+                    () -> instances.listAll(key));
             if (all.size() > scanCap) {
                 throw new DataSourceException(
                         ErrorCodes.SCAN_CAP_EXCEEDED, 400,
@@ -104,7 +109,8 @@ public class DataObjectDataSourceProvider implements DataSourceProvider {
                 || groups.stream().anyMatch(actor.groups()::contains);
     }
 
-    private DataSourceDescriptor descriptor(DataObjectDefinition def) {
+    private DataSourceDescriptor descriptor(DataSourceActor actor,
+                                            DataObjectDefinition def) {
         List<FieldDescriptor> fields = new ArrayList<>(List.of(
                 FieldDescriptor.number("id", "Mã"),
                 FieldDescriptor.text("externalId", "Mã ngoài"),
@@ -113,14 +119,23 @@ public class DataObjectDataSourceProvider implements DataSourceProvider {
                 FieldDescriptor.text("createdBy", "Người tạo"),
                 FieldDescriptor.dateTime("createdAt", "Ngày tạo"),
                 FieldDescriptor.dateTime("updatedAt", "Cập nhật cuối")));
+        java.util.Set<String> tainted = taintedFields(actor, def);
         if (def.fieldMappings() != null) {
             for (DataObjectDefinition.FieldMapping mapping
                     : def.fieldMappings()) {
                 if (mapping.name() != null
                         && fields.stream().noneMatch(
                                 f -> f.key().equals(mapping.name()))) {
-                    fields.add(FieldDescriptor.text(mapping.name(),
-                            mapping.name()));
+                    FieldDescriptor field = FieldDescriptor.text(
+                            mapping.name(), mapping.name());
+                    if (tainted == null
+                            || tainted.contains(mapping.name())) {
+                        // sensitive/taint: registry chan filter/sort/
+                        // group/aggregate + mask output (load da mask
+                        // san o provider, xem tren).
+                        field = field.fullMask();
+                    }
+                    fields.add(field);
                 }
             }
         }
@@ -129,6 +144,14 @@ public class DataObjectDataSourceProvider implements DataSourceProvider {
                 def.name() == null ? def.key() : def.name(), "",
                 fields, Capabilities.rows(), "data:record:view", 200,
                 def.version());
+    }
+
+    /** Truong taint cua definition; null = mask tat ca (dictionary
+     *  khai nhung khong giai duoc, fail-closed). Steward: rong. */
+    private java.util.Set<String> taintedFields(DataSourceActor actor,
+                                                DataObjectDefinition def) {
+        return instances.taintedFieldNames(actor.tenantId(), def,
+                actor.groups());
     }
 
     private Map<String, Object> row(DataObjectInstance instance) {

@@ -79,6 +79,12 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
 
     public enum DefinitionStatus { DRAFT, PUBLISHED, RETIRED }
 
+    /** Truong sensitive + computed/default suy dien tu sensitive. */
+    @JsonIgnore
+    public java.util.Set<String> taintedFieldNames() {
+        return FieldSensitivity.taintedFieldNames(safeFields());
+    }
+
     @JsonIgnore
     public List<FieldDef> safeFields() {
         return fields == null ? List.of() : fields;
