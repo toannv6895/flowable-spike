@@ -1,0 +1,4 @@
+{
+ "_note": "Maven advisory exceptions (L55). Every entry needs id, package, severity, reason, expires (YYYY-MM-DD) and removal (condition that deletes it); ci/maven-vuln-gate.py fails on expired or incomplete entries. Empty on 2027-01-02: all 51 advisories found by the first Trivy+OSV offline scan (10 critical/14 high/25 medium/2 low over 458 Maven components) were fixed by version pins, none excepted.",
+ "exceptions": []
+}

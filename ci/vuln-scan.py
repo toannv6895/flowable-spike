@@ -9,9 +9,8 @@ tooling choice; this gate uses what the repo already pins:
   * fails on high/critical advisories, reports moderate/low;
   * update check: npm outdated --json summarised (major updates
     listed for the update gate review; not auto-applied).
-Maven side: SBOM carries every resolved artifact (supplychain-gate
---maven-list); a Maven advisory scan needs OWASP dependency-check or
-Grype -- recorded in docs/supplychain-decisions.md, not faked here.
+Maven side: ci/maven-vuln-gate.py (Trivy offline on the Maven SBOM,
+exceptions in ci/maven-vuln-exceptions.json) -- L55 2027-01-02.
 Exit 0 PASS, 1 FAIL (high/critical), 2 BLOCKED."""
 import argparse, json, subprocess, sys
 from pathlib import Path

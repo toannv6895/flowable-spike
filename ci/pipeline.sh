@@ -199,6 +199,27 @@ arch_index() {
   cd "$SRC" && tools/arch/check-index --check
 }
 stage supplychain-gate python3 "$CI_DIR/supplychain-gate.py" "$SRC" || finish 1
+# L55 Maven advisory gate: needs the pinned Trivy binary + local DB
+# cache (ci/maven-vuln-gate.py docstring). Release tier fail-closed
+# without it; other tiers report NOT-RUN explicitly, never PASS.
+maven_vuln_gate() {
+  local trivy_bin="${TRIVY_BIN:-$(command -v trivy || true)}"
+  if [ -z "$trivy_bin" ]; then
+    if [ "$TEST_TIER" = "release" ]; then
+      echo "BLOCKED release tier requires pinned Trivy (TRIVY_BIN)"
+      return 2
+    fi
+    echo "maven-vuln-gate: NOT-RUN (no Trivy binary; set TRIVY_BIN)"
+    return 0
+  fi
+  cd "$SRC" || return 2
+  "${MVN:-mvn}" -B -ntp dependency:tree > "$WORK_DIR/maven-tree.txt" || return 2
+  python3 "$CI_DIR/maven-vuln-gate.py" --maven-tree "$WORK_DIR/maven-tree.txt" \
+    --trivy "$trivy_bin" --cache-dir "${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}" \
+    --exceptions "$CI_DIR/maven-vuln-exceptions.json" \
+    --report "$WORK_DIR/maven-vuln-report.json"
+}
+stage maven-vuln-gate maven_vuln_gate || finish $?
 stage api-typed-gate python3 "$CI_DIR/api-typed-gate.py" "$SRC" || finish 1
 stage env-inventory bash -c "cd \"$SRC\" && python3 \"$CI_DIR/env-inventory.py\"" || finish 1
 stage arch-index arch_index || finish 1

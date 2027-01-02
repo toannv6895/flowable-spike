@@ -73,7 +73,8 @@ def check(root):
     return errors, components
 
 MAVEN_LINE = re.compile(
-    r"^\s*([\w.-]+):([\w.-]+):[\w.-]+:([\w.+-]+):(\w+)(?:\s+--.*)?$")
+    r"^(?:\[INFO\]\s*)?\s*([\w.-]+):([\w.-]+):[\w.-]+:([\w.+-]+):"
+    r"(\w+)(?:\s+--.*)?$")  # dependency:list lines carry [INFO]
 
 def maven_components(path):
     components, seen = [], set()

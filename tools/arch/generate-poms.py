@@ -84,6 +84,47 @@ VERSIONS = {
     "org.jfree:jfreechart": "${jfreechart.version}",
     "org.mnode.ical4j:ical4j": "${ical4j.version}",
 }
+# L55: transitive-only artifacts pinned to fixed releases. They are
+# never imported directly, so they never enter all_external; root
+# dependencyManagement must still carry them or the vulnerable
+# transitive version wins. Removal condition: the direct parent
+# (spring-rabbit/kafka-clients/qpid/artemis) ships >= these versions
+# and ci/maven-vuln-gate.py stays green without the pin.
+FORCED_MANAGED = {
+    "com.rabbitmq:amqp-client": "5.37.0",
+    "at.yawk.lz4:lz4-java": "1.11.4",
+    "org.xerial.snappy:snappy-java": "1.1.10.9",
+    "org.bouncycastle:bcprov-jdk18on": "1.85",
+    "org.bouncycastle:bcpkix-jdk18on": "1.85",
+    "com.google.guava:guava": "33.8.0-jre",
+    "org.apache.commons:commons-configuration2": "2.15.0",
+    # Artemis >=2.50 BOM no longer manages these artifacts, so the
+    # artemis.version property cannot be raised; pin the coherent
+    # set instead; groupId moved to org.apache.artemis at
+    # 2.50 and CVE-2026-27446 is fixed in 2.52.0 (test scope).
+    "org.apache.activemq:artemis-commons": "2.52.0",
+    "org.apache.artemis:artemis-commons": "2.52.0",
+    "org.apache.activemq:artemis-core-client": "2.52.0",
+    "org.apache.artemis:artemis-core-client": "2.52.0",
+    "org.apache.activemq:artemis-jakarta-client": "2.52.0",
+    "org.apache.artemis:artemis-jakarta-client": "2.52.0",
+    "org.apache.activemq:artemis-jdbc-store": "2.52.0",
+    "org.apache.artemis:artemis-jdbc-store": "2.52.0",
+    "org.apache.activemq:artemis-jms-client": "2.52.0",
+    "org.apache.artemis:artemis-jms-client": "2.52.0",
+    "org.apache.activemq:artemis-jms-server": "2.52.0",
+    "org.apache.artemis:artemis-jms-server": "2.52.0",
+    "org.apache.activemq:artemis-journal": "2.52.0",
+    "org.apache.artemis:artemis-journal": "2.52.0",
+    "org.apache.activemq:artemis-lockmanager-api": "2.52.0",
+    "org.apache.artemis:artemis-lockmanager-api": "2.52.0",
+    "org.apache.activemq:artemis-selector": "2.52.0",
+    "org.apache.artemis:artemis-selector": "2.52.0",
+    "org.apache.activemq:artemis-server": "2.52.0",
+    "org.apache.artemis:artemis-server": "2.52.0",
+    "org.apache.activemq:artemis-service-extensions": "2.52.0",
+    "org.apache.artemis:artemis-service-extensions": "2.52.0",
+}
 VERSION_PREFIXES = [
     ("org.flowable:", "${flowable.version}"),
     ("software.amazon.awssdk:", "${aws-sdk.version}"),
@@ -399,7 +440,16 @@ def root_pom(all_external):
         '        <java.version>21</java.version>',
         '        <flowable.version>8.0.0</flowable.version>',
         '        <aws-sdk.version>2.29.52</aws-sdk.version>',
-        '        <camel.version>4.8.0</camel.version>',
+        '        <camel.version>4.8.5</camel.version>',
+        # L55 advisory pins (2027-01-02, Trivy+OSV offline scan of
+        # 458 Maven components): Boot-managed version properties
+        # raised to the first fixed release; see
+        # docs/supplychain-decisions.md and ci/maven-vuln-gate.py.
+        '        <tomcat.version>11.0.29</tomcat.version>',
+        '        <kafka.version>4.3.2</kafka.version>',
+        '        <httpclient5.version>5.6.4</httpclient5.version>',
+        '        <httpcore5.version>5.4.3</httpcore5.version>',
+        '        <opentelemetry.version>1.67.0</opentelemetry.version>',
         '        <poi.version>5.4.1</poi.version>',
         '        <pdfbox.version>3.0.5</pdfbox.version>',
         '        <jasperreports.version>7.1.1</jasperreports.version>',
@@ -431,7 +481,10 @@ def root_pom(all_external):
             '            </dependency>',
         ]
     managed = []
-    for artifact in sorted(all_external):
+    for artifact in sorted(set(all_external) | set(FORCED_MANAGED)):
+        if artifact in FORCED_MANAGED:
+            managed.append((artifact, FORCED_MANAGED[artifact]))
+            continue
         version = VERSIONS.get(artifact)
         if version is None:
             for prefix, candidate in VERSION_PREFIXES:

@@ -45,4 +45,22 @@ không tự chốt policy.
    chạy trong artifact-verify stage.
 3. Exception dev vuln tới 2027-04-01: duyệt gia hạn hay lên lịch
    vitest 4 + jsdom major (breaking, cần sửa test suite).
-4. Maven advisory scan tool (Grype vs OWASP vs bỏ qua có ghi nhận).
+4. ~~Maven advisory scan tool~~ Đã chốt + chạy 2027-01-02 (L55):
+   Trivy 0.77.0 pin + sha256 verify (tránh bản compromise
+   0.69.4-0.69.6) quét CycloneDX SBOM Maven offline, OSV-Scanner
+   2.8.1 offline cross-check khớp 51/51 advisory; OWASP
+   Dependency-Check loại (NVD API key + CPE noise). Gate:
+   `ci/maven-vuln-gate.py` (đỏ khi critical/high ngoài exception
+   còn hạn trong `ci/maven-vuln-exceptions.json`), cách chạy trong
+   docstring của script. Quét đầu: 458 Maven component (tổng SBOM
+   985 = 527 npm + 458 Maven; số cũ 983), 51 advisory
+   (10 critical/14 high/25 medium/2 low, 17 package) -> pin bản vá
+   trong root pom + `tools/arch/generate-poms.py` FORCED_MANAGED
+   (tomcat 11.0.29, kafka 4.3.2, httpclient5 5.6.4/httpcore5
+   5.4.3, camel 4.8.5, opentelemetry 1.67.0, amqp-client 5.37.0,
+   lz4 1.11.4, snappy 1.1.10.9, bouncycastle 1.85, guava
+   33.8.0-jre, commons-configuration2 2.15.0, artemis 2.52.0 cả
+   hai groupId vì BOM/groupId đổi ở 2.50), quét lại về 0, exception
+   rỗng. Lưu ý: staging-poms của generate-poms.py đang drift so
+   với pom đã place (thiếu DynamicJasper hand-edit, module ledger)
+   nên không `--place` toàn bộ; pin áp cả generator lẫn pom.xml.
