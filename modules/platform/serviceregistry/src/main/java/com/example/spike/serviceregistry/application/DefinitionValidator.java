@@ -50,6 +50,18 @@ public class DefinitionValidator {
             throw invalid("REST service requires baseUrl");
         }
         rejectUrlUserinfo(definition.baseUrl(), "baseUrl");
+        if (definition.jdbcProfileKey() != null
+                && !definition.jdbcProfileKey().isBlank()) {
+            if (!ServiceTypes.DATABASE.equals(
+                    definition.effectiveType())) {
+                throw invalid("jdbcProfileKey requires a "
+                        + "DATABASE service");
+            }
+            if (!definition.jdbcProfileKey().trim().matches(
+                    "[A-Za-z0-9][A-Za-z0-9_-]{0,63}")) {
+                throw invalid("jdbcProfileKey is invalid");
+            }
+        }
         if (definition.auth() != null) {
             rejectUrlUserinfo(definition.auth().tokenUrl(), "auth.tokenUrl");
             rejectUrlUserinfo(definition.auth().tokenExchangeUrl(),

@@ -87,6 +87,7 @@ ch.qos.logback.core	ch.qos.logback:logback-core
 org.slf4j	org.slf4j:slf4j-api
 org.apache.ibatis	org.mybatis:mybatis	work catches PersistenceException; not in design table
 org.postgresql	org.postgresql:postgresql	recordstore PG integration test only
+org.mariadb	org.mariadb.jdbc:mariadb-java-client	Q3 external JDBC MySQL-protocol driver, test imports only (runtime via app)
 com.zaxxer.hikari	com.zaxxer:HikariCP	engineshared TenantDeployLock dedicated advisory-lock pool (ADR-0004); already runtime via starter-data-jpa
 com.google.zxing	com.google.zxing:core	report barcode/QR encoder (Apache-2.0)
 net.sf.jasperreports.charts	net.sf.jasperreports:jasperreports-charts	report chart element

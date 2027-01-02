@@ -23,6 +23,8 @@ import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceExecutionService;
+import com.example.spike.serviceregistry.api.ServiceTypes;
+import com.example.spike.serviceregistry.execution.SqlGate;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -66,6 +68,13 @@ public class ServiceDataSourceProvider implements DataSourceProvider {
                     .filter(op -> READ_TYPES.contains(
                             op.type() == null ? ""
                                     : op.type().toLowerCase(Locale.ROOT)))
+                    // Facade is read-only: a DATABASE write
+                    // operation never becomes a Form/Page/
+                    // DataObject source, whatever its type.
+                    .filter(op -> !ServiceTypes.DATABASE.equals(
+                            def.effectiveType())
+                            || SqlGate.classify(op.sql())
+                                    == SqlGate.Kind.READ)
                     .forEach(op -> out.add(descriptor(def, op)));
         }
         return out;

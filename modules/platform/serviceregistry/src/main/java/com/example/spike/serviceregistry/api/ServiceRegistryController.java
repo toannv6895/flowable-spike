@@ -35,18 +35,21 @@ public class ServiceRegistryController {
     private final CurrentUserContext userContext;
     private final OpenApiImporter openApiImporter;
     private final ManagementAccessControl accessControl;
+    private final JdbcProfileService jdbcProfiles;
 
     public ServiceRegistryController(ServiceDefinitionService definitionService,
                                      ServiceExecutionService executionService,
                                      ServiceExecutionLog executionLog, CurrentUserContext userContext,
                                        OpenApiImporter openApiImporter,
-                                       ManagementAccessControl accessControl) {
+                                       ManagementAccessControl accessControl,
+                                       JdbcProfileService jdbcProfiles) {
         this.definitionService = definitionService;
         this.executionService = executionService;
         this.executionLog = executionLog;
         this.userContext = userContext;
         this.openApiImporter = openApiImporter;
         this.accessControl = accessControl;
+        this.jdbcProfiles = jdbcProfiles;
     }
 
     private ManagementAccessControl.Identity requireDesign(String user, String tenant, String groups) {
@@ -100,6 +103,51 @@ public class ServiceRegistryController {
         var identity = requireDesign(user, tenant, groups);
         definitionService.delete(
                 accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT), key);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** External JDBC profiles: design-gated, tenant-scoped. */
+    @GetMapping(ApiPaths.JDBC_PROFILES)
+    public List<JdbcProfile> listJdbcProfiles(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return jdbcProfiles.list(accessControl.tenantForRead(
+                identity, tenant, RegistryDefaults.DEFAULT_TENANT));
+    }
+
+    @GetMapping(ApiPaths.JDBC_PROFILE)
+    public JdbcProfile getJdbcProfile(@PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return jdbcProfiles.getRequired(accessControl.tenantForRead(
+                identity, tenant, RegistryDefaults.DEFAULT_TENANT), key);
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping(ApiPaths.JDBC_PROFILE)
+    public JdbcProfile putJdbcProfile(@PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody JdbcProfile draft) {
+        var identity = requireDesign(user, tenant, groups);
+        return jdbcProfiles.put(accessControl.tenantForWrite(
+                identity, null, RegistryDefaults.DEFAULT_TENANT),
+                key, draft, identity.userId());
+    }
+
+    @DeleteMapping(ApiPaths.JDBC_PROFILE)
+    public ResponseEntity<Void> deleteJdbcProfile(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        jdbcProfiles.delete(accessControl.tenantForRead(
+                identity, tenant, RegistryDefaults.DEFAULT_TENANT), key);
         return ResponseEntity.noContent().build();
     }
 

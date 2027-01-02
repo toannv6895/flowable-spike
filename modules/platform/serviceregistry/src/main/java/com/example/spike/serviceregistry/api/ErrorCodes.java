@@ -23,6 +23,10 @@ public final class ErrorCodes {
     public static final String AUTH_TYPE_UNSUPPORTED = "AUTH_TYPE_UNSUPPORTED";
     public static final String OAUTH2_TOKEN_FAILED = "OAUTH2_TOKEN_FAILED";
     public static final String SECRET_NOT_FOUND = "SECRET_NOT_FOUND";
+    public static final String JDBC_PROFILE_NOT_FOUND = "JDBC_PROFILE_NOT_FOUND";
+    public static final String JDBC_PROFILE_INVALID = "JDBC_PROFILE_INVALID";
+    public static final String JDBC_WRITE_FORBIDDEN = "JDBC_WRITE_FORBIDDEN";
+    public static final String JDBC_ROW_CAP_EXCEEDED = "JDBC_ROW_CAP_EXCEEDED";
     public static final String SQL_NOT_ALLOWED = "SQL_NOT_ALLOWED";
     public static final String BEAN_TYPE_INVALID = "BEAN_TYPE_INVALID";
     public static final String OPENAPI_INVALID = "OPENAPI_INVALID";

@@ -121,6 +121,9 @@ APP_RUNTIME = [
     ("org.apache.groovy:groovy-jsr223", "runtime"),
     ("com.h2database:h2", "runtime"),
     ("org.postgresql:postgresql", "runtime"),
+    # Q3 external JDBC: MariaDB Connector/J (LGPL) serves the
+    # MySQL protocol; runtime-only, no direct imports.
+    ("org.mariadb.jdbc:mariadb-java-client", "runtime"),
     ("org.springframework.boot:spring-boot-starter-flyway", None),
     ("org.flywaydb:flyway-database-postgresql", None),
     # Flyway core needs Jackson 2 ObjectMapper at runtime; a test-scope

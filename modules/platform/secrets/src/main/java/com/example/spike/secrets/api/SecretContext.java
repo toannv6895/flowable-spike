@@ -27,7 +27,7 @@ public record SecretContext(String tenantId, Purpose purpose,
                             Destination destination, Origin origin) {
 
     public enum Purpose {
-        SERVICE_AUTH, SERVICE_OAUTH2, CHANNEL_INBOUND,
+        SERVICE_AUTH, SERVICE_OAUTH2, EXTERNAL_JDBC, CHANNEL_INBOUND,
         CHANNEL_OUTBOUND, CHANNEL_EXTERNAL, IDENTITY_OIDC,
         IDENTITY_DIRECTORY,
         GOVERNANCE_GIT, GOVERNANCE_PROMOTION,

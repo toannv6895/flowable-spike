@@ -20,14 +20,24 @@ public record ServiceDefinition(
         String baseUrl,
         AuthProfile auth,
         List<String> allowedGroups,
-        Map<String, OperationDefinition> operations) {
+        Map<String, OperationDefinition> operations,
+        String jdbcProfileKey) {
+
+    /** Pre-Q3 shape: no external JDBC profile (internal SELECT-only). */
+    public ServiceDefinition(String key, String name, String type,
+            String tenantId, int version, String baseUrl,
+            AuthProfile auth, List<String> allowedGroups,
+            Map<String, OperationDefinition> operations) {
+        this(key, name, type, tenantId, version, baseUrl, auth,
+                allowedGroups, operations, null);
+    }
 
     public ServiceDefinition withTenant(String newTenantId) {
-        return new ServiceDefinition(key, name, type, newTenantId, version, baseUrl, auth, allowedGroups, operations);
+        return new ServiceDefinition(key, name, type, newTenantId, version, baseUrl, auth, allowedGroups, operations, jdbcProfileKey);
     }
 
     public ServiceDefinition withVersion(int newVersion) {
-        return new ServiceDefinition(key, name, type, tenantId, newVersion, baseUrl, auth, allowedGroups, operations);
+        return new ServiceDefinition(key, name, type, tenantId, newVersion, baseUrl, auth, allowedGroups, operations, jdbcProfileKey);
     }
 
     public String effectiveTenant() {
