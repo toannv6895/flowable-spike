@@ -102,3 +102,7 @@ datadictionary	com.h2database:h2	test	Q2 dictionary constraint unit tests (embed
 dataobject	com.h2database:h2	test	Q2 grid pushdown unit tests (embedded DB)
 form	org.springframework.boot:spring-boot-starter-test	test	Q2 grid form unit tests
 form	com.h2database:h2	test	Q2 grid form unit tests (embedded DB)
+app	org.mariadb.jdbc:mariadb-java-client	runtime	Q3 external JDBC MySQL-protocol driver
+serviceregistry	org.mariadb.jdbc:mariadb-java-client	test	Q3 external JDBC probe driver (env-gated)
+serviceregistry	org.postgresql:postgresql	test	Q3 external JDBC probe driver (env-gated)
+serviceregistry	org.springframework.boot:spring-boot-starter-test	test	Q3 external JDBC unit tests

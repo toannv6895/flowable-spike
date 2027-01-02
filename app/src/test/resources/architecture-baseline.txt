@@ -1,3 +1,4 @@
+# Q3 external JDBC 2027-01-03: executor resolves profile secret via BoundSecretPort+SecretContext (serviceregistry->secrets 12->14) and reads actor via kernel CurrentUserContext (kernel 167->168), cross 1433->1435. Exact, no buffer; architect review at merge.
 # Q2 data foundation 2027-01-02: GridDataQuery port in dataobject.api (form->dataobject 10->16), dictionary constraint enforcer (dataobject->datadictionary 7->11), record pushdown (dataobject->recordstore 12->17), computed expression eval (dataobject->expression=1 new), export audit (form->audit 6->7), cross 1416->1433, moduleEdges 237->238, kernel 165->167. Exact, no buffer; architect review at merge.
 # Integrator3 merge 2027-01-01 (fg2 0944db98 + fulltest 839511bf):
 # exact re-measure merged tree; fg2 baseline was stale vs its own
@@ -673,7 +674,7 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=47
-metric.crossModuleImports=1433
+metric.crossModuleImports=1435
 metric.moduleEdges=238
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -682,7 +683,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=12
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=167
+metric.kernelImports=168
 metric.kernelClasses=10
 metric.kernelPublicMembers=60
 metric.apiSurfaceContentClasses=12
@@ -990,7 +991,7 @@ edge.security->engineshared=2
 edge.security->org=5
 edge.security->web=4
 edge.serviceregistry->engineshared=1
-edge.serviceregistry->secrets=12
+edge.serviceregistry->secrets=14
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
 edge.serviceregistry->web=10

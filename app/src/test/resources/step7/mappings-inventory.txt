@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=902
+# total=906
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -57,6 +57,7 @@ DELETE /api/schedules/calendars/{key}
 DELETE /api/schedules/{key}
 DELETE /api/search/variable-extractors/{type}/{definitionKey}
 DELETE /api/service-registry/definitions/{key}
+DELETE /api/service-registry/jdbc-profiles/{key}
 DELETE /api/sla/definitions/{key}
 DELETE /api/sla/holiday-calendars/{key}
 DELETE /api/table-preferences/{scopeKey}/{componentId}
@@ -410,6 +411,8 @@ GET /api/search/work
 GET /api/service-registry/definitions
 GET /api/service-registry/definitions/{key}
 GET /api/service-registry/definitions/{key}/operations/{operation}/search
+GET /api/service-registry/jdbc-profiles
+GET /api/service-registry/jdbc-profiles/{key}
 GET /api/service-registry/logs
 GET /api/service-registry/metrics
 GET /api/sla/audit-instances
@@ -893,6 +896,7 @@ PUT /api/report-templates/definitions/{key}/draft
 PUT /api/schedules/calendars/{key}
 PUT /api/schedules/{key}
 PUT /api/search/variable-extractors/{type}/{definitionKey}
+PUT /api/service-registry/jdbc-profiles/{key}
 PUT /api/sla/definitions/{key}
 PUT /api/sla/holiday-calendars/{key}
 PUT /api/table-preferences/{scopeKey}/{componentId}

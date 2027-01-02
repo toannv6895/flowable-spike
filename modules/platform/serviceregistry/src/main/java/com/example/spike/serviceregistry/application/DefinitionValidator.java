@@ -133,6 +133,18 @@ public class DefinitionValidator {
         return CREDENTIAL_FRAGMENTS.stream().anyMatch(compact::contains);
     }
 
+    /**
+     * JDBC profile binding reference: tenant-store or
+     * operator-bound name (the profile record is the binding,
+     * unlike a designer definition). Grammar stays in
+     * {@link SecretRefs}; this only reuses it.
+     */
+    static boolean isJdbcSecretRef(String ref) {
+        return ref != null
+                && (SecretRefs.tenantStoreName(ref) != null
+                || SecretRefs.tenantName(ref) != null);
+    }
+
     private void validateTenantSecretRef(String ref, String field) {
         if (ref == null || ref.isBlank()) {
             return;

@@ -5,8 +5,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-import com.example.spike.secrets.api.SecretContext;
-import com.example.spike.secrets.api.SecretRefs;
 import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.api.JdbcProfile;
 import com.example.spike.serviceregistry.api.JdbcProfileService;
@@ -114,12 +112,11 @@ public class JdbcProfileServiceImpl implements JdbcProfileService {
             throw invalid("jdbcUrl must be jdbc:postgresql://, "
                     + "jdbc:mysql:// or jdbc:mariadb://");
         }
-        SecretContext.Destination destination =
-                SecretContext.Destination.fromUrl(url);
-        if (destination == null) {
+        String host = hostOf(url);
+        if (host == null) {
             throw invalid("jdbcUrl host/port is invalid");
         }
-        if (BLOCKED_HOSTS.contains(destination.host())) {
+        if (BLOCKED_HOSTS.contains(host)) {
             throw invalid("jdbcUrl destination is not allowed");
         }
         String authority = url.substring(
@@ -154,9 +151,7 @@ public class JdbcProfileServiceImpl implements JdbcProfileService {
             }
         }
         String ref = draft.secretRef();
-        if (ref == null
-                || (SecretRefs.tenantStoreName(ref) == null
-                && SecretRefs.tenantName(ref) == null)) {
+        if (!DefinitionValidator.isJdbcSecretRef(ref)) {
             throw invalid("secretRef must be "
                     + "secret://tenant/<name> or secret://<name>; "
                     + "raw secrets are never accepted");
@@ -176,6 +171,17 @@ public class JdbcProfileServiceImpl implements JdbcProfileService {
                 ref, draft.effectivePoolSize(),
                 draft.effectiveTimeoutMs(), draft.effectiveRowCap(),
                 draft.effectiveWriteEnabled(), draft.version());
+    }
+
+    private static String hostOf(String jdbcUrl) {
+        try {
+            java.net.URI uri = java.net.URI.create(
+                    jdbcUrl.substring("jdbc:".length()));
+            return uri.getHost() == null ? null
+                    : uri.getHost().toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static String tenant(String tenantId) {

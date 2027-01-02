@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -127,7 +128,7 @@ public class ServiceRegistryController {
                 identity, tenant, RegistryDefaults.DEFAULT_TENANT), key);
     }
 
-    @org.springframework.web.bind.annotation.PutMapping(ApiPaths.JDBC_PROFILE)
+    @PutMapping(ApiPaths.JDBC_PROFILE)
     public JdbcProfile putJdbcProfile(@PathVariable String key,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
