@@ -34,6 +34,20 @@ public interface DataObjectInstanceService {
 
     DataObjectInstance update(String definitionKey, Long id, JsonNode data);
 
+    /**
+     * Write huong nguoi dung khong qua egress REST (grid batch/
+     * master-detail): {@code changedFields} la truong client sua
+     * tuong minh, payload ghi la ban merge nguyen trang + changes.
+     * Non-steward dat gia tri khac "***" vao truong sensitive/taint
+     * trong tap nay bi chan 400 (blind-write, QA Q2 vong 4); omit/
+     * echo "***" giu gia tri dang luu. Mac dinh chi chay body cho
+     * impl khong co du lieu sensitive.
+     */
+    default <T> T guardedWrite(java.util.Set<String> changedFields,
+                               java.util.function.Supplier<T> body) {
+        return body.get();
+    }
+
     void delete(String definitionKey, Long id);
 
     /**

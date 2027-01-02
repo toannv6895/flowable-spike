@@ -11,7 +11,6 @@ import com.example.spike.dataobject.api.DataObjectException;
 import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.dataobject.api.DataObjectInstanceService;
 import com.example.spike.dataobject.api.GridDataQuery;
-import com.example.spike.dataobject.api.InstanceEgressScope;
 import com.example.spike.form.api.FormException;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.GridTypes;
@@ -172,7 +171,7 @@ public class GridBatchEditService {
                     continue;
                 }
                 DataObjectInstance saved = writeRow(
-                        () -> InstanceEgressScope.guardedWrite(
+                        () -> instances.guardedWrite(
                                 edit.changedFields(),
                                 () -> instances.updateExpected(
                                         definitionKey,
@@ -291,7 +290,7 @@ public class GridBatchEditService {
             throwIfInvalid(validator, conflicts);
 
             DataObjectInstance savedMaster = masterChanged
-                    ? writeRow(() -> InstanceEgressScope.guardedWrite(
+                    ? writeRow(() -> instances.guardedWrite(
                             masterEdit.changedFields(),
                             () -> instances.updateExpected(masterKey,
                                     masterEdit.current().id(),
@@ -304,7 +303,7 @@ public class GridBatchEditService {
                 ObjectNode merged = edit.mergedData();
                 merged.put(parentField, parentValue);
                 DataObjectInstance saved = writeRow(
-                        () -> InstanceEgressScope.guardedWrite(
+                        () -> instances.guardedWrite(
                                 edit.changedFields(),
                                 () -> instances.updateExpected(detailKey,
                                         edit.current().id(), merged,

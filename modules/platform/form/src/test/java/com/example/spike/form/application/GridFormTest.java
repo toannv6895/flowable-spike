@@ -233,6 +233,9 @@ class GridFormTest {
                 mapper.readTree("{\"code\":\"C-2\",\"amount\":200}"), 1,
                 now, now, "u", "u", List.of());
         when(instances.listAll("order")).thenReturn(List.of(row1, row2));
+        when(instances.guardedWrite(any(), any())).thenAnswer(inv ->
+                ((java.util.function.Supplier<?>) inv.getArgument(1))
+                        .get());
         when(instances.updateExpected(eq("order"), eq(1L), any(),
                 eq(1))).thenReturn(row1);
         when(instances.updateExpected(eq("order"), eq(2L), any(), eq(1)))

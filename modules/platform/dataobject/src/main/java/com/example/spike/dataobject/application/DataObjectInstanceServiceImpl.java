@@ -360,6 +360,12 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         });
     }
 
+    @Override
+    public <T> T guardedWrite(java.util.Set<String> changedFields,
+                              java.util.function.Supplier<T> body) {
+        return InstanceEgressScope.guardedWrite(changedFields, body);
+    }
+
     @Transactional
     @Override
     public DataObjectInstance update(String definitionKey, Long id, JsonNode data) {
