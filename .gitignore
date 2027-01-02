@@ -20,3 +20,5 @@ storybook-static/
 *.tfstate*
 .env.*
 !.env.example
+/qa/gd1/results/fuzz-spike.jsonl
+/qa/gd1/results/fuzz-ts.jsonl

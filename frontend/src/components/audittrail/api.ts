@@ -3,7 +3,7 @@ import { requestJson } from '../../formspike/api';
 import type { AuditEntry } from './logic';
 
 // Contract batch A/C/D (docs/quickwit-audit-status.md,
-// docs/history-housekeeping-status.md).
+// docs/archive/history-housekeeping-status.md).
 
 export interface AuditTypeInfo {
   type: string;

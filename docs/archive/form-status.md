@@ -383,7 +383,7 @@ top bar, đóng editor, 0 pageerror), screenshot `docs/evidence-antd/29–33`
 - Page mount vào Work qua Workspace App (menu/hash route/quyền theo
   app+page/favorite/homepage); page data mở cho runtime viewer không
   cần `access-forms`. Page Builder vẫn 8 block hiển thị, chưa hợp
-  nhất Form engine. Chi tiết: `docs/workspace-app-status.md`.
+  nhất Form engine. Chi tiết: `docs/archive/workspace-app-status.md`.
 
 
 ## Cập nhật 17/12/2026 — hợp nhất Page/Form
@@ -396,4 +396,4 @@ value/onChange của Form.Item (onValuesChange/payload/visibleWhen).
 Validation regex/custom + event/action cấu hình (confirm, permission
 groups, response mapping, chuỗi actions, onChange, default/computed
 biểu thức an toàn) đã triển khai 17/12/2026; chi tiết
-`docs/validation-event-status.md`.
+`docs/archive/validation-event-status.md`.

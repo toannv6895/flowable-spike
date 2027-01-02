@@ -202,6 +202,18 @@ stage supplychain-gate python3 "$CI_DIR/supplychain-gate.py" "$SRC" || finish 1
 stage api-typed-gate python3 "$CI_DIR/api-typed-gate.py" "$SRC" || finish 1
 stage env-inventory bash -c "cd \"$SRC\" && python3 \"$CI_DIR/env-inventory.py\"" || finish 1
 stage arch-index arch_index || finish 1
+# quality-ratchet: NON-BLOCKING (explicit, deadcode batch2 2027-01-02).
+# It FAILS on the current tree (12 findings: fanout/edges over baseline,
+# 8 god files grew, ExtractorTransform cache without TTL blocks
+# unconditionally, so a baseline refresh alone cannot pass). Wired
+# warn-only so findings stay visible in summary/logs; promote to
+# blocking (|| finish 1) only after the cache-TTL decision and a
+# deliberate baseline refresh. Its seeded test stays blocking.
+stage quality-ratchet-test python3 "$CI_DIR/test_quality_ratchet.py" || finish 1
+if ! stage quality-ratchet python3 "$CI_DIR/quality-ratchet.py" "$SRC"; then
+  echo "WARN quality-ratchet FAIL (non-blocking, see summary/log)"
+  FAILED_STAGE=""
+fi
 
 # ---------- tests ----------
 module_tests() {

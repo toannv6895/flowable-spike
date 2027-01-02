@@ -11,7 +11,7 @@ order: Flyway **V15 -> V16 -> V17 -> V18** + image rebuild, then
 per-tenant audit rebuild into v2; app-logs index self-ensures on
 first flush. Details: goal files
 `audit-event-gap-demo-2026-12-19.md` (result section) and
-`docs/history-housekeeping-status.md`.
+`docs/archive/history-housekeeping-status.md`.
 
 Implemented and deployed on AWS dev 2026-12-19: backend outbox +
 relay + search/aggregations/stats APIs + Hub index status/rebuild +

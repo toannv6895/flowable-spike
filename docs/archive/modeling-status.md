@@ -744,7 +744,7 @@ P2: Send email là serviceTask `automationKind=email` delegate
 QUEUED/SENT/FAILED (cùng queue với SLA email action + API test-send),
 render template `${var}`, gửi SMTP thật qua cấu hình duy nhất
 `spike.notification.mail.*` (credential `secret://`, xem
-`docs/notification-status.md`), chưa bật thì QUEUED rõ trạng thái
+`docs/archive/notification-status.md`), chưa bật thì QUEUED rõ trạng thái
 (API `GET/POST /api/notifications/emails`).
 Insert variable trong panel email từ data contract + caseInstanceId/
 initiator/outcome. Approval routing Assignee type

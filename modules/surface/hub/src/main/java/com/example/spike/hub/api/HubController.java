@@ -35,7 +35,7 @@ import com.example.spike.web.api.HeaderAccessService;
  * custom role carries just the permission strings it needs (403
  * otherwise, including an empty dev-header identity). Another
  * tenant's rows are 404; write actions are audited by the
- * services. Contract: docs/hub-status.md.
+ * services. Contract: docs/archive/hub-status.md.
  */
 @RestController
 public class HubController {

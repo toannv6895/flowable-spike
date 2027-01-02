@@ -1,6 +1,6 @@
 # Hướng dẫn test SLA module (thủ công + Postman)
 
-Ngày: 15/12/2026 · PRD: `sla-prd.md` v1.1 · Trạng thái: `docs/sla-status.md`
+Ngày: 15/12/2026 · PRD: `sla-prd.md` v1.1 · Trạng thái: `docs/archive/sla-status.md`
 
 ## 1. Chạy test tự động trước
 

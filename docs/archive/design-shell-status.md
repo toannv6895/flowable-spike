@@ -208,7 +208,7 @@ của nhà cung cấp nào).
   MIT không watermark (palette nhóm, properties tooltip, reference
   form/SLA/service/event/data, validate/deploy/start). Backend module
   `modeling` versioned tenant; seed `loanDecision`/`loanApproval`.
-  Chi tiết + partial: `docs/modeling-status.md`.
+  Chi tiết + partial: `docs/archive/modeling-status.md`.
 - Kiểm chứng: mvn 183 run/180 pass/3 skipped, vitest 95/95, build pass,
   browser thật 8 PASS/0 FAIL, evidence `docs/evidence-design/42..45`.
   CMMN vẫn placeholder.
@@ -216,7 +216,7 @@ của nhà cung cấp nào).
 ## BPMN mở rộng (2026-12-16)
 
 - Subprocess/pool/lane/message/script/DMN task/call activity + token
-  simulation trong BPMN editor. Chi tiết: `docs/modeling-status.md`.
+  simulation trong BPMN editor. Chi tiết: `docs/archive/modeling-status.md`.
 - Kiểm chứng: mvn 185 run/182 pass/3 skipped, vitest 100/100, build
   pass, browser thật PASS evidence `docs/evidence-design/46..48`.
   CMMN vẫn placeholder.
@@ -227,7 +227,7 @@ của nhà cung cấp nào).
   cạnh app package/Overview): enabled/url/icon/theme/order/users/
   groups + page mount. Work có menu Workspace App → page, hash route,
   favorite/homepage theo user. Chi tiết + partial:
-  `docs/workspace-app-status.md`.
+  `docs/archive/workspace-app-status.md`.
 
 ## Cập nhật 17/12/2026 — Design Home tập trung (hướng A) + Ctrl+K
 

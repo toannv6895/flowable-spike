@@ -1,6 +1,6 @@
 /**
  * Report designer panel strings (ExpressionBuilder, PagelessViewer,
- * PreviewPane, ReportModelEditor, SampleDataPanel, TableWizard).
+ * PreviewPane, ReportModelEditor, TableWizard).
  * Integrator: spread into frontend/src/i18n/messages.ts, e.g.
  *   vi: { ...panelsMessages.vi, ... }, en: { ...panelsMessages.en, ... }
  * Until then panels call t(key as never); at runtime a missing key

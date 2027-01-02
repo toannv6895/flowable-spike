@@ -14,7 +14,7 @@ export type {
   HubEnvironment, HubRole, PermissionAccess, PermissionPreview,
 } from './rbacLogic';
 
-// Client Hub phase 1 (contract: docs/hub-status.md). Mọi endpoint
+// Client Hub phase 1 (contract: docs/archive/hub-status.md). Mọi endpoint
 // /api/hub/** gate access-hub/admin ở backend.
 
 export interface HubPage<T> {

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * {@code spike.identity.saml.*} — SAML 2.0 Service Provider configuration
- * (Identity P3; see docs/identity-saml-status.md and the SAML sections of
+ * (Identity P3; see docs/archive/identity-saml-status.md and the SAML sections of
  * identity-entra-research.md: SAML is the customer-driven path for
  * ADFS/Okta/WSO2 SAML-only estates, mapped into the same principal model as
  * OIDC).

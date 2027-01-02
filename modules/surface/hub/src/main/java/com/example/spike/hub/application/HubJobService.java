@@ -31,7 +31,7 @@ import com.example.spike.web.api.HeaderAccessService;
  *
  * <p>There is no separate incident producer in this codebase, so the
  * incident view is the dead-letter + exception-bearing job list; that
- * limitation is recorded in docs/hub-status.md instead of faking rows.
+ * limitation is recorded in docs/archive/hub-status.md instead of faking rows.
  */
 @Service
 public class HubJobService {

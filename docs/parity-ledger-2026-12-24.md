@@ -14,7 +14,7 @@ không đổi luật tầng).
 - `[own-decision]`: lựa chọn của dự án, không phải parity đã quan sát.
 
 Demo tenant chỉ có Design + Work: Hub 404, Inspect 403
-`[observed]` (ghi trong `docs/hub-status.md`,
+`[observed]` (ghi trong `docs/archive/hub-status.md`,
 `docs/inspect-status.md`). Vì vậy mọi đối chiếu Inspect/Hub dưới đây
 là `[docs]`/`[own-decision]`, không mục nào là observed-demo.
 
@@ -136,7 +136,7 @@ Thiếu — cần quyết định:
 
 ## 4. Hub — gap
 
-Đã có (theo `docs/hub-status.md` +
+Đã có (theo `docs/archive/hub-status.md` +
 `docs/evidence-hub-phase1/bao-cao-test-browser.md`, đối chiếu code
 `modules/surface/hub` + `frontend/src/components/hub` tại base;
 hub-status viết 2026-12-18 nên một số mục "phase 2" đã land sau

@@ -65,7 +65,7 @@ cũ không còn là đường chính (PageBuilder.tsx còn trong cây nhưng kh�
 
 ## Partial / not done
 
-- Datatable depth đã làm 17/12 (xem `datatable-depth-status.md`):
+- Datatable depth đã làm 17/12 (xem `archive/datatable-depth-status.md`):
   column config/favorite theo user, cell types + custom template,
   group-by, expandable, conditional formatting, selectable,
   infinite-scroll. Còn thiếu: inline edit/CRUD trong bảng, cell HTML

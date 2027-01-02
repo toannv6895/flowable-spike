@@ -11,7 +11,7 @@ rồi merge vào `main`, đồng bộ `infra` cùng nội dung.
   `enable_sqs_sns`/`enable_msk` ở `infra/terraform/envs/dev/`.
 - Work UI: `main` `e5ce0bf` / `infra` `61fc6de` — Work shell 3 cột, auto-select,
   detail case/task 8 tab, bỏ UUID thô, review icon sau edit, căn panel list;
-  Dashboards tùy biến ở `docs/dashboards-status.md`.
+  Dashboards tùy biến ở `docs/archive/dashboards-status.md`.
 
 ## Đối chiếu
 

@@ -9,7 +9,7 @@ observed.
 
 - F-01 direct API, catalog permission 3+4 segment, guard admin
   cuối hiệu lực + race, scope malformed 400, identity rỗng 403
-  kể cả kèm group: RBAC lát 2 (`docs/rbac-core-status.md`).
+  kể cả kèm group: RBAC lát 2 (`docs/archive/rbac-core-status.md`).
 - Audit quản trị RBAC vào audit thống nhất AUTHORITY (D-07),
   audit deny enforce vào audit chính (nhánh SLA).
 - Enforce RBAC theo module Hub/Design/Work/Inspect + SLA

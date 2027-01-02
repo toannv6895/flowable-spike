@@ -1,7 +1,7 @@
 # Form backend notes (parity batch)
 
 Ghi chú backend cho đợt Form parity (component/base props/datasource mới).
-File riêng để tránh xung đột với `docs/form-status.md` mà frontend đang sửa
+File riêng để tránh xung đột với `docs/archive/form-status.md` mà frontend đang sửa
 song song; nội dung dưới đây nên được gộp vào mục Partial của form-status
 khi hai phía merge.
 

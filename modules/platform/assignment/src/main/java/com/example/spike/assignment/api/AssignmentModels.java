@@ -6,7 +6,7 @@ import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
 
-/** Wire models of the assignment API (see docs/assignment-authority-status.md). */
+/** Wire models of the assignment API (see docs/archive/assignment-authority-status.md). */
 public final class AssignmentModels {
 
     private AssignmentModels() {

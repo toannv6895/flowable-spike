@@ -6,7 +6,7 @@ import java.util.Set;
  * Hub phase 1 vocabulary. Provenance: Hub areas/actions follow the
  * Flowable Enterprise Hub documentation 2026.1 [docs]; the local
  * permission names reuse the existing {@code access-hub}/{@code admin}
- * groups [own-decision, see docs/hub-status.md]. Demo Hub was 404, so
+ * groups [own-decision, see docs/archive/hub-status.md]. Demo Hub was 404, so
  * nothing here is labelled observed-demo.
  */
 public final class HubConstants {

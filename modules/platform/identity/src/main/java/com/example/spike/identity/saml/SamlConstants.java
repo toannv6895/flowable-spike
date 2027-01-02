@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * SAML 2.0 Service Provider constants: endpoint paths (all of these must be
- * permit-all in the security filter chain — see docs/identity-saml-status.md),
+ * permit-all in the security filter chain — see docs/archive/identity-saml-status.md),
  * XML namespaces, bindings and stable error codes. Strings live here, not
  * scattered through the SAML classes.
  */

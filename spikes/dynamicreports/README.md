@@ -86,10 +86,8 @@ hiện tại nếu sau này tích hợp.
 
 Chạy trên EC2 `i-0be1954808de1f257`:
 
-```bash
-cd spikes/dynamicreports
-mvn test
-```
+(Code spike đã xoá 2027-01-02, deadcode batch2 — không chạy lại được từ
+cây này; kết quả dưới đây là bằng chứng lịch sử của lần chạy spike.)
 
 Kết quả: **7 test, 0 failure, 0 error, 0 skipped**.
 
@@ -109,12 +107,13 @@ Bao phủ:
    XLSX một sheet/numeric total, PDF trên 100 trang.
 7. Empty rows vẫn render tiêu đề, không bịa dữ liệu.
 
-Ảnh evidence render từ PDF mẫu: `evidence/dynamicreports-sample.jpg`.
+Ảnh evidence render từ PDF mẫu đã xoá cùng code spike (2027-01-02).
 
 ## SBOM, CVE, license
 
-SBOM CycloneDX 1.6 tại `sbom.cdx.json`, dependency tree tại
-`dependency-tree.txt`.
+SBOM CycloneDX 1.6 (`sbom.cdx.json`) đã xoá cùng code spike
+2027-01-02; tóm tắt dưới đây và dependency tree tại
+`dependency-tree.txt` được giữ làm bằng chứng.
 
 - 40 component required trong SBOM.
 - Kiểm tra OSV theo purl ngày 2026-12-25: **0 vulnerability** được trả về.
@@ -126,12 +125,7 @@ SBOM CycloneDX 1.6 tại `sbom.cdx.json`, dependency tree tại
   trong SBOM; đây là dependency của stack PDF hiện tại, cần xử lý ở cổng
   license production, không phải dependency mới do DynamicReports thêm vào.
 
-Sinh lại SBOM:
-
-```bash
-mvn org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom \
-  -DoutputFormat=json -DoutputName=bom -DincludeTestScope=false
-```
+(Lệnh sinh lại SBOM không còn áp dụng — pom của spike đã xoá.)
 
 ## Giới hạn chưa đóng
 

@@ -6,7 +6,7 @@ import java.util.Set;
  * AssignmentTarget wire contract shared with the editor, SLA action config
  * and security policies. Queue targets resolve to dynamic candidate groups
  * (virtual group keys below); personal targets snapshot one assignee with
- * delegation applied. See docs/assignment-authority-status.md.
+ * delegation applied. See docs/archive/assignment-authority-status.md.
  */
 public final class AssignmentDefaults {
     public static final String DEFAULT_TENANT = "default";

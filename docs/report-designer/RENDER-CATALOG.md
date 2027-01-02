@@ -47,8 +47,8 @@ Watermark `page.watermark` nay render thật ở background band.
 Ba khái niệm tách cứng:
 
 1. **Dữ liệu mẫu** (design-time): `SampleJsonInference` +
-   `sampleInference.ts` + panel riêng `SampleDataPanel.tsx` (chưa nối
-   vào designer shell).
+   `sampleInference.ts` (panel riêng `SampleDataPanel.tsx` đã xoá
+   2027-01-02 deadcode batch2; inference còn dùng qua designerModel).
 2. **Dataset contract**: `fieldId` ổn định, nhãn, kiểu, nullable,
    conflict, sensitiveHint, `samplePath`; `sourcePath` chỉ có khi đã
    ánh xạ sang nguồn thật (`mapToSource`: MATCHED / UNMAPPED /

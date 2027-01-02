@@ -7,8 +7,6 @@ import { formatPresets } from "./designerUi";
 
 const tsx = readFileSync(
   "src/reportdesigner/ReportDesigner.tsx", "utf8");
-const samplePanel = readFileSync(
-  "src/reportdesigner/SampleDataPanel.tsx", "utf8");
 
 /** Chrome/text-icon slice (2026-12-31): short empty-state titles
  *  with detail in a keyboard-focusable tooltip, business language
@@ -39,7 +37,6 @@ describe("chrome text/icon", () => {
       "infoTip(t('reportDesigner.noSourceYetHintDetail'))");
     expect(tsx).toContain(
       "infoTip(t('reportPanels.sampleIntroDetail'))");
-    expect(samplePanel).toContain("reportPanels.sampleIntroDetail");
   });
 
   it("blocked actions are a short title plus one issues action", () => {

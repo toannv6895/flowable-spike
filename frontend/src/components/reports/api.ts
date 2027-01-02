@@ -1,7 +1,7 @@
 import { Identity } from '../../api/types';
 import { requestJson } from '../../formspike/api';
 
-// Client cho Search index + Reports (contract: docs/search-reports-status.md).
+// Client cho Search index + Reports (contract: docs/archive/search-reports-status.md).
 // Identity header X-Tenant/X-User/X-Groups do requestJson gắn như Work.
 
 export type WorkItemType = 'case' | 'process' | 'task';

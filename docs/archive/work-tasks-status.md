@@ -22,7 +22,7 @@
 - Bundle labels: filters, Subtasks, Audit trail, People/Documents/History.
 - Batch sau (cùng ngày, Olivia cho phép ghi): write-test đầy đủ 2 luồng
   simpleApprovalCase + loanCase, chi tiết
-  docs/demo-linkage-write-test-2026-12-17.md. Dữ liệu TEST đã kết thúc,
+  docs/archive/demo-linkage-write-test-2026-12-17.md. Dữ liệu TEST đã kết thúc,
   chỉ còn historic.
 
 ## Bản đồ liên kết observed/docs (đối chiếu local)

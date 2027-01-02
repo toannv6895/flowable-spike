@@ -27,7 +27,7 @@ import com.example.spike.audit.api.AuditTrail;
  * SAML 2.0 Service Provider endpoints. ALL of these must be permit-all in
  * the security filter chain (the browser arrives unauthenticated, the IdP
  * posts the assertion): {@code /api/identity/saml/**} — metadata, login,
- * acs, logout, slo. See docs/identity-saml-status.md.
+ * acs, logout, slo. See docs/archive/identity-saml-status.md.
  *
  * <ul>
  *   <li>GET metadata — SP EntityDescriptor XML for the IdP admin.</li>

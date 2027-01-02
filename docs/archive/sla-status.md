@@ -70,7 +70,7 @@ mỗi class một trách nhiệm, chuỗi hằng số trong các class constants
   với Start progress/Suspend/Resume. `tsc` + `vite build` pass.
 - **Email SMTP thật (16/12/2026, hợp nhất queue 16/12/2026)** — SLA email
   action enqueue vào queue chung của module `notification` (source `sla`,
-  xem `docs/notification-status.md`), cùng sender/cấu hình SMTP duy nhất
+  xem `docs/archive/notification-status.md`), cùng sender/cấu hình SMTP duy nhất
   với Lifecycle automation; audit kèm `queueId`. Module
   `com.example.spike.notification`
   (`spring-boot-starter-mail` 4.0.10, `JavaMailSenderImpl` + `MimeMessageHelper`,

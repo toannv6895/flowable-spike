@@ -1,6 +1,6 @@
 # Runbook backup/restore + PITR (cập nhật 2026-12-24)
 
-Căn cứ: diễn tập schema thật V34, DB 2GB, xem `docs/backup-restore-drill-2026-12-24.md`. Đưa vào `docs/` khi tích hợp production 2026-12-24; `main` đã tiến qua V34 (tới V38 tại `6d48088`) nên phải diễn tập lại trên schema hiện hành trước khi coi runbook đã kiểm cho bản mới.
+Căn cứ: diễn tập schema thật V34, DB 2GB, xem `docs/archive/backup-restore-drill-2026-12-24.md`. Đưa vào `docs/` khi tích hợp production 2026-12-24; `main` đã tiến qua V34 (tới V38 tại `6d48088`) nên phải diễn tập lại trên schema hiện hành trước khi coi runbook đã kiểm cho bản mới.
 
 ## Nguyên tắc
 
