@@ -1,7 +1,10 @@
 package com.example.spike.datadictionary.application;
 
+import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import com.example.spike.datadictionary.api.DataDictionaryDefinition;
 import com.example.spike.datadictionary.api.DataDictionaryException;
@@ -33,14 +36,78 @@ public class DictionaryDefinitionValidator {
             if (TypeKinds.ARRAY.equals(type.effectiveKind())) {
                 requireResolvable(definition, type.itemType(), "itemType of " + type.name());
             }
+            Set<String> fieldNames = new HashSet<>();
             for (DataDictionaryDefinition.FieldDef field : type.safeFields()) {
                 if (field.name() == null || field.name().isBlank()) {
                     throw invalid("Every field of " + type.name() + " needs a name");
                 }
+                if (!fieldNames.add(field.name())) {
+                    throw invalid("Duplicate field " + type.name() + "." + field.name());
+                }
                 requireResolvable(definition, field.typeRef(), "field " + type.name() + "." + field.name());
+                validateConstraints(type, field);
             }
         }
     }
+
+    /** Q2: constraint declarations are enforced, not ignored. */
+    private void validateConstraints(DataDictionaryDefinition.TypeDef type,
+                                     DataDictionaryDefinition.FieldDef field) {
+        String where = type.name() + "." + field.name();
+        if (field.pattern() != null && !field.pattern().isBlank()) {
+            try {
+                Pattern.compile(field.pattern());
+            } catch (PatternSyntaxException e) {
+                throw invalid("Invalid pattern for " + where + ": " + e.getDescription());
+            }
+        }
+        BigDecimal min = parseBound(field.minValue(), where, "minValue");
+        BigDecimal max = parseBound(field.maxValue(), where, "maxValue");
+        if (min != null && max != null && min.compareTo(max) > 0) {
+            throw invalid("minValue exceeds maxValue for " + where);
+        }
+        if (field.minValue() != null && field.maxValue() != null
+                && (min == null || max == null)
+                && field.minValue().compareTo(field.maxValue()) > 0) {
+            throw invalid("minValue exceeds maxValue for " + where);
+        }
+        if (field.onDeleteBehavior() != null && !field.onDeleteBehavior().isBlank()
+                && !ON_DELETE.contains(field.onDeleteBehavior().trim().toUpperCase(java.util.Locale.ROOT))) {
+            throw invalid("onDeleteBehavior for " + where
+                    + " must be one of RESTRICT, CASCADE, SET_NULL, NO_ACTION");
+        }
+        boolean computed = field.computedExpression() != null
+                && !field.computedExpression().isBlank();
+        if (computed && field.required()) {
+            throw invalid("Computed field " + where + " cannot be required (server-derived)");
+        }
+        if (computed && field.uniqueOrFalse()) {
+            throw invalid("Computed field " + where + " cannot be unique");
+        }
+        if ((field.uniqueOrFalse() || field.indexedOrFalse() || field.searchableOrFalse())
+                && !TypeKinds.PRIMITIVES.contains(field.typeRef())) {
+            throw invalid("unique/indexed/searchable require a primitive field: " + where);
+        }
+        if (field.referenceType() != null && !field.referenceType().isBlank()
+                && field.onDeleteBehavior() == null) {
+            // Reference without explicit onDelete defaults to RESTRICT at
+            // runtime; declaration stays valid for compatibility.
+        }
+    }
+
+    private BigDecimal parseBound(String bound, String where, String name) {
+        if (bound == null || bound.isBlank()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(bound.trim());
+        } catch (NumberFormatException e) {
+            return null; // date/string bound, compared lexically at runtime
+        }
+    }
+
+    static final java.util.Set<String> ON_DELETE =
+            java.util.Set.of("RESTRICT", "CASCADE", "SET_NULL", "NO_ACTION");
 
     private void requireResolvable(DataDictionaryDefinition definition, String typeRef, String where) {
         if (typeRef == null || typeRef.isBlank()) {

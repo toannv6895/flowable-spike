@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "do_instance")
@@ -31,6 +32,11 @@ public class DataObjectInstanceEntity {
     @Column(name = "data_json", nullable = false, length = 100000)
     private String dataJson;
 
+    /** Q2 S3: JPA optimistic lock; Hibernate increments on flush and
+     *  checks the loaded version in UPDATE/DELETE WHERE, so a
+     *  concurrent writer loses with OptimisticLockException instead
+     *  of silently overwriting (check-then-write race closed). */
+    @Version
     @Column(nullable = false)
     private int version = 1;
 
@@ -61,7 +67,6 @@ public class DataObjectInstanceEntity {
         this.externalId = externalId;
         this.businessKey = businessKey;
         this.dataJson = dataJson;
-        this.version++;
         this.updatedAt = Instant.now();
         this.updatedBy = actor;
     }

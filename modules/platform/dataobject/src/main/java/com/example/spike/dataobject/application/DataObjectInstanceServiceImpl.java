@@ -10,6 +10,7 @@ import com.example.spike.dataobject.domain.Actions;
 import com.example.spike.datadictionary.api.DataDictionaryService;
 import com.example.spike.dataobject.api.DataObjectDefinitionService;
 import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.dataobject.api.DataObjectMigrationService;
 import com.example.spike.dataobject.api.DataObjectMigrationService.CutoverState;
 import com.example.spike.dataobject.api.DataObjectDefaults;
 import com.example.spike.dataobject.api.DataObjectDefinition;
@@ -54,7 +55,17 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     private final CutoverStateService cutoverState;
     private final LegacyApiTelemetryImpl telemetry;
     private final MigrationMapRepository mapRepository;
+    private final DictionaryConstraintEnforcer constraints;
+    private final org.springframework.beans.factory.ObjectProvider<
+            DataObjectMigrationService> migrationService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(DataObjectInstanceServiceImpl.class);
+
+    @org.springframework.beans.factory.annotation.Value(
+            "${spike.dataobject.auto-cutover-empty:true}")
+    private boolean autoCutoverEmpty = true;
 
     public DataObjectInstanceServiceImpl(DataObjectDefinitionService definitionService,
                                      DataObjectInstanceRepository instanceRepository,
@@ -66,7 +77,11 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                                      DataObjectRecordAdapter recordAdapter,
                                      CutoverStateService cutoverState,
                                      LegacyApiTelemetryImpl telemetry,
-                                     MigrationMapRepository mapRepository) {
+                                     MigrationMapRepository mapRepository,
+                                     DictionaryConstraintEnforcer constraints,
+                                     org.springframework.beans.factory.ObjectProvider<
+                                             DataObjectMigrationService> migrationService,
+                                     org.springframework.jdbc.core.JdbcTemplate jdbc) {
         this.definitionService = definitionService;
         this.instanceRepository = instanceRepository;
         this.linkRepository = linkRepository;
@@ -78,6 +93,9 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         this.cutoverState = cutoverState;
         this.telemetry = telemetry;
         this.mapRepository = mapRepository;
+        this.constraints = constraints;
+        this.migrationService = migrationService;
+        this.jdbc = jdbc;
     }
 
     /** Định tuyến + telemetry + hàng rào ghi cho một thao tác. */
@@ -94,6 +112,9 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         String consumer = LegacyApiTelemetryImpl.currentConsumer();
         java.util.concurrent.atomic.AtomicReference<String> owner =
                 new java.util.concurrent.atomic.AtomicReference<>("legacy");
+        if (write) {
+            maybeAutoCutover(tenant, definitionKey);
+        }
         java.util.function.Supplier<T> work = () -> {
             DataObjectDefinition definition =
                     definitionService.getRequired(tenant, definitionKey);
@@ -128,15 +149,52 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         }
     }
 
+    /**
+     * Q2 A2 dual-path cut: a definition with no cutover flag and zero
+     * legacy rows (measured count) is cut over to RECORD on first
+     * write via the migration tool (publish + flag), so new data has
+     * exactly one owner. Definitions with legacy data stay LEGACY
+     * until an operator applies cutover after a clean dry-run
+     * (REST ops surface); never cut blind. Failure stays LEGACY and
+     * is logged, not silent.
+     */
+    private void maybeAutoCutover(String tenant, String definitionKey) {
+        if (!autoCutoverEmpty || !recordAdapter.available()) {
+            return;
+        }
+        try {
+            DataObjectDefinition definition =
+                    definitionService.getRequired(tenant, definitionKey);
+            if (definition.serviceBacked()
+                    || cutoverState.hasFlag(tenant, definitionKey)
+                    || instanceRepository.countByTenantIdAndDefinitionKey(
+                            tenant, definitionKey) > 0) {
+                return;
+            }
+            DataObjectMigrationService migration =
+                    migrationService.getIfAvailable();
+            if (migration == null) {
+                return;
+            }
+            var report = migration.apply(tenant, definitionKey, actor(), false);
+            LOG.info("auto-cutover {} {} -> {} ({})", tenant, definitionKey,
+                    report.state(), report.message());
+        } catch (RuntimeException e) {
+            LOG.warn("auto-cutover failed for {}/{}; staying LEGACY: {}",
+                    tenant, definitionKey, e.getMessage());
+        }
+    }
+
     @Transactional
     @Override
     public DataObjectInstance create(String definitionKey, JsonNode data) {
         return routed("instance.create", definitionKey, true, routing -> {
             if (routing.record()) {
                 checkAllowed(routing.definition());
-                validateData(routing.tenant(), routing.definition(), data);
+                JsonNode prepared = validateData(routing.tenant(),
+                        routing.definition(), data, null);
                 return recordAdapter.create(routing.tenant(), routing.definition(),
-                        data);
+                        prepared);
             }
             return legacyCreate(definitionKey, data);
         });
@@ -196,9 +254,10 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         return routed("instance.update", definitionKey, true, routing -> {
             if (routing.record()) {
                 checkAllowed(routing.definition());
-                validateData(routing.tenant(), routing.definition(), data);
+                JsonNode prepared = validateData(routing.tenant(),
+                        routing.definition(), data, id);
                 return recordAdapter.update(routing.tenant(), routing.definition(),
-                        id, data);
+                        id, prepared);
             }
             return legacyUpdate(definitionKey, id, data);
         });
@@ -313,7 +372,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
-        validateData(tenant, definition, data);
+        data = validateData(tenant, definition, data, null);
         if (definition.serviceBacked()) {
             JsonNode result = callService(definition, Actions.CREATE, toMap(data));
             audit(tenant, definitionKey, null, Actions.CREATE, "service-backed create");
@@ -330,7 +389,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
-        return toInstance(requireEntity(tenant, id));
+        return toInstance(requireEntity(tenant, definitionKey, id));
     }
 
     private DataObjectInstance legacyLookup(String definitionKey, String externalId) {
@@ -363,10 +422,9 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
             JsonNode result = callService(definition, Actions.SEARCH, inputs);
             all = serviceItems(definition, result);
         } else {
-            all = instanceRepository.findByTenantIdAndDefinitionKeyOrderByIdAsc(tenant, definitionKey).stream()
-                    .map(this::toInstance)
-                    .filter(i -> matches(i, query, filters))
-                    .toList();
+            // Q2: filter/keyword/page in the database, not in memory.
+            return legacySearchSql(tenant, definitionKey, query, filters,
+                    pageIndex, pageSize);
         }
         int from = Math.min(pageIndex * pageSize, all.size());
         int to = Math.min(from + pageSize, all.size());
@@ -398,7 +456,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
-        validateData(tenant, definition, data);
+        data = validateData(tenant, definition, data, id);
         if (definition.serviceBacked()) {
             Map<String, Object> inputs = new LinkedHashMap<>(toMap(data));
             inputs.put("id", id);
@@ -406,10 +464,16 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
             audit(tenant, definitionKey, id, Actions.UPDATE, "service-backed update");
             return serviceInstance(definition, result);
         }
-        DataObjectInstanceEntity entity = requireEntity(tenant, id);
+        DataObjectInstanceEntity entity = requireEntity(tenant, definitionKey, id);
         entity.update(textField(data, definition.externalIdField()),
                 textField(data, definition.lookupKeyField()), data.toString(), actor());
-        instanceRepository.save(entity);
+        try {
+            instanceRepository.saveAndFlush(entity);
+        } catch (org.springframework.orm.ObjectOptimisticLockingFailureException
+                | jakarta.persistence.OptimisticLockException e) {
+            throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 409,
+                    "Data object instance " + id + " was modified concurrently");
+        }
         audit(tenant, definitionKey, id, Actions.UPDATE, "updated " + entity.getExternalId());
         return toInstance(entity);
     }
@@ -423,7 +487,16 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
             audit(tenant, definitionKey, id, Actions.DELETE, "service-backed delete");
             return;
         }
-        DataObjectInstanceEntity entity = requireEntity(tenant, id);
+        DataObjectInstanceEntity entity = requireEntity(tenant, definitionKey, id);
+        java.util.List<String> deletedKeys = new ArrayList<>();
+        deletedKeys.add(String.valueOf(id));
+        if (entity.getExternalId() != null) {
+            deletedKeys.add(entity.getExternalId());
+        }
+        if (entity.getBusinessKey() != null) {
+            deletedKeys.add(entity.getBusinessKey());
+        }
+        constraints.beforeDelete(tenant, definition, deletedKeys);
         linkRepository.deleteByTenantIdAndInstanceId(tenant, id);
         instanceRepository.delete(entity);
         audit(tenant, definitionKey, id, Actions.DELETE, "deleted " + entity.getExternalId());
@@ -431,7 +504,10 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
 
     private DataObjectInstance.IdentityLink legacyAddLink(Long instanceId, String linkType, String targetType, String targetId) {
         String tenant = userContext.tenantOrDefault();
-        requireEntity(tenant, instanceId);
+        instanceRepository.findByTenantIdAndId(tenant, instanceId)
+                .orElseThrow(() -> new DataObjectException(
+                        ErrorCodes.INSTANCE_NOT_FOUND, 404,
+                        "Data object instance " + instanceId + " not found"));
         ReferenceLinkEntity saved = linkRepository.save(new ReferenceLinkEntity(
                 tenant, instanceId, linkType, targetType, targetId, actor()));
         return toLink(saved);
@@ -458,13 +534,16 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         }
     }
 
-    private void validateData(String tenant, DataObjectDefinition definition, JsonNode data) {
+    private JsonNode validateData(String tenant, DataObjectDefinition definition,
+                                  JsonNode data, Long excludeId) {
         if (data == null || !data.isObject()) {
             throw new DataObjectException(ErrorCodes.INSTANCE_INVALID, 400, "Instance data must be a JSON object");
         }
+        JsonNode prepared = constraints.prepare(tenant, definition, data, excludeId);
         if (definition.dictionaryKey() != null && definition.typeName() != null) {
-            dictionaryService.validateValueOrThrow(tenant, definition.dictionaryKey(), definition.typeName(), data);
+            dictionaryService.validateValueOrThrow(tenant, definition.dictionaryKey(), definition.typeName(), prepared);
         }
+        return prepared;
     }
 
     private JsonNode callService(DataObjectDefinition definition, String action, Map<String, Object> inputs) {
@@ -494,6 +573,49 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                 data, definition.version(), Instant.now(), Instant.now(), actor(), actor(), List.of());
     }
 
+    private DataObjectInstance.Page legacySearchSql(
+            String tenant, String definitionKey, String query,
+            Map<String, String> filters, int pageIndex, int pageSize) {
+        StringBuilder where = new StringBuilder(
+                " WHERE tenant_id = ? AND definition_key = ?");
+        java.util.List<Object> params = new ArrayList<>(
+                java.util.List.of(tenant, definitionKey));
+        if (filters != null) {
+            for (var filter : filters.entrySet()) {
+                if (!filter.getKey().matches(
+                        "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*")) {
+                    throw new DataObjectException(ErrorCodes.INSTANCE_INVALID,
+                            400, "Invalid search filter field "
+                                    + filter.getKey());
+                }
+                where.append(" AND ").append(constraints.jsonExpr(filter.getKey()))
+                        .append(" = ?");
+                params.add(filter.getValue());
+            }
+        }
+        if (query != null && !query.isBlank()) {
+            where.append(" AND LOWER(data_json) LIKE ? ESCAPE '\\'");
+            params.add("%" + query.toLowerCase(java.util.Locale.ROOT)
+                    .replace("\\", "\\\\").replace("%", "\\%")
+                    .replace("_", "\\_") + "%");
+        }
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM do_instance" + where, Long.class,
+                params.toArray());
+        java.util.List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(pageSize);
+        pageParams.add(pageIndex * pageSize);
+        var entities = jdbc.query(
+                "SELECT id FROM do_instance" + where
+                        + " ORDER BY id ASC LIMIT ? OFFSET ?",
+                (rs, i) -> rs.getLong(1), pageParams.toArray());
+        java.util.List<DataObjectInstance> items = entities.stream()
+                .map(id -> toInstance(requireEntity(tenant, definitionKey, id)))
+                .toList();
+        return new DataObjectInstance.Page(items, pageIndex, pageSize,
+                total == null ? 0 : total);
+    }
+
     private boolean matches(DataObjectInstance instance, String query, Map<String, String> filters) {
         if (query != null && !query.isBlank()
                 && !instance.data().toString().toLowerCase().contains(query.toLowerCase())) {
@@ -508,8 +630,12 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         return true;
     }
 
-    private DataObjectInstanceEntity requireEntity(String tenant, Long id) {
-        return instanceRepository.findByTenantIdAndId(tenant, id)
+    private DataObjectInstanceEntity requireEntity(String tenant,
+                                                   String definitionKey, Long id) {
+        // Q2: id must belong to the definition in the path (was
+        // tenant+id only, leaking across definitions in a tenant).
+        return instanceRepository.findByTenantIdAndDefinitionKeyAndId(
+                        tenant, definitionKey, id)
                 .orElseThrow(() -> new DataObjectException(ErrorCodes.INSTANCE_NOT_FOUND, 404,
                         "Data object instance " + id + " not found"));
     }

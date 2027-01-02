@@ -31,17 +31,79 @@ public class DataObjectController {
     private final DataObjectAuditTrail auditTrail;
     private final CurrentUserContext userContext;
     private final ManagementAccessControl accessControl;
+    private final org.springframework.beans.factory.ObjectProvider<
+            DataObjectMigrationService> migrationService;
 
     public DataObjectController(DataObjectDefinitionService definitionService,
                                 DataObjectInstanceService instanceService,
                                 DataObjectAuditTrail auditTrail,
                                 CurrentUserContext userContext,
-                                ManagementAccessControl accessControl) {
+                                ManagementAccessControl accessControl,
+                                org.springframework.beans.factory.ObjectProvider<
+                                        DataObjectMigrationService> migrationService) {
         this.definitionService = definitionService;
         this.instanceService = instanceService;
         this.auditTrail = auditTrail;
         this.userContext = userContext;
         this.accessControl = accessControl;
+        this.migrationService = migrationService;
+    }
+
+    /**
+     * Q2 A2 ops surface for the dual-path cutover (previously the
+     * migration tool had no REST door): dry-run/verify are read-only,
+     * apply/rollback/abort flip the single write owner. Design
+     * permission required; tenant from identity, never the body.
+     * Apply with dirty rows is blocked unless excludeDirty is
+     * explicit in the body.
+     */
+    @GetMapping(ApiPaths.CUTOVER)
+    public Map<String, Object> cutoverState(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        String tenantId = accessControl.tenantForRead(identity, tenant,
+                DataObjectDefaults.DEFAULT_TENANT);
+        return Map.of("definitionKey", key, "tenantId", tenantId,
+                "state", migration().state(tenantId, key).name());
+    }
+
+    @PostMapping(ApiPaths.CUTOVER_ACTION)
+    public DataObjectMigrationService.MigrationReport cutover(
+            @PathVariable String key, @PathVariable String action,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        var identity = requireDesign(user, tenant, groups);
+        String tenantId = accessControl.tenantForWrite(identity, tenant,
+                DataObjectDefaults.DEFAULT_TENANT);
+        boolean excludeDirty = body != null
+                && body.path("excludeDirty").asBoolean(false);
+        String actor = identity.userId() == null
+                ? DataObjectDefaults.ANONYMOUS_USER : identity.userId();
+        return switch (action) {
+            case "dry-run" -> migration().dryRun(tenantId, key);
+            case "verify" -> migration().verify(tenantId, key);
+            case "apply" -> migration().apply(tenantId, key, actor, excludeDirty);
+            case "rollback" -> migration().rollback(tenantId, key, actor);
+            case "abort" -> migration().abort(tenantId, key, actor);
+            default -> throw new DataObjectException(
+                    ErrorCodes.DEFINITION_INVALID, 400,
+                    "cutover action must be dry-run, verify, apply, "
+                            + "rollback or abort");
+        };
+    }
+
+    private DataObjectMigrationService migration() {
+        DataObjectMigrationService service = migrationService.getIfAvailable();
+        if (service == null) {
+            throw new DataObjectException(ErrorCodes.RECORD_STORE_UNAVAILABLE,
+                    503, "Migration service is not available");
+        }
+        return service;
     }
 
     private ManagementAccessControl.Identity requireDesign(String user, String tenant, String groups) {

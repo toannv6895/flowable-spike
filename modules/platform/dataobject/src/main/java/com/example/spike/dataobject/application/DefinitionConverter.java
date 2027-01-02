@@ -145,11 +145,22 @@ public class DefinitionConverter {
         // projectable=false: change log phía record không đổ toàn bộ
         // dữ liệu cũ vào payload khi chưa ai phân loại nhạy cảm;
         // sensitive=false vì phía cũ chưa có khái niệm này (GĐ5).
+        // Q2: dictionary constraints carry into the record definition
+        // instead of being dropped at cutover.
         return new FieldDef(field.name(), field.typeRef(), FieldKind.SCALAR,
-                field.required(), false, false, false, false,
-                null, null, field.pattern(), null, null, null, null, null,
+                field.required(), field.uniqueOrFalse(), field.indexedOrFalse(),
+                field.searchableOrFalse(), field.aggregatableOrFalse(),
+                expr(field.defaultExpression()), expr(field.computedExpression()),
+                field.pattern(), field.minValue(), field.maxValue(), null,
+                null, null,
                 field.labels() == null ? Map.of() : field.labels(),
-                field.order(), false, false, null, null);
+                field.order(), false, field.sensitiveOrFalse(), null, null);
+    }
+
+    private com.example.spike.expression.api.ExpressionSource expr(String source) {
+        return source == null || source.isBlank() ? null
+                : new com.example.spike.expression.api.ExpressionSource(
+                        source, null, 1, true);
     }
 
     /** Nhóm actor phía record cho một definition đã chuyển đổi. */

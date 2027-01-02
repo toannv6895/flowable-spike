@@ -11,6 +11,9 @@ public interface DataObjectInstanceRepository extends JpaRepository<DataObjectIn
     List<DataObjectInstanceEntity> findByTenantIdAndDefinitionKeyOrderByIdAsc(String tenantId, String definitionKey);
     Optional<DataObjectInstanceEntity> findByTenantIdAndDefinitionKeyAndExternalId(String tenantId, String definitionKey, String externalId);
     Optional<DataObjectInstanceEntity> findByTenantIdAndId(String tenantId, Long id);
+    Optional<DataObjectInstanceEntity> findByTenantIdAndDefinitionKeyAndId(
+            String tenantId, String definitionKey, Long id);
+    long countByTenantIdAndDefinitionKey(String tenantId, String definitionKey);
 
     /** Quét theo lô cho công cụ chuyển đổi (cursor theo id). */
     List<DataObjectInstanceEntity> findByTenantIdAndDefinitionKeyAndIdGreaterThanOrderByIdAsc(

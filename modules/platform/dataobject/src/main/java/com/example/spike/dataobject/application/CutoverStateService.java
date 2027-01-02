@@ -48,6 +48,18 @@ public class CutoverStateService {
         }
     }
 
+    /** True when a cutover flag row exists (explicit state, not default). */
+    public boolean hasFlag(String tenantId, String definitionKey) {
+        try {
+            return flagRepository.findFlag(tenantId, definitionKey).isPresent();
+        } catch (RuntimeException e) {
+            if (isMissingFlagTable(e)) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
     private boolean isMissingFlagTable(Throwable e) {
         for (Throwable cause = e; cause != null; cause = cause.getCause()) {
             String message = cause.getMessage();

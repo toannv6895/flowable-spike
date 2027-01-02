@@ -67,13 +67,14 @@ public record DataDictionaryDefinition(String key, String name, String tenantId,
                            @JsonInclude(JsonInclude.Include.NON_NULL) String computedExpression,
                            @JsonInclude(JsonInclude.Include.NON_NULL) String minValue,
                            @JsonInclude(JsonInclude.Include.NON_NULL) String maxValue,
-                           @JsonInclude(JsonInclude.Include.NON_NULL) String onDeleteBehavior) {
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String onDeleteBehavior,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) Boolean sensitive) {
 
         /** Pre-GĐ1 constructor, kept so every existing caller compiles unchanged. */
         public FieldDef(String name, String typeRef, boolean required, String pattern,
                         Map<String, String> labels, Integer order) {
             this(name, typeRef, required, pattern, labels, order,
-                    null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null);
         }
 
         public boolean uniqueOrFalse() {
@@ -86,6 +87,10 @@ public record DataDictionaryDefinition(String key, String name, String tenantId,
 
         public boolean searchableOrFalse() {
             return Boolean.TRUE.equals(searchable);
+        }
+
+        public boolean sensitiveOrFalse() {
+            return Boolean.TRUE.equals(sensitive);
         }
 
         public boolean aggregatableOrFalse() {

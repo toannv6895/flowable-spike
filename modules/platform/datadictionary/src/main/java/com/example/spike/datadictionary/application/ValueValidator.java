@@ -76,7 +76,9 @@ public class ValueValidator {
             JsonNode fieldValue = value.get(field.name());
             String fieldPath = path + "." + field.name();
             if (fieldValue == null || fieldValue.isNull()) {
-                if (field.required()) {
+                boolean computed = field.computedExpression() != null
+                        && !field.computedExpression().isBlank();
+                if (field.required() && !computed) {
                     errors.add(fieldPath + ": is required");
                 }
                 continue;
@@ -86,6 +88,53 @@ public class ValueValidator {
                     && !Pattern.matches(field.pattern(), fieldValue.asText())) {
                 errors.add(fieldPath + ": must match pattern " + field.pattern());
             }
+            validateRange(field, fieldValue, fieldPath, errors);
+        }
+    }
+
+    /** Q2 min/max: numeric bounds compare numerically, others lexically (ISO dates). */
+    private void validateRange(DataDictionaryDefinition.FieldDef field, JsonNode value,
+                               String path, List<String> errors) {
+        if (field.minValue() == null && field.maxValue() == null) {
+            return;
+        }
+        java.math.BigDecimal numeric = null;
+        if (value.isNumber()) {
+            numeric = value.decimalValue();
+        } else if (value.isTextual()) {
+            try {
+                numeric = new java.math.BigDecimal(value.asText().trim());
+            } catch (NumberFormatException ignored) {
+                numeric = null;
+            }
+        }
+        if (field.minValue() != null && !field.minValue().isBlank()) {
+            if (belowBound(numeric, value, field.minValue())) {
+                errors.add(path + ": must be >= " + field.minValue());
+            }
+        }
+        if (field.maxValue() != null && !field.maxValue().isBlank()) {
+            if (aboveBound(numeric, value, field.maxValue())) {
+                errors.add(path + ": must be <= " + field.maxValue());
+            }
+        }
+    }
+
+    private boolean belowBound(java.math.BigDecimal numeric, JsonNode value, String bound) {
+        try {
+            return numeric != null
+                    && numeric.compareTo(new java.math.BigDecimal(bound.trim())) < 0;
+        } catch (NumberFormatException e) {
+            return value.isTextual() && value.asText().compareTo(bound) < 0;
+        }
+    }
+
+    private boolean aboveBound(java.math.BigDecimal numeric, JsonNode value, String bound) {
+        try {
+            return numeric != null
+                    && numeric.compareTo(new java.math.BigDecimal(bound.trim())) > 0;
+        } catch (NumberFormatException e) {
+            return value.isTextual() && value.asText().compareTo(bound) > 0;
         }
     }
 
