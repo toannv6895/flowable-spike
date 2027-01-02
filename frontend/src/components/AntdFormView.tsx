@@ -1,11 +1,18 @@
 import { t as tr } from '../i18n';
 import {
+  fillWithoutSelf, matchAutocompleteText, resolvePopupPlacement,
+  resolvePopupWidth, withSelectedOptions,
+} from '../formspike/autocompleteOptions';
+import { PluginFrame } from './PluginFrame';
+import { findPlugin } from '../formspike/plugins';
+import {
   lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
   Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker, Spin,
-  Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
-  Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
+  Divider, Drawer, Dropdown, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
+  Rate, Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Tooltip,
+  Typography, theme,
 } from 'antd';
 import type { FormInstance } from 'antd';
 import viVN from 'antd/locale/vi_VN';
@@ -13,7 +20,7 @@ import enUS from 'antd/locale/en_US';
 import dayjs from 'dayjs';
 import { Identity } from '../api/types';
 import { DS_ANTD_THEME, DS_TOKENS } from '../designSystem';
-import { identityHeaders, requestJson } from '../formspike/api';
+import { identityHeaders, requestJson, workApi } from '../formspike/api';
 import {
   clampHeight, collectPayload, effectiveDatasource, fieldNames,
   formatDisplayValue, isDatasourceComplete, isDisabled, isRequired,
@@ -24,7 +31,8 @@ import {
 import {
   applyDefaultValues, componentActions, computeComputedValues,
   flatFormComponents, hasButtonPermission, newSubformRow, OnChangeGuard,
-  detailActionScope, isDetailActionComponent, runActionChain,
+  detailActionScope, isDetailActionComponent, isDuplicateOutcomeButton,
+  runActionChain,
   safeNavigationUrl,
 } from '../formspike/actions';
 import {
@@ -43,9 +51,11 @@ import {
 import { classifySubmitUrl, FormHandlers } from '../formspike/env';
 import {
   extractProblems, identityItemsToOptions, isRecord,
-  normalizeInitialVariables,
+  normalizeFormDefinition, normalizeInitialVariables,
+  normalizeUnifiedPageDefinition,
 } from '../formspike/normalize';
 import {
+  effectiveComponentType,
   FormAction, FormComponent, FormOutcome, FormSchema, RefreshTrigger,
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
@@ -66,7 +76,13 @@ import {
   parseGridXlsx, resolveGridColumns, resolveGridToolbar,
 } from '../formspike/grid';
 import {
-  PlusOutlined, UploadOutlined,
+  CalendarOutlined, CheckOutlined, CloseOutlined, CreditCardOutlined,
+  DeleteOutlined, DownloadOutlined, EditOutlined, ExportOutlined,
+  FileOutlined, FilterOutlined, HomeOutlined, MenuOutlined, MoreOutlined,
+  PaperClipOutlined, PlusOutlined, PrinterOutlined,
+  QuestionCircleOutlined, ReloadOutlined, SaveOutlined, SearchOutlined,
+  SettingOutlined, TableOutlined, UploadOutlined, UserAddOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import {
   AttachmentListView, ChartView, DisplayDescription,
@@ -120,6 +136,7 @@ const SplitterField = lazy(() => import('./elements/P0GridField')
   .then((module) => ({ default: module.SplitterField })));
 const SubformGridEditor = lazy(() => import('./elements/SubformGridEditor')
   .then((module) => ({ default: module.SubformGridEditor })));
+const PdfViewerAdapter = lazy(() => import('./pdf/PdfViewerAdapter'));
 const MasterDetailGridField = lazy(() => import('./elements/P0GridField')
   .then((module) => ({ default: module.MasterDetailGridField })));
 
@@ -217,7 +234,7 @@ interface Ctx {
   /** Nối element bản ghi: chọn dòng/hành động xong/lưu xong. */
   recordCallbacks: RecordBindingCallbacks;
   /** Nút Lưu template grid: nộp outcome chính của biểu mẫu. */
-  submitForm?: () => void;
+  submitForm?: (outcomeValue?: string) => void;
 }
 
 export interface DatasourceOption {
@@ -231,11 +248,16 @@ export interface DatasourceOption {
  * trường cha nạp lại). Option giữ raw row để fill biến anh em khi chọn.
  * Giá trị đã chọn ngoài trang gợi ý vẫn giữ nhãn đã biết.
  */
-function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
+function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown,
+  siblingValues?: Values) {
   const rawDs = effectiveDatasource(c);
   const parameters = rawDs && rawDs.type !== 'static'
     ? resolveParameters(
-      { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}) },
+      { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}),
+        // R47 phụ thuộc trường cha (tỉnh -> huyện): giá trị cha
+        // gửi kèm tham số lọc, cha đổi nạp lại danh sách.
+        ...(c.lookup?.dependsOn
+          ? { parent: ctx.values[c.lookup.dependsOn] } : {}) },
       { ...ctx.pageContext, temp: ctx.values })
     : {};
   const ds = rawDs && rawDs.type !== 'static'
@@ -254,10 +276,11 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
       let found: DatasourceOption[];
       if (ds.type === 'static') {
         const needle = query.trim().toLowerCase();
+        const matchMode = 'matchMode' in ds ? ds.matchMode : undefined;
         found = staticOptions(ds, ctx.locale)
           .filter((o) => !needle
-            || o.label.toLowerCase().includes(needle)
-            || o.value.toLowerCase().includes(needle));
+            || matchAutocompleteText(o.label, needle, matchMode)
+            || matchAutocompleteText(o.value, needle, matchMode));
       } else {
         const body = await requestJson<{
           items: Record<string, unknown>[];
@@ -265,9 +288,18 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
           method: 'POST',
           body: JSON.stringify({ datasource: ds, query, parameters }),
         });
+        // Item raw (record/master) không có label/value: lấy theo
+        // labelField/valueField của datasource, nếu không mã chọn
+        // (vd productCode) không vào cell (value rỗng).
+        const labelField = 'labelField' in ds ? ds.labelField : undefined;
+        const valueField = 'valueField' in ds ? ds.valueField : undefined;
         found = (body.items ?? []).map((item) => ({
-          label: String(item.label ?? item.value ?? ''),
-          value: String(item.value ?? ''),
+          label: String(item.label
+            ?? (labelField ? item[labelField] : undefined)
+            ?? item.value
+            ?? (valueField ? item[valueField] : undefined) ?? ''),
+          value: String(item.value
+            ?? (valueField ? item[valueField] : undefined) ?? ''),
           raw: item,
         }));
       }
@@ -291,15 +323,32 @@ function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
     const selected = (Array.isArray(currentValue)
       ? currentValue : currentValue != null && currentValue !== ''
         ? [currentValue] : []).map(String);
-    selectedRef.current = options.filter((o) => selected.includes(o.value));
-    // Chỉ ghi nhớ nhãn đã chọn; options ngoài deps có chủ đích.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valueKey]);
+    // R124: options vào deps — value đặt trước khi options load xong
+    // (reorder/remount) vẫn cache được nhãn khi danh sách về.
+    const known = options.filter((o) => selected.includes(o.value));
+    if (known.length) selectedRef.current = known;
+  }, [valueKey, options]);
   const onSearch = useCallback((query: string) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { void fetchOptions(query); }, 300);
+    timer.current = window.setTimeout(() => { void fetchOptions(query); },
+      (ds && ds.type !== 'static' && ds.displayColumns?.length) ? 120 : 300);
   }, [fetchOptions]);
-  return { options, loaded, onSearch };
+  // R124: label không phụ thuộc options đang load — ghép option đã
+  // chọn từ sibling row[labelField] (DevExpress display member /
+  // Appsmith cache nhãn / Budibase label kèm value).
+  const labelField = rawDs && rawDs.type !== 'static'
+    ? rawDs.labelField : undefined;
+  const valueField = rawDs && rawDs.type !== 'static'
+    ? rawDs.valueField : undefined;
+  const withSelected = withSelectedOptions(options, currentValue, (value) => {
+    const siblingLabel = labelField && siblingValues
+      ? siblingValues[labelField] : undefined;
+    if (typeof siblingLabel === 'string' && siblingLabel) {
+      return siblingLabel;
+    }
+    return labelField && labelField === valueField ? value : undefined;
+  });
+  return { options: withSelected, loaded, onSearch };
 }
 
 function PickerField(props: {
@@ -551,7 +600,8 @@ function actionConfigProblem(
   if (component.type === 'serviceButton' && actions.length === 0) {
     return 'missing';
   }
-  if (component.type === 'userEventListenerButton'
+  if ((component.type === 'userEventListenerButton'
+    || component.planItemDefinitionId !== undefined)
     && !component.planItemDefinitionId?.trim()) {
     return 'missing';
   }
@@ -586,6 +636,14 @@ function actionConfigProblem(
       case 'reload':
         if (!action.targetComponentId?.trim()) return 'missing';
         break;
+      case 'openForm':
+        if (!action.formKey?.trim()) return 'missing';
+        break;
+      case 'exportReport':
+        if (!action.reportKey?.trim()) return 'missing';
+        break;
+      case 'submit':
+        break;
       default:
         return 'unsupported';
     }
@@ -599,6 +657,37 @@ const API_ACTION_KINDS = new Set(['service', 'event', 'createInstance']);
  *  event/createInstance/navigation/reload) hoặc cấu hình cũ một action
  *  (action/expression/definitionKey/datasource service). Confirm dialog,
  *  permissionGroups, responseMapping, validate trước API trên page. */
+
+// R117: icon cho nút toolbar — ưu tiên icon cấu hình, thiếu thì suy
+// từ nhãn ngắn (Mới/Xoá/Lưu/Xuất/In/Khách hàng mới) để mọi nút phía
+// trên form/grid đều icon+label ngắn trong một toolbar duy nhất.
+function toolbarButtonIcon(c: FormComponent, locale: Locale) {
+  const byIcon: Record<string, React.ReactNode> = {
+    plus: <PlusOutlined aria-hidden />, print: <PrinterOutlined aria-hidden />,
+    delete: <DeleteOutlined aria-hidden />, edit: <EditOutlined aria-hidden />,
+    download: <DownloadOutlined aria-hidden />,
+    upload: <UploadOutlined aria-hidden />, check: <CheckOutlined aria-hidden />,
+    close: <CloseOutlined aria-hidden />, refresh: <ReloadOutlined aria-hidden />,
+    search: <SearchOutlined aria-hidden />, filter: <FilterOutlined aria-hidden />,
+    settings: <SettingOutlined aria-hidden />, home: <HomeOutlined aria-hidden />,
+    file: <FileOutlined aria-hidden />, menu: <MenuOutlined aria-hidden />,
+    more: <MoreOutlined aria-hidden />,
+  };
+  if (c.icon && byIcon[c.icon]) return byIcon[c.icon];
+  const label = resolveLabel(c.label, locale).toLowerCase();
+  if (/xoá|xóa|delete|remove/.test(label)) return byIcon.delete;
+  if (/lưu|save/.test(label)) return <SaveOutlined aria-hidden />;
+  if (/xuất|export/.test(label)) return <ExportOutlined aria-hidden />;
+  if (/in |print/.test(label)) return byIcon.print;
+  if (/khách hàng mới|new customer|thêm.*khách/.test(label)) {
+    return <UserAddOutlined aria-hidden />;
+  }
+  if (/mới|new|thêm|add|tạo/.test(label)) return byIcon.plus;
+  if (/sửa|edit/.test(label)) return byIcon.edit;
+  if (/huỷ|hủy|cancel|đóng|close/.test(label)) return byIcon.close;
+  return undefined;
+}
+
 function ActionButtonView(props: {
   ctx: Ctx; component: FormComponent; scope: Values;
 }) {
@@ -655,6 +744,7 @@ function ActionButtonView(props: {
   const validateFirst = async (): Promise<boolean> => {
     // Page: validate toàn bộ required/validations trước confirm/API.
     const callsApi = c.type === 'userEventListenerButton'
+      || c.planItemDefinitionId !== undefined
       || actions.some((action) => API_ACTION_KINDS.has(action.kind));
     if (ctx.schema.modelType === 'page' && callsApi) {
       const errors = await ctx.validateBeforeAction();
@@ -673,7 +763,9 @@ function ActionButtonView(props: {
     setBusy(true);
     setStatus(null);
     try {
-      if (c.type === 'userEventListenerButton' && actions.length === 0) {
+      if ((c.type === 'userEventListenerButton'
+          || c.planItemDefinitionId !== undefined)
+          && actions.length === 0) {
         await runUserEvent();
         return;
       }
@@ -732,6 +824,7 @@ function ActionButtonView(props: {
         {...antdButtonProps(c)}
         className={componentClassName(c, 'flw-action-btn')}
         style={componentCssStyle(c.style)}
+        icon={toolbarButtonIcon(c, ctx.locale)}
         loading={busy} tabIndex={c.tabIndex}
         disabled={problem !== null || isDisabled(c, scope, ctx.exprOptions)}
         title={tooltip}
@@ -739,6 +832,15 @@ function ActionButtonView(props: {
       >
         {resolveLabel(c.label, ctx.locale)}
       </Button>
+      {c.tooltip && (
+        <Tooltip title={resolveLabel(c.tooltip, ctx.locale)}
+          placement={c.tooltipPosition ?? 'top'}>
+          <span className="builder-tooltip-icon" role="img"
+            aria-label={resolveLabel(c.tooltip, ctx.locale)}>
+            <QuestionCircleOutlined />
+          </span>
+        </Tooltip>
+      )}
       {status ? (
         <Alert
           type={status.type} showIcon message={status.text} closable
@@ -912,6 +1014,32 @@ function WizardView(props: {
  *  ẩn theo nhóm quyền, lazy/keep-state, đóng/thêm (editable-card),
  *  tab mặc định + biến active, vị trí/kiểu/cỡ. Overflow và phím mũi
  *  tên do antd Tabs (more dropdown + roving tabindex). */
+/** R120 icon tab detail (XAF): cùng allowlist CommandIcon. */
+const TAB_ICONS: Record<string, React.ReactNode> = {
+  grid: <TableOutlined aria-hidden />,
+  card: <CreditCardOutlined aria-hidden />,
+  note: <FileOutlined aria-hidden />,
+  paperclip: <PaperClipOutlined aria-hidden />,
+  calendar: <CalendarOutlined aria-hidden />,
+  user: <UserOutlined aria-hidden />,
+  file: <FileOutlined aria-hidden />,
+  home: <HomeOutlined aria-hidden />,
+  settings: <SettingOutlined aria-hidden />,
+  search: <SearchOutlined aria-hidden />,
+  filter: <FilterOutlined aria-hidden />,
+  plus: <PlusOutlined aria-hidden />,
+  refresh: <ReloadOutlined aria-hidden />,
+  print: <PrinterOutlined aria-hidden />,
+  check: <CheckOutlined aria-hidden />,
+  close: <CloseOutlined aria-hidden />,
+  edit: <EditOutlined aria-hidden />,
+  delete: <DeleteOutlined aria-hidden />,
+  more: <MoreOutlined aria-hidden />,
+  menu: <MenuOutlined aria-hidden />,
+  download: <DownloadOutlined aria-hidden />,
+  upload: <UploadOutlined aria-hidden />,
+};
+
 function TabsView(props: {
   ctx: Ctx; component: FormComponent; scope: Values;
   prefix: (string | number)[] | null; disabled: boolean;
@@ -957,6 +1085,12 @@ function TabsView(props: {
         closable: editable && (tab.closable ?? config.closable ?? false),
         label: (
           <span>
+            {tab.icon ? (
+              <span aria-hidden data-tab-icon={tab.icon}
+                style={{ marginRight: 6 }}>
+                {TAB_ICONS[tab.icon]}
+              </span>
+            ) : null}
             {label}
             {errors > 0 ? (
               <Badge count={errors} size="small" style={{ marginLeft: 6 }} />
@@ -1112,7 +1246,10 @@ function formItemLabelProps(
       : resolved.labelPosition === 'hidden'
         ? <span className="sr-only">{resolved.label}</span>
         : resolved.label,
-    tooltip: resolved.help,
+    tooltip: resolved.help ? {
+      title: resolved.help,
+      placement: resolved.tooltipPosition ?? 'top',
+    } : undefined,
     extra,
     labelCol: resolved.labelPosition === 'left' ? { span: 8 } : undefined,
     wrapperCol: resolved.labelPosition === 'left' ? { span: 16 } : undefined,
@@ -1121,6 +1258,9 @@ function formItemLabelProps(
 
 function FieldControl(props: {
   ctx: Ctx; component: FormComponent; disabled: boolean;
+  /** R115 đường dẫn tuyệt đối của scope chứa field (dòng grid) để
+   *  datasource fill ghi đúng dòng, không ghi biến cấp form. */
+  fillPath?: (string | number)[] | null;
   // Form.Item tiêm value/onChange/id vào child trực tiếp: phải forward
   // xuống control thật, nếu không onValuesChange không bao giờ bắn và
   // $temp/visibleWhen/payload đều không thấy giá trị nhập.
@@ -1130,21 +1270,33 @@ function FieldControl(props: {
   id?: string;
 }) {
   const { ctx, component: c } = props;
-  const { options, loaded, onSearch } = datasourceOptions(ctx, c, props.value);
+  const siblingValues = (() => {
+    if (!props.fillPath?.length) return ctx.values;
+    let node: unknown = ctx.values;
+    for (const seg of props.fillPath) {
+      node = isRecord(node) || Array.isArray(node)
+        ? (node as Record<string, unknown>)[seg as never] : undefined;
+    }
+    return isRecord(node) ? node as Values : ctx.values;
+  })();
+  const { options, loaded, onSearch } = datasourceOptions(
+    ctx, c, props.value, siblingValues);
   // Đổi trường cha -> options nạp lại: giá trị con không còn trong danh
   // sách mới bị xoá (không nộp giá trị cũ lặng lẽ). Lần nạp đầu giữ
   // nguyên giá trị có sẵn để không mất dữ liệu khi mở form.
-  const prevOptionsRef = useRef<string | null>(null);
+  const parentValue = c.lookup?.dependsOn
+    ? ctx.values[c.lookup.dependsOn] : undefined;
+  const prevParentRef = useRef<unknown>(parentValue);
   const optionsKey = options.map((o) => o.value).join('\u0000');
   useEffect(() => {
-    // Chỉ element chọn-một từ datasource mới xoá giá trị khi danh sách
-    // đổi; tagbox tag tự nhập / tree tĩnh / masked / currency /
-    // dateRange giữ nguyên giá trị.
-    if (!loaded || !['select', 'radio', 'dataObjectSelect',
-      'serviceModelSelect', 'lookup'].includes(c.type)) return;
-    const prev = prevOptionsRef.current;
-    prevOptionsRef.current = optionsKey;
-    if (prev === null || prev === optionsKey) return;
+    // R124: chỉ xoá giá trị con khi trường cha (dependsOn) thật sự
+    // đổi. Trước đây options đổi do search-filter/paging/reorder cũng
+    // xoá value đã chọn (mất data cột autocomplete).
+    if (!loaded || !c.lookup?.dependsOn
+      || !['select', 'radio', 'dataObjectSelect',
+        'serviceModelSelect', 'lookup'].includes(c.type)) return;
+    if (prevParentRef.current === parentValue) return;
+    prevParentRef.current = parentValue;
     const valid = new Set(options.map((o) => o.value));
     if (Array.isArray(props.value)) {
       const kept = props.value.filter((v) => valid.has(String(v)));
@@ -1154,7 +1306,7 @@ function FieldControl(props: {
       props.onChange?.(undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [optionsKey, loaded]);
+  }, [optionsKey, loaded, parentValue]);
   const placeholder = c.placeholder === undefined
     ? undefined : resolveLabel(c.placeholder, ctx.locale);
   const common = {
@@ -1169,7 +1321,9 @@ function FieldControl(props: {
   const dsFill = effectiveDatasource(c);
   const selectChange = (value: unknown) => {
     props.onChange?.(value);
-    const fill = dsFill && dsFill.type !== 'static' ? dsFill.fill : undefined;
+    const fill = fillWithoutSelf(
+      dsFill && dsFill.type !== 'static' ? dsFill.fill : undefined,
+      c.variable);
     if (!fill || value == null || Array.isArray(value)) return;
     const chosen = options.find((o) => o.value === String(value));
     if (!chosen?.raw) return;
@@ -1178,21 +1332,224 @@ function FieldControl(props: {
       if (source in chosen.raw) filled[target] = chosen.raw[source];
     }
     if (Object.keys(filled).length > 0) {
-      ctx.form.setFieldsValue(filled);
-      ctx.setValues((prev) => ({ ...prev, ...filled }));
+      if (props.fillPath?.length) {
+        // Trong dòng grid: ghi từng ô theo đường dẫn dòng và cập nhật
+        // state lồng tương ứng (computed thành tiền tính lại từ đây).
+        for (const [target, value] of Object.entries(filled)) {
+          ctx.form.setFieldValue([...props.fillPath, target], value);
+        }
+        ctx.setValues((prev) => {
+          const clone = JSON.parse(JSON.stringify(prev)) as Values;
+          let node: Record<string, unknown> = clone;
+          for (const seg of props.fillPath!.slice(0, -1)) {
+            node = node[seg] as Record<string, unknown>;
+          }
+          const last = props.fillPath![props.fillPath!.length - 1];
+          node[last] = { ...(node[last] as Values), ...filled };
+          return clone;
+        });
+      } else {
+        ctx.form.setFieldsValue(filled);
+        ctx.setValues((prev) => ({ ...prev, ...filled }));
+      }
     }
   };
+  // R47 sự kiện select kiểu Appsmith onDropdownOpen/onFilterUpdate.
+  const runEventActions = (actions: FormAction[] | undefined) => {
+    if (!actions?.length) return;
+    void ctx.runActions(c, actions).then((result) => {
+      if (!result.ok && result.error) {
+        ctx.handlers?.onApiError?.(result.error);
+      }
+    });
+  };
+  const handleSearch = (query: string) => {
+    onSearch(query);
+    runEventActions(c.onSearch);
+  };
+  // R116 lookup grid kiểu DevExpress/Telerik: dropdown là listview/
+  // grid nhiều cột có header, cột liền kề phân cách dọc, hàng đang
+  // chọn/hover nổi rõ; gõ từng ký tự lọc lại phía server.
+  const lookupColumns = dsFill && dsFill.type !== 'static'
+    ? dsFill.displayColumns : undefined;
+  // R125 placement popup cấu hình designer: auto lật theo mép
+  // viewport tính từ anchor cell khi focus, width clamp viewport
+  // để popup không lệch ra ngoài container cha/màn hình.
+  const [popupPlacement, setPopupPlacement] = useState<
+    'bottomLeft' | 'bottomRight' | 'topLeft' | 'topRight'>('bottomLeft');
+  const popupWidth = lookupColumns
+    ? resolvePopupWidth(
+      dsFill && dsFill.type !== 'static' ? dsFill.popupWidth : undefined,
+      lookupColumns.reduce((sum, col) => sum + (col.width ?? 140), 0),
+      typeof window !== 'undefined' ? window.innerWidth : 1440)
+    : undefined;
+  const updatePopupPlacement = (event: React.FocusEvent) => {
+    const anchor = (event.target as HTMLElement)
+      .closest('.ant-select')?.getBoundingClientRect();
+    if (!anchor || !popupWidth) return;
+    setPopupPlacement(resolvePopupPlacement(
+      dsFill && dsFill.type !== 'static'
+        ? dsFill.popupPlacement : undefined,
+      anchor, popupWidth,
+      { width: window.innerWidth, height: window.innerHeight }));
+  };
+  const lookupGrid = lookupColumns && lookupColumns.length > 1
+    ? {
+      popupMatchSelectWidth: false as const,
+      classNames: { popup: { root: 'flw-lookup-grid-popup' } },
+      placement: popupPlacement,
+      styles: { popup: { root: { width: popupWidth } } },
+      listHeight: 288,
+      dropdownRender: (menu: React.ReactNode) => (
+        <div data-lookup-grid={c.variable ?? c.id}
+          style={{ overflow: 'auto', maxHeight: 340,
+            scrollbarGutter: 'stable' }}>
+          <style>{`.flw-lookup-grid-popup .ant-select-item{padding:0;border-radius:0}
+            .flw-lookup-grid-popup .ant-select-item-option-active{background:#e6f4f1;box-shadow:inset 0 0 0 2px #0f766e}
+            .flw-lookup-grid-popup .ant-select-item-option-selected{background:#ccfbf1;font-weight:600}
+            .flw-lookup-grid-popup [data-lookup-grid]::-webkit-scrollbar{width:10px;height:10px}
+            .flw-lookup-grid-popup [data-lookup-grid]::-webkit-scrollbar-thumb{background:#c4cdd1;border-radius:5px;border:2px solid #fff}
+            .flw-lookup-grid-popup [data-lookup-grid]::-webkit-scrollbar-track{background:#f0f2f3}
+            .flw-lookup-grid-popup .rc-virtual-list-holder{overflow-y:auto!important}
+            .flw-lookup-grid-popup .rc-virtual-list-holder::-webkit-scrollbar{width:10px}
+            .flw-lookup-grid-popup .rc-virtual-list-holder::-webkit-scrollbar-thumb{background:#c4cdd1;border-radius:5px}`}</style>
+          <div style={{ minWidth: lookupColumns
+            .reduce((sum, col) => sum + (col.width ?? 140), 0) }}>
+          <div style={{ display: 'grid',
+            gridTemplateColumns: lookupColumns
+              .map((col) => `${col.width ?? 140}px`).join(' '),
+            background: '#f5f5f5', borderBottom: '1px solid #d9d9d9',
+            fontSize: 11, fontWeight: 600, color: '#595959',
+            textTransform: 'uppercase', letterSpacing: 0.3 }}>
+            {lookupColumns.map((col) => (
+              <span key={col.field} style={{ padding: '6px 10px',
+                textAlign: col.align ?? 'left',
+                borderRight: '1px solid #e8e8e8' }}>
+                {resolveLabel(col.label, ctx.locale)}
+              </span>
+            ))}
+          </div>
+          {menu}
+          </div>
+        </div>
+      ),
+      optionRender: (option: { data?: DatasourceOption }) => {
+        const raw = option.data?.raw ?? {};
+        return (
+          <span style={{ display: 'grid',
+            gridTemplateColumns: lookupColumns
+              .map((col) => `${col.width ?? 140}px`).join(' ') }}>
+            {lookupColumns.map((col) => (
+              <span key={col.field} style={{ padding: '6px 10px',
+                textAlign: col.align ?? 'left', overflow: 'hidden',
+                textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                borderRight: '1px solid #f0f0f0',
+                fontVariantNumeric: 'tabular-nums' }}>
+                {typeof raw[col.field] === 'number'
+                  ? (raw[col.field] as number).toLocaleString(
+                    ctx.locale === 'vi' ? 'vi-VN' : 'en-US')
+                  : String(raw[col.field] ?? '')}
+              </span>
+            ))}
+          </span>
+        );
+      },
+    } : {};
   const selectProps = {
     showSearch: true, allowClear: true, filterOption: false,
-    onSearch, options, loading: !loaded, onChange: selectChange,
+    onSearch: handleSearch, options, loading: !loaded,
+    onChange: selectChange, ...lookupGrid,
+    onFocus: updatePopupPlacement,
+    onDropdownVisibleChange: (open: boolean) => {
+      if (open) runEventActions(c.onOpen);
+    },
+    onKeyDown: (event: React.KeyboardEvent) => {
+      // Esc chỉ đóng dropdown, không đóng drawer/modal chứa form.
+      if (event.key === 'Escape') event.stopPropagation();
+      // ↑/↓/Enter/Esc: Ant Select native chọn dòng; ←/→ cuộn
+      // ngang popup grid xem cột khác khi dropdown đang mở.
+      if (!lookupGrid || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      const popup = [...document.querySelectorAll<HTMLElement>(
+        '.flw-lookup-grid-popup [data-lookup-grid]')]
+        .filter((el) => el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden').at(-1);
+      if (!popup) return;
+      event.preventDefault();
+      popup.scrollBy({
+        left: event.key === 'ArrowRight' ? 140 : -140,
+        behavior: 'smooth',
+      });
+    },
   };
+  // R45 preset trên primitive: cấu hình quyết định render, không
+  // cần type riêng (text+masked/secret, number+currency,
+  // date+dateRange). R47 thêm select+lookup/tagbox/treeSelect.
+  // Type cũ currency/masked/lookup/... vẫn đi đường cũ.
+  if ((c.type === 'text' && c.masked)
+    || (c.type === 'number' && c.currency)
+    || (c.type === 'date' && c.dateRange)
+    || (c.type === 'select' && !lookupColumns?.length
+      && ['lookup', 'tagbox', 'treeSelect']
+        .includes(effectiveComponentType(c)))) {
+    const shim = { ...c, type: (c.type === 'select'
+      ? effectiveComponentType(c)
+      : c.masked ? 'masked'
+        : c.currency ? 'currency' : 'dateRange') as typeof c.type };
+    return (
+      <Suspense fallback={<Input disabled placeholder={placeholder} />}>
+        <P0ElementField component={shim} locale={ctx.locale}
+          disabled={props.disabled} placeholder={placeholder}
+          value={props.value}
+          onChange={effectiveComponentType(c) === 'lookup'
+            ? selectChange : props.onChange}
+          options={options} loaded={loaded} onSearch={handleSearch}
+          siblingValues={ctx.values} identity={ctx.identity}
+          onSiblingChange={(filled) => {
+            if (props.fillPath?.length) {
+              for (const [target, value] of Object.entries(filled)) {
+                ctx.form.setFieldValue([...props.fillPath, target], value);
+              }
+            } else ctx.form.setFieldsValue(filled);
+            ctx.setValues((prev) => ({ ...prev, ...filled }));
+          }} />
+      </Suspense>
+    );
+  }
   switch (c.type) {
-    case 'text': return <Input {...common} />;
+    case 'text':
+      if (c.textConfig?.multiline) {
+        return (
+          <Input.TextArea {...common}
+            rows={c.textConfig.rows ?? 4}
+            autoSize={c.textConfig.autoGrow
+              ? { minRows: c.textConfig.rows ?? 4, maxRows: 12 }
+              : false}
+            showCount={Boolean(c.textConfig.showCount)}
+            maxLength={c.textConfig.maxLength}
+            onPressEnter={c.textConfig.enterSubmits
+              ? (event) => {
+                  if (!event.shiftKey) event.preventDefault();
+                } : undefined} />
+        );
+      }
+      return c.secret
+        ? <Input.Password {...common} />
+        : <Input {...common} />;
     case 'password': return <Input.Password {...common} />;
-    case 'textarea': return <Input.TextArea {...common} rows={3} />;
+    case 'textarea':
+      return (
+        <Input.TextArea {...common} rows={c.textConfig?.rows ?? 3}
+          autoSize={c.textConfig?.autoGrow
+            ? { minRows: c.textConfig.rows ?? 3, maxRows: 12 } : false}
+          showCount={Boolean(c.textConfig?.showCount)}
+          maxLength={c.textConfig?.maxLength} />
+      );
     case 'number': {
       const bounds = numericBounds(c);
-      return <InputNumber {...common} min={bounds.min} max={bounds.max} />;
+      return c.percent
+        ? <InputNumber {...common} min={bounds.min} max={bounds.max}
+            formatter={(v) => (v == null ? '' : `${v}%`)}
+            parser={(v) => Number(String(v ?? '').replace('%', '')) as never} />
+        : <InputNumber {...common} min={bounds.min} max={bounds.max} />;
     }
     case 'date':
       return (
@@ -1203,7 +1560,9 @@ function FieldControl(props: {
         />
       );
     case 'select':
-      return <Select {...common} {...selectProps} />;
+      return c.multiple
+        ? <Select {...common} {...selectProps} mode="multiple" />
+        : <Select {...common} {...selectProps} />;
     case 'multiSelect':
       return <Select {...common} {...selectProps} mode="multiple" />;
     case 'radio':
@@ -1224,11 +1583,33 @@ function FieldControl(props: {
     case 'checkbox':
       return (
         <Checkbox disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(e) => props.onChange?.(e.target.checked)}>
-          {resolveLabel(c.label, ctx.locale)}
+          {!c.labelPosition ? resolveLabel(c.label, ctx.locale) : null}
         </Checkbox>
       );
-    case 'switch': return <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
+    case 'switch':
+      return !c.labelPosition ? (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />
+          <span>{resolveLabel(c.label, ctx.locale)}</span>
+        </span>
+      ) : <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
     case 'slider':
+      // R53: rating serialize thành slider + rating{} khi deploy
+      // (backend chưa nhận type rating); runtime render sao.
+      if (c.rating) {
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Rate disabled={props.disabled}
+              count={c.rating.max ?? 5}
+              allowHalf={Boolean(c.rating.allowHalf)}
+              value={Number(props.value ?? 0) || 0}
+              onChange={(v) => props.onChange?.(v)} />
+            {c.rating.showValue ? (
+              <Typography.Text>{Number(props.value ?? 0) || 0}/{
+                c.rating.max ?? 5}</Typography.Text>) : null}
+          </span>
+        );
+      }
       return (
         <Slider
           disabled={props.disabled} value={props.value as number | undefined}
@@ -1236,6 +1617,19 @@ function FieldControl(props: {
           min={c.min ?? 0} max={c.max ?? 100}
           step={c.step ?? 1} tooltip={{ open: true }}
         />
+      );
+    case 'rating':
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <Rate disabled={props.disabled}
+            count={c.rating?.max ?? 5}
+            allowHalf={Boolean(c.rating?.allowHalf)}
+            value={Number(props.value ?? 0) || 0}
+            onChange={(v) => props.onChange?.(v)} />
+          {c.rating?.showValue ? (
+            <Typography.Text>{Number(props.value ?? 0) || 0}/{
+              c.rating?.max ?? 5}</Typography.Text>) : null}
+        </span>
       );
     case 'file':
       return <FileField ctx={ctx} component={c} disabled={props.disabled} value={props.value} onChange={props.onChange} />;
@@ -1263,7 +1657,8 @@ function FieldControl(props: {
             disabled={props.disabled}
             placeholder={placeholder}
             value={props.value}
-            onChange={c.type === 'lookup' ? selectChange : props.onChange}
+            onChange={effectiveComponentType(c) === 'lookup'
+              ? selectChange : props.onChange}
             options={options}
             loaded={loaded}
             onSearch={onSearch}
@@ -1319,6 +1714,9 @@ function FieldControl(props: {
               ctx.form.setFieldsValue(patch);
               ctx.setValues((prev) => ({ ...prev, ...patch }));
             }}
+            onRunActions={(actions) => {
+              void ctx.runActions(c, actions);
+            }}
             onChange={props.onChange} />
         </Suspense>
       );
@@ -1371,6 +1769,94 @@ function DateField(props: {
   );
 }
 
+/** R61 matrix nhập liệu: bảng hàng cố định × cột, payload mảng dòng
+ * [{row, <cột>: giá trị}] khớp subform repeat backend validate. */
+function MatrixField(props: {
+  ctx: Ctx; component: FormComponent; scope: Values;
+  namePath: (string | number)[] | null; disabled: boolean;
+}) {
+  const { ctx, component: c, scope } = props;
+  const cfg = c.matrixConfig;
+  if (!cfg || !c.variable) return null;
+  const raw = Array.isArray(scope[c.variable])
+    ? scope[c.variable] as Record<string, unknown>[] : [];
+  const byKey = new Map(raw.map((r) => [String(r?.row ?? ''), r]));
+  const rows = cfg.rows.map((row) => ({ row: row.key, ...(byKey.get(row.key) ?? {}) }));
+  const update = (rowKey: string, colKey: string, value: unknown) => {
+    const next = rows.map((r) => r.row === rowKey
+      ? { ...r, [colKey]: value } : r);
+    const path = props.namePath ? [...props.namePath, c.variable!] : [c.variable!];
+    ctx.form.setFieldValue(path as never, next as never);
+    if (!props.namePath) {
+      ctx.setValues((prev) => ({ ...prev, [c.variable!]: next }));
+    }
+  };
+  const label = resolveLabel(c.label, ctx.locale);
+  return (
+    <div data-testid="matrix-field" className="matrix-field">
+      <Typography.Text strong>{label}
+        {c.required ? <span style={{ color: 'var(--ds-danger)' }}> *</span> : null}
+      </Typography.Text>
+      <table className="matrix-table">
+        <thead><tr><th aria-label="Hàng" />
+          {cfg.columns.map((col) => (
+            <th key={col.key}>{resolveLabel(col.label, ctx.locale)}
+              {col.required ? ' *' : ''}</th>))}
+        </tr></thead>
+        <tbody>
+          {cfg.rows.map((row) => {
+            const cells = byKey.get(row.key) ?? {};
+            return (
+              <tr key={row.key}>
+                <th scope="row">{resolveLabel(row.label, ctx.locale)}</th>
+                {cfg.columns.map((col) => {
+                  const v = cells[col.key];
+                  const aria = `${resolveLabel(row.label, ctx.locale)} - ${resolveLabel(col.label, ctx.locale)}`;
+                  let control: React.ReactNode;
+                  if (col.cellType === 'radio') {
+                    control = (
+                      <Radio.Group aria-label={aria} disabled={props.disabled}
+                        value={(v as string) ?? undefined}
+                        onChange={(e) => update(row.key, col.key, e.target.value)}
+                        options={(col.options ?? []).map((o) => ({
+                          label: resolveLabel(o.label, ctx.locale), value: o.value }))} />
+                    );
+                  } else if (col.cellType === 'checkbox') {
+                    control = <Checkbox aria-label={aria} disabled={props.disabled}
+                      checked={Boolean(v)}
+                      onChange={(e) => update(row.key, col.key, e.target.checked)} />;
+                  } else if (col.cellType === 'number') {
+                    control = <InputNumber aria-label={aria} disabled={props.disabled}
+                      value={typeof v === 'number' ? v : undefined}
+                      onChange={(n) => update(row.key, col.key, n ?? undefined)} />;
+                  } else if (col.cellType === 'select') {
+                    control = <Select aria-label={aria} disabled={props.disabled}
+                      style={{ minWidth: 140 }} allowClear
+                      value={(v as string) ?? undefined}
+                      onChange={(n) => update(row.key, col.key, n)}
+                      options={(col.options ?? []).map((o) => ({
+                        label: resolveLabel(o.label, ctx.locale), value: o.value }))} />;
+                  } else {
+                    control = <Input aria-label={aria} disabled={props.disabled}
+                      value={typeof v === 'string' ? v : ''}
+                      onChange={(e) => update(row.key, col.key, e.target.value)} />;
+                  }
+                  return <td key={col.key}>{control}</td>;
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {ctx.errors.filter((e) => e.name === c.variable
+        || e.name.startsWith(`${c.variable}.`)
+        || e.name.startsWith(`${c.variable}[`)).map((e) => (
+        <Alert key={e.name} type="error" showIcon
+          message={e.errors[0]} />))}
+    </div>
+  );
+}
+
 function renderComponent(
   ctx: Ctx,
   c: FormComponent,
@@ -1379,8 +1865,56 @@ function renderComponent(
   // trong subform là [rows, index]...) để container lồng bind đúng dòng.
   namePath: (string | number)[] | null,
   inheritedDisabled = false,
+  fillPath?: (string | number)[] | null,
 ): React.ReactNode {
   if (!isVisible(c, scope, ctx.identity.user, ctx.exprOptions)) return null;
+  // R54: plugin render ở runtime/preview như canvas designer —
+  // model = props + dữ liệu scope lọc theo dataPermissions,
+  // event plugin gán payload vào biến host qua setValues.
+  if (c.pluginRef) {
+    const plugin = findPlugin(c.pluginRef.pluginId);
+    if (!plugin) {
+      return (
+        <div role="alert" data-plugin-error={c.pluginRef.pluginId}>
+          Plugin không tồn tại: {c.pluginRef.pluginId}
+        </div>
+      );
+    }
+    return (
+      <PluginFrame plugin={plugin} props={c.pluginRef.props ?? {}}
+        data={scope}
+        onEvent={(detail) => {
+          const patch = Object.fromEntries(
+            Object.entries(detail.payload ?? {})
+              .filter(([key]) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)));
+          if (Object.keys(patch).length) {
+            ctx.form.setFieldsValue(patch);
+            ctx.setValues((prev) => ({ ...prev, ...patch }));
+          }
+        }} />
+    );
+  }
+  // R47: control gốc + cấu hình variant render như variant cũ
+  // (datatable truy vấn/máy chủ/Data Object/service, chart gọn,
+  // panel bên). Select variant xử lý ở FieldControl.
+  if (['datatable', 'chart', 'panel', 'textDisplay', 'button']
+    .includes(c.type)) {
+    const effective = effectiveComponentType(c);
+    if (effective !== c.type) {
+      return renderComponent(ctx, { ...c, type: effective }, scope,
+        namePath, inheritedDisabled);
+    }
+  }
+  if (c.type === 'matrix' || (c.type === 'subform' && c.matrixConfig)) {
+    return <MatrixField ctx={ctx} component={c} scope={scope}
+      namePath={namePath}
+      disabled={inheritedDisabled || isDisabled(c, scope, ctx.exprOptions)} />;
+  }
+  if (c.type === 'dynamicPanel') {
+    return renderComponent(ctx,
+      { ...c, type: 'subform', repeat: true }, scope, namePath,
+      inheritedDisabled);
+  }
   // Lát B: permissionGroups trên element dữ liệu/layout ẩn ở runtime;
   // backend vẫn chặn khi nộp/truy vấn (fail-closed).
   if (['gridData', 'propertyGrid', 'splitter', 'masterDetail',
@@ -1482,6 +2016,23 @@ function renderComponent(
   }
 
   switch (c.type) {
+    case 'calculated': {
+      const raw = c.variable ? scope[c.variable] : undefined;
+      const text = raw === undefined || raw === null ? '—'
+        : formatDisplayValue(raw);
+      return withEvents((
+        <Form.Item
+          {...formItemLabelProps(resolveFieldWrapper(c, ctx.locale, {
+            disabled: true,
+          }))}
+          name={c.variable
+            ? (namePath ? [...namePath, c.variable] : c.variable)
+            : undefined}
+        >
+          <Input readOnly value={text} aria-label={label} />
+        </Form.Item>
+      ));
+    }
     case 'heading':
       // Cấp ngữ nghĩa h1-h6 tách khỏi cỡ chữ; definition cũ không
       // khai headingLevel giữ nguyên hình cũ (cấp 4, cỡ lg).
@@ -1658,7 +2209,7 @@ function renderComponent(
             { ...ctx.pageContext, temp: scope })}
           keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
         />
-      ) : <ChartView component={c} locale={ctx.locale} />;
+      ) : <ChartView component={c} locale={ctx.locale} values={scope} />;
     case 'validationPanel': {
       // Đúng trạng thái thật, kể cả lỗi required đang trống; form sạch
       // thì không banner thường trực.
@@ -1760,6 +2311,10 @@ function renderComponent(
     case 'userEventListenerButton':
     case 'expressionButton':
     case 'serviceButton':
+      // R98: nút canvas không action trùng nhãn outcome = nút gửi
+      // trùng với footer outcome; ẩn để chỉ còn một nút gửi thật.
+      if (ctx.schema.modelType !== 'page'
+        && isDuplicateOutcomeButton(c, ctx.schema.outcomes)) return null;
       if (!hasButtonPermission(c, ctx.userGroups)) return null;
       return <ActionButtonView ctx={ctx} component={c} scope={scope} />;
     case 'link':
@@ -2006,6 +2561,9 @@ function renderComponent(
               onSiblingChange={(patch) => {
                 ctx.form.setFieldsValue(patch);
                 ctx.setValues((prev) => ({ ...prev, ...patch }));
+              }}
+              onRunActions={(actions) => {
+                void ctx.runActions(c, actions);
               }} />
           </Suspense>
         </div>
@@ -2092,13 +2650,16 @@ function renderComponent(
       const gridRows = Array.isArray(scope[c.variable])
         ? (scope[c.variable] as unknown[]) : [];
       const totals = gridTotals(gridRows, gridColumns);
-      const countError = gridRowCountError(c, gridRows.length);
       const gridUi = resolveGridToolbar(c, ctx.locale);
-      const gridMaxed = c.grid?.maxRows !== undefined
-        && gridRows.length >= c.grid.maxRows;
+      const minRows = c.repeatConfig?.minRows ?? c.grid?.minRows;
+      const maxRows = c.repeatConfig?.maxRows ?? c.grid?.maxRows;
+      const gridMaxed = maxRows !== undefined
+        && gridRows.length >= maxRows;
       return (
-        <Card size="small" title={title}
-          className={componentClassName(c)} style={componentCssStyle(c.style)}>
+        <div className={componentClassName(c)} style={componentCssStyle(c.style)}>
+          {!isGrid && title ? (
+            <div style={{ fontWeight: 600, marginBottom: 8 }}>{title}</div>
+          ) : null}
           <Form.List
             name={subPath}
             rules={subRequired ? [{
@@ -2114,17 +2675,18 @@ function renderComponent(
                 {listErrors.length > 0 ? (
                   <Alert type="error" showIcon message={listErrors[0]} />
                 ) : null}
-                {isGrid && countError ? (
-                  <Alert type="warning" showIcon message={countError === 'min'
-                    ? tr('form.gridMinRows', [String(c.grid?.minRows ?? 0)])
-                    : tr('form.gridMaxRows', [String(c.grid?.maxRows ?? 0)])} />
+                {gridRowCountError(c, fields.length) ? (
+                  <Alert type="warning" showIcon
+                    message={gridRowCountError(c, fields.length) === 'min'
+                    ? tr('form.gridMinRows', [String(minRows ?? 0)])
+                    : tr('form.gridMaxRows', [String(maxRows ?? 0)])} />
                 ) : null}
-                {isGrid && !disabledHere ? (
-                  <div data-grid-toolbar={c.variable}
-                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap',
-                      alignItems: 'center' }}>
-                    {gridUi.addRow.enabled ? (
-                      <Button icon={<PlusOutlined />} disabled={gridMaxed}
+                {isGrid ? (
+                  <Suspense fallback={<Spin />}>
+                    <SubformGridEditor gridStyle={c.grid?.style} gridContainer={c.grid?.container} gridEditing={c.grid?.editing} showValidation={ctx.submitAttempt > 0 && (ctx.schema.validationDisplay ?? 'toast') !== 'toast'}
+                      toolbarStart={!disabledHere ? (<>
+{gridUi.addRow.enabled ? (
+                      <Button size="small" icon={<PlusOutlined />} disabled={gridMaxed}
                         onClick={() => add(newSubformRow(
                           c, scope, {}, ctx.exprOptions))}>
                         {gridUi.addRow.label ?? tr('common.addRow')}
@@ -2133,12 +2695,12 @@ function renderComponent(
                     {gridUi.import ? (
                       <label className="ant-btn ant-btn-default"
                         style={{ cursor: 'pointer', display: 'inline-flex',
-                          alignItems: 'center', gap: 8, height: 32,
-                          padding: '0 15px',
+                          alignItems: 'center', gap: 8, height: 28,
+                          padding: '0 10px', fontSize: 13, whiteSpace: 'nowrap',
                           border: '1px solid var(--ds-border, #d9d9d9)',
                           borderRadius: 6 }}>
                         <UploadOutlined />
-                        {gridUi.importLabel ?? tr('form.gridImportFile')}
+                        {gridUi.importLabel ?? (ctx.locale === 'vi' ? 'Nhập' : 'Import')}
                         <input type="file"
                           accept={gridUi.importFormats.map((format) => (
                             format === 'xlsx' ? '.xlsx'
@@ -2171,9 +2733,10 @@ function renderComponent(
                           }} />
                       </label>
                     ) : null}
-                    <span style={{ flex: 1 }} />
-                    {gridUi.cancel.enabled ? (
-                      <Button onClick={() => {
+                      </>) : undefined}
+                      toolbarEnd={!disabledHere ? (<>
+{gridUi.cancel.enabled ? (
+                      <Button size="small" icon={<CloseOutlined />} onClick={() => {
                         const actions = c.grid?.toolbar?.cancel?.actions;
                         if (actions?.length) {
                           void ctx.runActions(c, actions);
@@ -2190,7 +2753,7 @@ function renderComponent(
                       </Button>
                     ) : null}
                     {gridUi.save.enabled ? (
-                      <Button type="primary" onClick={() => {
+                      <Button size="small" type="primary" icon={<SaveOutlined />} onClick={() => {
                         const actions = c.grid?.toolbar?.save?.actions;
                         if (actions?.length) {
                           void ctx.runActions(c, actions);
@@ -2201,11 +2764,7 @@ function renderComponent(
                         {gridUi.save.label ?? tr('common.save')}
                       </Button>
                     ) : null}
-                  </div>
-                ) : null}
-                {isGrid ? (
-                  <Suspense fallback={<Spin />}>
-                    <SubformGridEditor
+                      </>) : undefined}
                       variable={c.variable as string}
                       columns={gridColumns}
                       rows={gridRows.filter(isRecord) as Record<string, unknown>[]}
@@ -2250,7 +2809,8 @@ function renderComponent(
                         return renderComponent(ctx,
                           { ...column.component, label: '' },
                           { ...scope, ...row }, [fields[rowIndex]?.name ?? rowIndex],
-                          cellDisabled);
+                          cellDisabled,
+                          [...subPath, fields[rowIndex]?.name ?? rowIndex]);
                       }}
                     />
                   </Suspense>
@@ -2264,22 +2824,32 @@ function renderComponent(
                       key={field.key} size="small"
                       extra={(
                         <Button size="small" danger type="link"
-                          disabled={disabledHere}
+                          disabled={disabledHere
+                            || (minRows !== undefined
+                              && fields.length <= minRows)}
                           onClick={() => remove(field.name)}>
                           {tr('form.removeRow')}
                         </Button>
                       )}
                     >
+                      {/* Form.List tự prefix tên list (subPath) vào
+                          Form.Item con: prefix phải tương đối
+                          [field.name], tuyệt đối sẽ thành
+                          items.items.0.name và giá trị nhập không
+                          vào state (submit im lặng, R54). */}
                       {renderList(c.components ?? [], rowScope,
-                        [...subPath, field.name], disabledHere)}
+                        [field.name], disabledHere)}
                     </Card>
                   );
                 })}
                 {!isGrid ? (
                 <Space wrap>
-                  <Button type="dashed" disabled={disabledHere}
+                  <Button type="dashed"
+                    disabled={disabledHere || gridMaxed}
                     onClick={() => add(newSubformRow(c, scope, {}, ctx.exprOptions))}>
-                    {tr('common.addRow')}
+                    {c.repeatConfig?.addLabel
+                      ? resolveLabel(c.repeatConfig.addLabel, ctx.locale)
+                      : tr('common.addRow')}
                   </Button>
                   {false ? (
                     <label className="ant-btn ant-btn-default"
@@ -2307,7 +2877,7 @@ function renderComponent(
               </Space>
             )}
           </Form.List>
-        </Card>
+        </div>
       );
     }
     case 'hidden':
@@ -2337,7 +2907,8 @@ function renderComponent(
           <Form.Item
             {...formItemLabelProps(
               { ...resolveFieldWrapper(c, ctx.locale), label },
-              { hideLabel: c.type === 'checkbox' },
+              { hideLabel: (c.type === 'checkbox' || c.type === 'switch')
+                && !c.labelPosition },
             )}
           >
             <Input
@@ -2372,7 +2943,8 @@ function renderComponent(
             ? undefined : resolveLabel(c.placeholder, ctx.locale)}
         />
       ) : (
-        <FieldControl ctx={ctx} component={c} disabled={disabled} />
+        <FieldControl ctx={ctx} component={c} disabled={disabled}
+          fillPath={fillPath ?? namePath} />
       );
       const dependencies = validationDependencies(c, ctx.exprOptions).flatMap((dep) => (
         namePath ? [[...namePath, dep], dep] : [dep]));
@@ -2385,7 +2957,8 @@ function renderComponent(
               }),
               label,
             },
-            { hideLabel: c.type === 'checkbox' },
+            { hideLabel: (c.type === 'checkbox' || c.type === 'switch')
+                && !c.labelPosition },
           )}
           name={namePath ? [...namePath, c.variable] : c.variable}
           dependencies={dependencies.length > 0 ? dependencies : undefined}
@@ -2452,6 +3025,17 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   const [submitAttempt, setSubmitAttempt] = useState(0);
   const [submitting, setSubmitting] = useState('');
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
+  // R107: Form mở từ Page (modal/drawer) + preview Report xuất từ Page.
+  const [formOverlay, setFormOverlay] = useState<{
+    formKey: string; presentation: 'modal' | 'drawer';
+    context: Record<string, unknown>; schema: FormSchema | null;
+    error: string | null; nonce?: number;
+  } | null>(null);
+  const [reportPreview, setReportPreview] = useState<{
+    reportKey: string; url: string; format: string;
+    context: Record<string, unknown>;
+  } | null>(null);
+  const [overlayNotice, setOverlayNotice] = useState<string | null>(null);
   // Sự kiện nối element bản ghi gần nhất: valueSource khai refreshOn
   // khớp loại sự kiện thì nạp lại giá trị từ bản ghi.
   const [recordRefresh, setRecordRefresh] = useState<{
@@ -2766,6 +3350,78 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         }));
         return targetId;
       }
+      case 'openForm': {
+        // R107: Form là action của Page — mở modal/drawer, truyền
+        // record/context (parameters resolve {{biến}} từ Page/dòng).
+        const formKey = action.formKey?.trim();
+        if (!formKey) throw new Error('openForm requires formKey');
+        const context = resolveParams(action.parameters);
+        const presentation = action.presentation === 'drawer'
+          ? 'drawer' as const : 'modal' as const;
+        setOverlayNotice(null);
+        setFormOverlay({
+          formKey, presentation, context, schema: null, error: null,
+        });
+        try {
+          const definition = await workApi.getFormDefinition(
+            props.identity, formKey);
+          const formDef = normalizeFormDefinition(definition, formKey);
+          const base = formDef
+            ? normalizeUnifiedPageDefinition(formDef, formKey) : null;
+          if (!base || !formDef) throw new Error('form definition empty');
+          const schema = {
+            ...base, modelType: 'form' as const,
+            outcomes: formDef.outcomes?.length ? formDef.outcomes
+              : [{ value: 'submit',
+                  label: { vi: 'Gửi', en: 'Submit' }, primary: true }],
+          } as FormSchema;
+          setFormOverlay((prev) => (prev && prev.formKey === formKey
+            ? { ...prev, schema } : prev));
+        } catch (error) {
+          setFormOverlay((prev) => (prev && prev.formKey === formKey
+            ? { ...prev, error: error instanceof Error
+                ? error.message : String(error) } : prev));
+        }
+        return { formKey, presentation, context };
+      }
+      case 'submit': {
+        ctx.submitForm?.(action.outcomeValue);
+        return { outcome: action.outcomeValue ?? 'primary' };
+      }
+      case 'exportReport': {
+        // R107: Report là action export của Page — filter context từ
+        // parameters, PDF xem preview rồi tải, định dạng khác tải thẳng.
+        const reportKey = action.reportKey?.trim();
+        if (!reportKey) throw new Error('exportReport requires reportKey');
+        const context = resolveParams(action.parameters);
+        const format = action.exportFormat ?? 'PDF';
+        const [{ designApi }, { parseReportDefinition, renderReport }] =
+          await Promise.all([
+            import('../api/design'),
+            import('../reportdesigner/reportApi'),
+          ]);
+        const model = await designApi.getModel(
+          props.identity, reportKey, 'report');
+        const definition = parseReportDefinition(
+          model.content ?? null, reportKey, model.name ?? reportKey);
+        if (!definition) throw new Error('report definition empty');
+        const blob = await renderReport(
+          props.identity, 'export', definition, format, context);
+        const url = URL.createObjectURL(blob);
+        if (format === 'PDF') {
+          setReportPreview({ reportKey, url, format, context });
+        } else {
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = `${reportKey}.${format.toLowerCase()}`;
+          anchor.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+          setOverlayNotice(props.locale === 'en'
+            ? `Exported ${reportKey}.${format.toLowerCase()}`
+            : `Đã xuất ${reportKey}.${format.toLowerCase()}`);
+        }
+        return { reportKey, format, context };
+      }
       default:
         throw new Error(tr('form.unsupportedAction'));
     }
@@ -2783,6 +3439,27 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       };
     }, [executeAction]);
   runActionsRef.current = runActions;
+
+  // R100 onLoad cấp form/page: chạy một lần cho mỗi definition
+  // (key + nội dung chuỗi) sau khi mount, kể cả xem thử trong
+  // designer; sửa chuỗi trong designer thì chạy lại bản mới.
+  const onLoadGuardRef = useRef('');
+  useEffect(() => {
+    const actions = props.schema.onLoad;
+    if (!actions?.length) return;
+    const guardKey = `${props.schema.key}:${JSON.stringify(actions)}`;
+    if (onLoadGuardRef.current === guardKey) return;
+    onLoadGuardRef.current = guardKey;
+    const host: FormComponent = {
+      id: '__onLoad', type: 'button',
+      label: { vi: 'Khi mở', en: 'On load' },
+    };
+    void runActionsRef.current(host, actions).then((result) => {
+      if (!result.ok && result.error) {
+        handlersRef.current?.onApiError?.(result.error);
+      }
+    });
+  }, [props.schema]);
 
   // Nối element bản ghi: chọn dòng ghi selectionVariable (chi
   // tiết/nút kề bên đọc cùng biến tự nạp), events chạy chuỗi
@@ -2841,6 +3518,11 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         setErrors([...grouped.entries()]
           .map(([name, messages]) => ({ name, errors: messages })));
         setSubmitAttempt((attempt) => attempt + 1);
+        if ((props.schema.validationDisplay ?? 'toast') !== 'inline') Modal.warning({
+          centered: true,
+          title: tr('form.validationTitle'),
+          content: fieldErrors.slice(0, 8).map((e) => e.message).join('\n'),
+        });
         const first = fieldErrors.find((error) => error.variable);
         if (first?.variable) {
           try {
@@ -2911,6 +3593,14 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         setErrors([...grouped.entries()]
           .map(([name, messages]) => ({ name, errors: messages })));
         setSubmitAttempt((attempt) => attempt + 1);
+        if ((props.schema.validationDisplay ?? 'toast') !== 'inline') {
+          Modal.warning({
+            centered: true,
+            title: tr('form.validationTitle'),
+            content: fieldErrors.slice(0, 8)
+              .map((e) => e.message).join('\n'),
+          });
+        }
         // Lỗi phải hiện inline cạnh trường (NN/g errors-in-forms):
         // setErrors một mình chỉ nuôi validationPanel/modal, form không
         // có panel thì bấm outcome im lặng (finding form-page-qa-ui-1).
@@ -3010,6 +3700,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         ok: response.ok,
         status: response.status,
         body,
+        outcome: outcome.value,
         problems: response.ok ? [] : (problems.length > 0 ? problems : [{
           problemId: `HTTP_${response.status}`,
           description: isRecord(body) && typeof body.message === 'string'
@@ -3034,8 +3725,11 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   }, [exprOptions, form, props.identity, props.locale, props.schema,
     props.submitUrl, values, currentValues]);
 
-  ctx.submitForm = () => {
-    const outcome = props.schema.outcomes.find((item) => item.primary)
+  ctx.submitForm = (outcomeValue?: string) => {
+    const outcome = (outcomeValue
+      ? props.schema.outcomes.find((item) => item.value === outcomeValue)
+      : undefined)
+      ?? props.schema.outcomes.find((item) => item.primary)
       ?? props.schema.outcomes[0];
     if (outcome) void submit(outcome);
   };
@@ -3085,14 +3779,41 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       locale={props.locale === 'vi' ? viVN : enUS}
       theme={{ algorithm: theme.defaultAlgorithm, ...DS_ANTD_THEME }}
     >
+      {(props.schema.validationDisplay ?? 'toast') === 'toast' ? (
+        <style>{'.flw-validation-toast .ant-form-item-explain{display:none}'}</style>
+      ) : null}
       <Form
+        className={(props.schema.validationDisplay ?? 'toast') === 'toast'
+          ? 'flw-validation-toast' : undefined}
         form={form}
         layout="vertical"
         initialValues={initial}
         onValuesChange={(changed, all) => {
           // Giữ biến chưa đăng ký Form.Item (field masked/hidden theo
           // quyền, biến khởi tạo) — ghi đè bằng all sẽ làm mất giá trị.
-          setValues({ ...valuesRef.current, ...(all as Values) });
+          // R117: lưới ảo hoá >50 dòng chỉ mount cửa sổ cuộn; `all`
+          // chỉ chứa field đã đăng ký nên ghi đè sẽ cắt mất dòng ngoài
+          // cửa sổ (tổng hoá đơn tụt). Lấy store đầy đủ
+          // getFieldsValue(true) + merge từng phần tử mảng với giá trị
+          // trước để giữ dòng/field chưa mount; độ dài mảng theo store
+          // nên xoá dòng thật vẫn xoá.
+          const store = form.getFieldsValue(true) as Values;
+          const merged: Values = { ...valuesRef.current };
+          for (const [key, value] of Object.entries(
+            { ...(all as Values), ...store })) {
+            const prev = valuesRef.current[key];
+            if (Array.isArray(value) && Array.isArray(prev)) {
+              merged[key] = value.map((item, index) => (
+                isRecord(item) && isRecord(prev[index])
+                  ? { ...prev[index], ...Object.fromEntries(
+                    Object.entries(item).filter(
+                      ([, v]) => v !== undefined)) }
+                  : item ?? prev[index]));
+            } else {
+              merged[key] = value;
+            }
+          }
+          setValues(merged);
           const changedKeys = Object.keys(changed ?? {});
           // Validation chéo: sửa biến nguồn -> revalidate field phụ
           // thuộc đã chạm/có lỗi, lỗi cũ không treo lại.
@@ -3113,8 +3834,87 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           void triggerOnChangeFor(changedKeys);
         }}
       >
+        {(() => {
+          // R117: nút hành động liên tiếp ở đầu form gộp một toolbar
+          // duy nhất một hàng (icon+label ngắn), quá 4 nút vào overflow
+          // "Thêm" — không rời rạc nhiều hàng như trước.
+          const buttonTypes = new Set(['button', 'actionButton',
+            'createInstanceButton', 'userEventListenerButton',
+            'expressionButton', 'serviceButton']);
+          const leading = [];
+          for (const component of props.schema.components) {
+            if (!buttonTypes.has(component.type)
+              || effectiveComponentType(component) !== component.type
+              || !isVisible(component, rootScope, props.identity.user,
+                ctx.exprOptions)
+              || !hasButtonPermission(component, ctx.userGroups)
+              || (props.schema.modelType !== 'page'
+                && isDuplicateOutcomeButton(
+                  component, props.schema.outcomes))) break;
+            leading.push(component);
+          }
+          if (leading.length < 2) return null;
+          const visibleButtons = leading.slice(0, 4);
+          const overflowButtons = leading.slice(4);
+          return (
+            <div data-form-toolbar="true" role="toolbar"
+              style={{ display: 'flex', gap: 6, flexWrap: 'nowrap',
+                overflowX: 'auto', alignItems: 'center', padding: '6px 8px',
+                marginBottom: 10, background: '#fafafa',
+                border: '1px solid #e8e8e8', borderRadius: 8,
+                scrollbarWidth: 'none' }}>
+              <style>{`.flw-toolbar-btn .ant-btn{height:28px;padding:0 10px;font-size:13px;white-space:nowrap}`}</style>
+              {visibleButtons.map((component) => (
+                <span key={component.id} className="flw-toolbar-btn"
+                  style={{ flex: 'none' }}>
+                  {renderComponent(ctx, component, rootScope, null)}
+                </span>
+              ))}
+              {overflowButtons.length > 0 ? (
+                <Dropdown trigger={['click']} popupRender={() => (
+                  <div data-form-toolbar-overflow="true"
+                    style={{ display: 'flex', flexDirection: 'column',
+                      gap: 6, padding: 8, background: '#fff',
+                      border: '1px solid #e8e8e8', borderRadius: 8,
+                      boxShadow: '0 6px 16px rgba(0,0,0,0.12)' }}>
+                    {overflowButtons.map((component) => (
+                      <span key={component.id} className="flw-toolbar-btn">
+                        {renderComponent(ctx, component, rootScope, null)}
+                      </span>
+                    ))}
+                  </div>
+                )}>
+                  <Button size="small" icon={<MoreOutlined />}
+                    data-form-toolbar-more="true">
+                    {tr('form.toolbarMore')}
+                  </Button>
+                </Dropdown>
+              ) : null}
+            </div>
+          );
+        })()}
         <Row gutter={[16, 4]}>
-          {props.schema.components.map((component) => (
+          {props.schema.components
+            .filter((_component, index) => {
+              // Bỏ các nút đầu form đã hoist vào toolbar phía trên.
+              const buttonTypes = new Set(['button', 'actionButton',
+                'createInstanceButton', 'userEventListenerButton',
+                'expressionButton', 'serviceButton']);
+              let leadingCount = 0;
+              for (const item of props.schema.components) {
+                if (!buttonTypes.has(item.type)
+                  || effectiveComponentType(item) !== item.type
+                  || !isVisible(item, rootScope, props.identity.user,
+                    ctx.exprOptions)
+                  || !hasButtonPermission(item, ctx.userGroups)
+                  || (props.schema.modelType !== 'page'
+                    && isDuplicateOutcomeButton(
+                      item, props.schema.outcomes))) break;
+                leadingCount += 1;
+              }
+              return leadingCount < 2 || index >= leadingCount;
+            })
+            .map((component) => (
             <Col
               key={component.id} xs={24} md={layoutSpan(component) * 2}
               style={{
@@ -3133,13 +3933,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           ))}
         </Row>
         {props.schema.enterprise?.showDirty !== false
-          && (dirty.isDirty || draftSavedAt) ? (
-          <Space style={{ marginTop: 16 }} wrap>
-            {dirty.isDirty ? (
-              <Tag color="orange" data-dirty-indicator="true">
-                {props.locale === 'vi' ? 'Chưa lưu' : 'Unsaved changes'}
-              </Tag>
-            ) : null}
+          && draftSavedAt ? (
+          <Space data-form-outcomes style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end', position: 'sticky', bottom: 0, background: 'var(--ds-surface, #fff)', padding: '10px 0', borderTop: '1px solid #f0f0f0', zIndex: 5 }} wrap>
             {draftSavedAt ? (
               <Tag data-draft-saved="true">
                 {props.locale === 'vi' ? 'Đã lưu nháp' : 'Draft saved'}
@@ -3148,8 +3943,13 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
             ) : null}
           </Space>
           ) : null}
+        {overlayNotice && (
+          <Alert type="success" showIcon closable message={overlayNotice}
+            style={{ marginTop: 12 }} data-overlay-notice="true"
+            onClose={() => setOverlayNotice(null)} />
+        )}
         {props.schema.modelType !== 'page' && props.schema.outcomes.length > 0 ? (
-          <Space style={{ marginTop: 16 }} wrap>
+          <Space data-form-outcomes style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end', position: 'sticky', bottom: 0, background: 'var(--ds-surface, #fff)', padding: '10px 0', borderTop: '1px solid #f0f0f0', zIndex: 5 }} wrap>
             {props.schema.outcomes
               .filter((outcome) => evaluateCondition(outcome.visibleWhen, values, true, exprOptions))
               .map((outcome) => (
@@ -3171,6 +3971,112 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           </Space>
         ) : null}
       </Form>
+      {formOverlay && (() => {
+        const close = () => setFormOverlay(null);
+        const title = formOverlay.schema
+          ? resolveLabel(formOverlay.schema.name, props.locale)
+            || formOverlay.formKey
+          : formOverlay.formKey;
+        const body = (
+          <div data-form-overlay={formOverlay.presentation}
+            data-form-key={formOverlay.formKey}
+            data-form-context={JSON.stringify(formOverlay.context)}>
+            {Object.keys(formOverlay.context).length > 0 && (
+              <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
+                {Object.entries(formOverlay.context)
+                  .map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}
+              </p>
+            )}
+            {formOverlay.error && (
+              <Alert type="error" showIcon message={formOverlay.error} />
+            )}
+            {!formOverlay.error && !formOverlay.schema && (
+              <Spin />
+            )}
+            {formOverlay.schema && (
+              <AntdFormView key={formOverlay.nonce ?? 0} identity={props.identity}
+                schema={formOverlay.schema} locale={props.locale}
+                initialData={formOverlay.context}
+                pageContext={pageContext}
+                handlers={{
+                  onApiError: (m) => handlersRef.current?.onApiError?.(m),
+                  onSubmit: (result) => {
+                    handlersRef.current?.onSubmit?.(result);
+                    if (!result.ok) return;
+                    if (result.outcome === 'saveAndNew') {
+                      // XAF Save and New: giữ form, reset trắng.
+                      setFormOverlay((prev) => prev ? {
+                        ...prev, context: {}, nonce: (prev.nonce ?? 0) + 1,
+                      } : prev);
+                      setOverlayNotice(props.locale === 'en'
+                        ? 'Saved. New record ready.'
+                        : 'Đã lưu. Sẵn sàng tạo bản ghi mới.');
+                      return;
+                    }
+                    // Submit xong: đóng + thông báo + refresh Page.
+                    close();
+                    setOverlayNotice(props.locale === 'en'
+                      ? 'Form submitted. Page data refreshed.'
+                      : 'Đã gửi biểu mẫu. Dữ liệu trang đã làm mới.');
+                    setReloadKeys((prev) => {
+                      const next = { ...prev };
+                      for (const c of flatFormComponents(
+                        props.schema.components)) {
+                        next[c.id] = (next[c.id] ?? 0) + 1;
+                      }
+                      return next;
+                    });
+                    setRecordRefresh((prev) => ({
+                      tick: prev.tick + 1, kind: 'recordSaved',
+                    }));
+                  },
+                }} />
+            )}
+          </div>
+        );
+        return formOverlay.presentation === 'drawer' ? (
+          <Drawer open title={title} width="min(980px, 94vw)" onClose={close}
+            destroyOnHidden>
+            {body}
+          </Drawer>
+        ) : (
+          <Modal open title={title} width={720} footer={null}
+            onCancel={close} destroyOnHidden>
+            {body}
+          </Modal>
+        );
+      })()}
+      {reportPreview && (
+        <Modal open width={900} footer={null}
+          title={`${reportPreview.reportKey} · ${reportPreview.format}`}
+          onCancel={() => {
+            URL.revokeObjectURL(reportPreview.url);
+            setReportPreview(null);
+          }} destroyOnHidden>
+          <div data-report-preview={reportPreview.reportKey}
+            data-report-context={JSON.stringify(reportPreview.context)}>
+            {Object.keys(reportPreview.context).length > 0 && (
+              <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
+                {Object.entries(reportPreview.context)
+                  .map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}
+              </p>
+            )}
+            <div data-report-pdf-canvas>
+              <Suspense fallback={<Spin />}>
+                <PdfViewerAdapter src={reportPreview.url} height={620}
+                  toolbar initialPage={1}
+                  label={reportPreview.reportKey} />
+              </Suspense>
+            </div>
+            <Space style={{ marginTop: 12 }}>
+              <Button type="primary" href={reportPreview.url}
+                download={`${reportPreview.reportKey}.pdf`}>
+                {props.locale === 'en' ? 'Download PDF' : 'Tải PDF'}
+              </Button>
+            </Space>
+          </div>
+        </Modal>
+      )}
     </ConfigProvider>
   );
 }, (prev, next) => prev.identity === next.identity

@@ -157,3 +157,15 @@ describe('gridEditing: batch diff + khoá dòng', () => {
     expect(resolveRowLock(locks, 'B', 'u1', 200).state).toBe('free');
   });
 });
+
+describe('gridEditing: moveGridRow reorder', () => {
+  it('kéo dòng xuống/lên, biên không đổi', async () => {
+    const { moveGridRow } = await import('./gridEditing');
+    expect(moveGridRow(rows, 0, 2).map((r) => r.code))
+      .toEqual(['B', 'C', 'A']);
+    expect(moveGridRow(rows, 2, 0).map((r) => r.code))
+      .toEqual(['C', 'A', 'B']);
+    expect(moveGridRow(rows, 0, 9).map((r) => r.code))
+      .toEqual(['A', 'B', 'C']);
+  });
+});

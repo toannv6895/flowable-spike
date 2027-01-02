@@ -122,7 +122,8 @@ public final class ReportDefinitionValidator {
     public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
             "key", "type", "x", "y", "width", "height", "styleKey", "printWhen",
-            "conditionalStyle", "bookmark", "rotationDeg");
+            "conditionalStyle", "conditionalStyles", "bookmark",
+            "rotationDeg");
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
@@ -1648,11 +1649,8 @@ public final class ReportDefinitionValidator {
             validateExpression(ctx, map(element.get("printWhen")),
                     path + ".printWhen", false, false, 0);
         }
-        if (element.get("conditionalStyle") != null
-                && !"TABLE".equals(type)) {
-            validateConditionalStyle(ctx,
-                    map(element.get("conditionalStyle")),
-                    path + ".conditionalStyle");
+        if (!"TABLE".equals(type)) {
+            validateConditionalStyles(ctx, element, path);
         }
         boolean expressionAllowed = TYPE_PROPS.getOrDefault(type, Set.of())
                 .contains("expression");
@@ -2408,11 +2406,31 @@ public final class ReportDefinitionValidator {
                         columnPath + ".tokenPolicy",
                         "Khi nội dung dài chỉ nhận mở rộng cột, thu nhỏ chữ hoặc bẻ token");
             }
-            if (column.get("conditionalStyle") != null) {
-                validateConditionalStyle(ctx,
-                        map(column.get("conditionalStyle")),
-                        columnPath + ".conditionalStyle");
-            }
+            validateConditionalStyles(ctx, column, columnPath);
+        }
+    }
+
+    private void validateConditionalStyles(Ctx ctx,
+            Map<String, Object> holder, String path) {
+        if (holder.get("conditionalStyle") != null) {
+            validateConditionalStyle(ctx,
+                    map(holder.get("conditionalStyle")),
+                    path + ".conditionalStyle");
+        }
+        Object raw = holder.get("conditionalStyles");
+        if (raw == null) return;
+        List<Map<String, Object>> rules = list(raw);
+        if (!(raw instanceof List<?> listRaw) || listRaw.isEmpty()
+                || listRaw.size() > 12
+                || rules.size() != listRaw.size()) {
+            ctx.error("REPORT_CONDITIONAL_STYLE",
+                    path + ".conditionalStyles",
+                    "Đổi màu theo điều kiện nhận từ 1 đến 12 quy tắc");
+            return;
+        }
+        for (int i = 0; i < rules.size(); i++) {
+            validateConditionalStyle(ctx, rules.get(i),
+                    path + ".conditionalStyles." + i);
         }
     }
 
@@ -2457,7 +2475,8 @@ public final class ReportDefinitionValidator {
                 Set.of("columns", "repeatHeader", "headerMode",
                         "overflowPolicy", "columnGroups", "style",
                         "rowNumber", "footerMode", "footerLabel",
-                        "groupFooterLabel", "emptyDetailRow", "rows",
+                        "groupFooterLabel", "emptyDetailRow", "hideEmptyRows",
+                        "rows",
                         "widthMode", "engine", "dataset", "groups",
                         "carryForward"),
                 path + ".table", "REPORT_TABLE_PROPS");
@@ -2475,6 +2494,12 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_TABLE_PROPS",
                     path + ".table.emptyDetailRow",
                     "Dòng chi tiết rỗng chỉ nhận ẩn hoặc hiện");
+        }
+        if (table.containsKey("hideEmptyRows")
+                && !(table.get("hideEmptyRows") instanceof Boolean)) {
+            ctx.error("REPORT_TABLE_PROPS",
+                    path + ".table.hideEmptyRows",
+                    "Ẩn dòng không có dữ liệu phải là đúng/sai");
         }
         validateFooterLabel(ctx, table.get("footerLabel"),
                 path + ".table.footerLabel");
@@ -2536,7 +2561,8 @@ public final class ReportDefinitionValidator {
                             "rowSpan", "cell",
                             "headerCell", "footerCell",
                             "shrinkPriority", "tokenPolicy",
-                            "conditionalStyle"),
+                            "conditionalStyle",
+                            "conditionalStyles"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
             String columnKey = str(column.get("key"));
             String label = str(column.get("label"));

@@ -35,8 +35,8 @@ const TEXT_PAIRS: ContrastPair[] = [
 const DEBT_PAIRS: ContrastPair[] = [
   {
     name: 'borderSubtle/surface', fg: c.borderSubtle, bg: c.surface,
-    kind: 'non-text', debtFloor: 1.25,
-    debtReason: 'viền trang trí, khung thật dùng frame 3.06:1',
+    kind: 'non-text', debtFloor: 1.2,
+    debtReason: 'divider mảnh style A #e6e6e6, khung thật dùng frame #8a8a8a đạt non-text',
   },
   {
     name: 'surface/successFill', fg: c.surface, bg: c.successFill,
@@ -144,5 +144,16 @@ describe('accessibility audit harness', () => {
       expect(src).not.toMatch(/tabIndex=\{[1-9]/);
       expect(src).not.toMatch(/tabIndex="[1-9]/);
     }
+  });
+});
+
+describe('R94 contrast/perf gate', () => {
+  it('chữ phụ/placeholder/fx đạt AA, content-visibility danh sách dài', () => {
+    expect(contrastRatio('#6b6b6b', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio('#757575', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    const css = readFileSync('src/styles.css', 'utf8');
+    expect(css).toContain('.builder-prop-head-meta,.builder-properties .muted{color:#6b6b6b}');
+    expect(css).toContain('content-visibility:auto');
+    expect(css).toContain('@media (prefers-reduced-motion:reduce)');
   });
 });

@@ -888,6 +888,14 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
                     "Component labelPosition must be one of top, left, hidden"));
         }
+        JsonNode tooltipPosition = component.get("tooltipPosition");
+        if (tooltipPosition != null && !tooltipPosition.isNull()
+                && (!tooltipPosition.isString()
+                        || !java.util.Set.of("top", "bottom", "left", "right")
+                                .contains(tooltipPosition.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component tooltipPosition must be one of top, bottom, left, right"));
+        }
         JsonNode headingLevel = component.get(FormFields.HEADING_LEVEL);
         if (headingLevel != null && !headingLevel.isNull()
                 && (!headingLevel.isIntegralNumber()
@@ -1265,7 +1273,7 @@ public class FormDefinitionValidator {
     }
 
     /**
-     * Query-table query: {@code {source: dataObject|processVariables,
+     * Query-table query: {@code {source: dataObject|processVariables|record,
      * definitionKey?, filters?:[{field, operator, value}]}}. dataObject
      * requires definitionKey; processVariables takes it optionally (process
      * definition key). Operators are whitelisted, fields regex-checked, and
@@ -1290,15 +1298,15 @@ public class FormDefinitionValidator {
         String source = text(query, FormFields.SOURCE);
         if (isBlank(source) || !QueryTypes.SOURCES.contains(source)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
-                    "Query source must be one of dataObject, processVariables"));
+                    "Query source must be one of dataObject, processVariables, record"));
         }
         String definitionKey = text(query, FormFields.DEFINITION_KEY);
         if (isBlank(definitionKey)) {
             definitionKey = fallbackDefinitionKey;
         }
-        if (QueryTypes.SOURCE_DATA_OBJECT.equals(source) && isBlank(definitionKey)) {
+        if ((QueryTypes.SOURCE_DATA_OBJECT.equals(source) || QueryTypes.SOURCE_RECORD.equals(source)) && isBlank(definitionKey)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
-                    "dataObject query requires a definitionKey"));
+                    "dataObject/record query requires a definitionKey"));
         }
         JsonNode definitionKeyNode = query.get(FormFields.DEFINITION_KEY);
         if (definitionKeyNode != null && !definitionKeyNode.isNull()
@@ -1793,6 +1801,14 @@ public class FormDefinitionValidator {
                         || !java.util.stream.StreamSupport.stream(searchFields.spliterator(), false).allMatch(JsonNode::isString))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                     "Datasource searchFields must be a non-empty string array"));
+        }
+        JsonNode matchMode = datasource.get(FormFields.MATCH_MODE);
+        if (matchMode != null && !matchMode.isNull()
+                && (!matchMode.isString() || !List.of("contains", "prefix",
+                        "startsWith", "endsWith", "exact")
+                        .contains(matchMode.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "Datasource matchMode must be contains/prefix/startsWith/endsWith/exact"));
         }
         JsonNode fill = datasource.get(FormFields.FILL);
         if (fill != null && !fill.isNull() && !fill.isObject()) {

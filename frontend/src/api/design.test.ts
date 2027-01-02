@@ -140,7 +140,7 @@ describe('design shell locale labels (ui-4)', () => {
     const labels = Object.fromEntries(
       MODEL_TYPES.map((t) => [t.type, t.label]));
     expect(labels.form).toBe('Biểu mẫu');
-    expect(labels.page).toBe('Trang mẫu');
+    expect(labels.page).toBe('Trang');
     expect(labels.service).toBe('Dịch vụ');
     expect(labels.event).toBe('Sự kiện');
     expect(labels.channel).toBe('Kênh');

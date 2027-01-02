@@ -70,6 +70,7 @@ export interface ResolvedFieldWrapper {
   label: string;
   instructions?: string;
   help?: string;
+  tooltipPosition?: 'top' | 'bottom' | 'left' | 'right';
   accessibilityText?: string;
   labelPosition: FieldLabelPosition;
   required: boolean;
@@ -104,6 +105,7 @@ export function resolveFieldWrapper(
     label: resolveLabel(component.label, locale),
     instructions: localized(component.description, locale),
     help: localized(component.tooltip, locale),
+    tooltipPosition: component.tooltipPosition,
     accessibilityText: localized(component.accessibilityText, locale),
     labelPosition: normalizeLabelPosition(component.labelPosition),
     required: state.required ?? Boolean(component.required),

@@ -267,6 +267,10 @@ final class QueryCompiler {
                             + "%");
                     yield expr + " LIKE ? ESCAPE '\\'";
                 }
+                case ENDS_WITH -> {
+                    params.add("%" + escapeLike(requireTextValue(cmp)));
+                    yield expr + " LIKE ? ESCAPE '\\'";
+                }
                 default -> throw notAllowed("Trường " + cmp.field()
                         + " không lọc được với toán tử này");
             };
@@ -291,6 +295,7 @@ final class QueryCompiler {
             case RANGE -> range(expr, field, cmp.value(), params);
             case CONTAINS -> contains(expr, field, cmp.value(), params);
             case STARTS_WITH -> startsWith(expr, field, cmp.value(), params);
+            case ENDS_WITH -> endsWith(expr, field, cmp.value(), params);
         };
     }
 
@@ -361,6 +366,16 @@ final class QueryCompiler {
                     + " không phải chuỗi, không dùng startsWith");
         }
         params.add(escapeLike(requireText(field, value)) + "%");
+        return expr + " LIKE ? ESCAPE '\\'";
+    }
+
+    private String endsWith(String expr, FieldDef field, Object value,
+                            List<Object> params) {
+        if (FieldTypes.storageKind(field) != FieldTypes.StorageKind.TEXT) {
+            throw notAllowed("Trường " + field.name()
+                    + " không phải chuỗi, không dùng endsWith");
+        }
+        params.add("%" + escapeLike(requireText(field, value)));
         return expr + " LIKE ? ESCAPE '\\'";
     }
 

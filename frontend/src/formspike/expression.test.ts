@@ -155,6 +155,36 @@ describe('evaluateCondition', () => {
       .toBe(true);
     expect(evaluateCondition('hasDebt', { hasDebt: true })).toBe(true);
   });
+  it('R100 nested AND/OR/NOT/in/empty and wrong-type edges', () => {
+    const nested = { op: 'and' as const, conditions: [
+      { op: 'or' as const, conditions: [
+        { op: 'eq' as const, variable: 'channel', value: 'web' },
+        { op: 'in' as const, variable: 'branch', values: ['HN', 'DN'] },
+      ] },
+      { op: 'not' as const, condition:
+        { op: 'empty' as const, variable: 'applicant' } },
+      { op: 'gte' as const, variable: 'amount', value: 100 },
+    ] };
+    expect(evaluateCondition(nested,
+      { channel: 'phone', branch: 'DN', applicant: 'A', amount: 100 }))
+      .toBe(true);
+    expect(evaluateCondition(nested,
+      { channel: 'phone', branch: 'SG', applicant: 'A', amount: 100 }))
+      .toBe(false);
+    expect(evaluateCondition(nested,
+      { channel: 'web', applicant: '', amount: 100 })).toBe(false);
+    // Rỗng/thiếu biến: empty đúng, so sánh số sai kiểu không đoán true.
+    expect(evaluateCondition(
+      { op: 'empty', variable: 'missing' }, {})).toBe(true);
+    expect(evaluateCondition(
+      { op: 'gt', variable: 'amount', value: 50 },
+      { amount: 'không-phải-số' })).toBe(false);
+    expect(evaluateCondition(
+      { op: 'eq', variable: 'amount', value: 50 },
+      { amount: null })).toBe(false);
+    expect(evaluateCondition(undefined, {}, true)).toBe(true);
+    expect(evaluateCondition('', {}, false)).toBe(false);
+  });
   it('full safe expression strings', () => {
     expect(evaluateCondition("amount > 50 && channel == 'web'",
       { amount: 100, channel: 'web' })).toBe(true);

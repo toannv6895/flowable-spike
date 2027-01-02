@@ -319,6 +319,26 @@ public final class ReportTableSemantics {
         return conditional.isEmpty() ? null : conditional;
     }
 
+    /** R87 DevExpress-style formatting rules: additive
+     * conditionalStyles[] wins; legacy single conditionalStyle
+     * remains a one-rule list. Last matching rule wins in
+     * Jasper conditional-style order. */
+    public static List<Map<String, Object>> conditionalsOf(
+            Map<String, Object> holder) {
+        if (holder != null
+                && holder.get("conditionalStyles") instanceof List<?> raw
+                && !raw.isEmpty()) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Object item : raw) {
+                Map<String, Object> rule = map(item);
+                if (!rule.isEmpty()) out.add(rule);
+            }
+            if (!out.isEmpty()) return out;
+        }
+        Map<String, Object> single = conditionalOf(holder);
+        return single == null ? List.of() : List.of(single);
+    }
+
     // ---- foreign (mixed-lowering) tables -------------------------
 
     /**

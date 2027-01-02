@@ -188,6 +188,11 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-prop-tab { background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
 .builder-prop-tab:hover { color: var(--text); }
 .builder-prop-tab.active { background: var(--accent); color: var(--ds-surface); }
+/* UI loop R17: chấm tab inspector đã có cấu hình */
+.builder-prop-tab-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 5px; vertical-align: 2px; }
+.builder-prop-tab.active .builder-prop-tab-dot { background: var(--ds-surface); }
+/* UI loop R19: tìm palette không khớp có lối thoát một chạm */
+.builder-palette-nomatch { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 2px; }
 .builder-preview-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .builder-tool-active { border-color: var(--accent) !important; color: var(--accent) !important; font-weight: 700; }
 .builder-preview-frame { margin: 0 auto; transition: max-width .2s; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--bg); }
@@ -395,6 +400,36 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 }
 .builder-palette-tile:active { cursor: grabbing; transform: scale(.97); }
 .builder-palette-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* UI loop v7.4 pilot: segmented Cơ bản/Nâng cao đầu panel trái;
+   nhóm Nâng cao có viền nhấn để thấy rõ khi bật. */
+.builder-palette-mode {
+  display: flex; gap: 2px; margin: 0 0 10px; padding: 2px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px;
+}
+button.builder-palette-mode-btn {
+  flex: 1; background: transparent; border: none; color: var(--muted);
+  border-radius: 6px; padding: 5px 8px; font-size: 12px; font-weight: 600;
+  justify-content: center;
+}
+button.builder-palette-mode-btn:hover { color: var(--text); }
+button.builder-palette-mode-btn.active {
+  background: var(--accent); color: var(--ds-surface);
+}
+button.builder-palette-mode-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.builder-palette-section-title {
+  display: flex; align-items: center; gap: 5px; width: 100%;
+  padding: 4px 2px; margin: 6px 0;
+  font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted);
+}
+.builder-palette-advanced {
+  border: 1px solid var(--accent); border-radius: 10px;
+  padding: 2px 8px 10px; margin-top: 4px;
+}
+.builder-palette-advanced .builder-palette-section-title { color: var(--accent); }
 .builder-palette-tile-icon { font-size: 20px; line-height: 1; color: var(--accent); }
 .builder-palette-tile-label {
   font-size: 11px; line-height: 1.25; text-align: center; color: var(--text);
@@ -1306,10 +1341,13 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .layout-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .layout-presets button { height: 30px; border: 1px solid var(--border); background: var(--ds-surface); border-radius: 6px; font: inherit; color: var(--text); cursor: pointer; }
 .layout-presets button.active { background: var(--accent); border-color: var(--accent); color: var(--ds-surface); font-weight: 700; }
-.layout-steppers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* R41: inspector 292px không đủ cho 2 stepper cạnh nhau (nhãn
+   Độ rộng/Lệch trái bị cắt còn ~10px). Một hàng full-width mỗi
+   stepper, nhãn trái + nút phải như inspector Figma/Webflow. */
+.layout-steppers { display: grid; grid-template-columns: 1fr; gap: 6px; }
 .layout-stepper { display: grid; grid-template-columns: 1fr 28px 44px 28px; align-items: center; gap: 4px; height: 32px; border: 1px solid var(--border); border-radius: 6px; padding: 0 4px 0 8px; min-width: 0; }
-.layout-stepper > span { color: var(--muted); font-size: 12px; }
-.layout-stepper strong { text-align: center; font-size: 13px; }
+.layout-stepper > span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.layout-stepper strong { text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 .layout-stepper button { width: 28px; height: 24px; border: 0; background: var(--surface-2); border-radius: 4px; font: inherit; cursor: pointer; color: var(--text); }
 .layout-stepper button:disabled { opacity: .4; cursor: default; }
 @media (max-width: 900px) { .layout-steppers { grid-template-columns: 1fr; } }
@@ -6886,6 +6924,9 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-designer-empty{color:var(--muted);font-size:13px;padding:8px;display:block}
 .wa-designer-empty.indent{padding:4px 8px}
 .wa-designer-issues{display:flex;flex-wrap:wrap;gap:6px}
+.wa-checklist{list-style:none;margin:4px 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.wa-checklist li[data-severity="error"]{color:var(--ds-danger,#b42318)}
+.wa-checklist li[data-severity="warning"]{color:var(--ds-warning,#b54708)}
 .wa-issue{border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;cursor:pointer;background:transparent}
 .wa-issue.error{color:var(--ds-danger,#cf1322);border:1px solid var(--ds-danger-border,#ffa39e)}
 .wa-issue.warning{color:var(--ds-warning,#d46b08);border:1px solid var(--ds-warning-border,#ffd591)}
@@ -7010,3 +7051,1752 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-preview-button-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
 .wa-preview-button{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:92px;padding:12px;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;background:var(--ds-surface);font-size:13px;font-weight:600;box-sizing:border-box}
 .wa-preview-button .wa-nav-icon{font-size:20px}
+
+/* ===== UI loop v7.4 R1: canvas phẳng P1-5a (nguồn sự thật cuối) =====
+   Element thường KHÔNG panel/viền/nền thường trực như runtime phẳng;
+   chrome chỉ khi hover/chọn/focus/kéo. Padding giữ nguyên để vùng
+   hit chọn/kéo/thả không đổi và không layout shift. Chỉ container
+   thật (panel/tabs/wizard/accordion/subform/modal/sidePanel) giữ
+   khung nhẹ; card runtime thật (kpi/chart/datatable) giữ style riêng
+   của chúng, không cộng thêm panel bao ngoài. Toggle "Hiện khung
+   thành phần" (.show-frames) bật lại khung cấu trúc khi cần. */
+.builder-item{
+  border:1px solid transparent;background:transparent;
+  box-shadow:none;border-radius:8px;
+}
+.builder-item:hover{border-color:var(--ds-frame)}
+.builder-item:focus-within{border-color:var(--ds-frame)}
+.builder-item.selected{
+  border-color:var(--ds-primary);outline:2px solid var(--ds-primary);
+  outline-offset:1px;box-shadow:none;
+}
+.builder-item[data-component-type="panel"],
+.builder-item[data-component-type="tabs"],
+.builder-item[data-component-type="wizard"],
+.builder-item[data-component-type="accordion"],
+.builder-item[data-component-type="subform"],
+.builder-item[data-component-type="modal"],
+.builder-item[data-component-type="sidePanel"]{
+  border-color:var(--ds-frame);background:var(--ds-surface);
+}
+.builder-nested{
+  border:1px dashed transparent;background:transparent;
+}
+.builder-item:hover .builder-nested,
+.builder-item.selected .builder-nested{
+  border-color:var(--ds-frame);
+}
+.builder-layout.show-frames .builder-item{
+  border-color:var(--ds-frame);background:var(--ds-surface);
+}
+.builder-layout.show-frames .builder-nested{
+  border-color:var(--ds-frame);background:var(--bg);
+}
+.builder-item:focus-visible{
+  outline:2px solid var(--ds-primary);outline-offset:1px;
+}
+/* Chỉ báo điểm thả phải thắng chrome hover/selected ở trên. */
+.builder-item.drop-before{box-shadow:0 -4px 0 var(--success)}
+.builder-item.drop-after{box-shadow:0 4px 0 var(--success)}
+
+/* UI loop R3 B3: viewport hẹp panel thu gọn, inspector xuống dưới,
+   canvas không bị bóp còn 130px chữ vỡ dọc ở 768px. Chỉ 761–900px;
+   ≤760px giữ layout một cột mobile có sẵn phía trên. */
+@media (min-width:761px) and (max-width:900px){
+  .builder-layout,
+  .builder-layout.right-collapsed{
+    grid-template-columns:180px minmax(0,1fr);
+  }
+  .builder-layout.left-collapsed,
+  .builder-layout.left-collapsed.right-collapsed{
+    grid-template-columns:44px minmax(0,1fr);
+  }
+  .builder-layout .builder-properties{
+    grid-column:1/-1;position:static;max-height:none;
+  }
+  .builder-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* UI loop R6 P1-5b: danh sách canvas giãn hết giấy desktop để giấy
+   trống phía dưới cũng là vùng thả theo điểm gần nhất, không còn
+   vùng chết ngoài .builder-canvas (min-height cũ 180px). */
+@media (min-width:761px){
+  .builder-paper .builder-canvas{min-height:calc(100dvh - 308px)}
+}
+/* Trang trống: hộp kéo-thả căn giữa giấy thay vì dính đỉnh. */
+.builder-canvas:has(>.builder-empty){align-content:center}
+.builder-canvas>.builder-empty{max-width:520px;margin:0 auto;width:100%}
+
+/* UI loop R28: segmented Cơ bản/Nâng cao — lớp DS sau đè nền nút
+   ghost làm trạng thái active mất màu khi bật Nâng cao (ảnh r27);
+   chốt lại ở cuối file với specificity cao hơn. */
+.builder-palette-mode button.builder-palette-mode-btn.active{
+  background:var(--accent);color:var(--ds-surface);
+}
+/* UI loop R29: footer trạng thái dưới canvas */
+.builder-canvas-footer{
+  display:flex;justify-content:space-between;gap:12px;
+  padding:6px 4px 0;font-size:12px;color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+/* UI loop R31: tab inspector gọn hơn, đỡ quấn 2 hàng ở 292px */
+.builder-properties .builder-prop-tabs{gap:2px}
+.builder-properties button.builder-prop-tab{padding:5px 8px;font-size:12.5px}
+/* UI loop R33: toolbar nổi của element đầu tiên không bị cắt mép giấy */
+.builder-paper .builder-canvas{padding-top:20px}
+.builder-item .builder-floating-toolbar{z-index:20}
+
+/* UI loop R35 Page visible-first: inspector mot cot it chu, danh sach
+   thanh phan bam chon lap day inspector, paper luoi cham nhe de vung
+   trong duoi canvas doc la giay thiet ke co chu dich (khong vung
+   chet), footer phim tat khong cut, tile palette gon hon de hang
+   cuoi khong bi cat o mep panel. */
+.builder-overview-list{display:flex;flex-direction:column;margin-top:2px}
+.builder-overview-list-title{margin-top:16px}
+.ds-btn.builder-overview-item{justify-content:flex-start;gap:8px;
+  min-height:34px;height:34px;padding:4px 6px;border-radius:6px;
+  border-bottom:1px solid var(--ds-frame);text-align:left;width:100%}
+.ds-btn.builder-overview-item:hover{background:var(--ds-surface-2)}
+.builder-overview-item-label{flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.builder-overview-item-type{font-size:11px;white-space:nowrap}
+.builder-properties .field{margin-bottom:10px}
+.builder-properties .field>label{font-size:12px;font-weight:600;
+  color:var(--ds-text-muted);margin-bottom:4px;display:block}
+.builder-paper{background-image:radial-gradient(
+  color-mix(in srgb,var(--ds-frame) 55%,transparent) 1px,transparent 1px);
+  background-size:24px 24px;background-position:12px 12px}
+.builder-canvas-footer{min-width:0}
+.builder-canvas-shortcuts{white-space:nowrap;flex:none}
+@media (min-width:761px){
+  .ds-btn.builder-palette-tile{height:48px;min-height:48px}
+  .builder-palette-grid{gap:5px;padding-bottom:6px}
+  .form-builder-root .scroll-cue-wrap.has-more .scroll-cue.builder-palette{
+    padding-bottom:20px;scroll-padding-bottom:20px}
+}
+.builder-canvas-footer{padding-right:8px;box-sizing:border-box}
+
+/* UI loop R36: bo panel bao ngoai moi element triet de ke ca
+   container long nhau — mac dinh phang nhu runtime, khong border/
+   nen/shadow thuong truc; chrome chi overlay hover/select/focus/
+   drag, 0 layout shift (border 1px trong suot giu hit area).
+   Chi card that cua runtime (noi dung mock) giu kieu card. */
+.builder-item[data-component-type="panel"],
+.builder-item[data-component-type="tabs"],
+.builder-item[data-component-type="wizard"],
+.builder-item[data-component-type="accordion"],
+.builder-item[data-component-type="subform"],
+.builder-item[data-component-type="modal"],
+.builder-item[data-component-type="sidePanel"]{
+  border-color:transparent;background:transparent;box-shadow:none;
+}
+.builder-item:hover{border-color:transparent;
+  outline:1px solid var(--ds-frame);outline-offset:1px}
+.builder-item.selected{outline:2px solid var(--ds-primary)}
+.builder-nested{border-color:transparent;background:transparent}
+.builder-item:hover .builder-nested,
+.builder-item.selected .builder-nested{border-color:transparent;
+  outline:1px dashed var(--ds-frame);outline-offset:-1px}
+.builder-layout.show-frames .builder-item{
+  border-color:var(--ds-frame);background:transparent}
+.builder-layout.show-frames .builder-nested{
+  border-color:var(--ds-frame);background:transparent}
+
+/* R36 Pointer DnD: ghost/placeholder/chip overlay fixed, khong
+   tham gia layout nen khong reflow nhay; element nguon mo di. */
+body.builder-dragging{cursor:grabbing;user-select:none}
+.builder-pointer-ghost{position:fixed;left:0;top:0;z-index:1200;
+  pointer-events:none;will-change:transform}
+.builder-drop-placeholder{position:fixed;left:0;top:0;height:30px;
+  z-index:1190;pointer-events:none;border:2px dashed var(--success);
+  border-radius:8px;background:color-mix(in srgb,var(--success) 12%,transparent);
+  will-change:transform;box-sizing:border-box}
+.builder-drop-placeholder.invalid{border-color:var(--ds-danger-fill);
+  background:color-mix(in srgb,var(--ds-danger-fill) 10%,transparent)}
+.builder-drop-chip{position:fixed;left:0;top:0;z-index:1195;
+  pointer-events:none;font-size:11px;font-weight:600;line-height:1;
+  padding:5px 8px;border-radius:999px;color:var(--ds-surface);
+  background:var(--success);will-change:transform;white-space:nowrap}
+.builder-drop-chip.invalid{background:var(--ds-danger-fill)}
+.builder-item[data-dragging="true"]{opacity:.45}
+.builder-palette-tile{touch-action:none;cursor:grab}
+.builder-item-label{touch-action:none;cursor:grab}
+.builder-canvas-footer{line-height:1.7;overflow:hidden}
+.builder-canvas-shortcuts{margin-left:auto;padding-right:2px}
+
+/* UI loop R38 audit panel bao: wrapper moi loai element da trong
+   suot (do computed gallery); divider ro net toan chieu rong,
+   container section chi mot hairline duoi tieu de nhu runtime,
+   khong khung bao. */
+.builder-item .mock-divider{display:block;width:100%;flex:none;
+  border-top:1px solid var(--ds-border-mid)}
+.builder-item[data-component-type="panel"]>.builder-item-label,
+.builder-item[data-component-type="subform"]>.builder-item-label{
+  display:block;padding-bottom:6px;margin-bottom:8px;
+  border-bottom:1px solid var(--ds-frame);font-weight:650}
+.builder-item{padding:6px 8px}
+
+/* UI loop R39: tab inspector mot hang cuon ngang thay quan 2 hang,
+   divider dam hon, nhom Nang cao palette bo khung bao chi hairline. */
+.builder-properties .builder-prop-tabs{flex-wrap:nowrap;overflow-x:auto;
+  scrollbar-width:none;padding-bottom:6px}
+.builder-properties .builder-prop-tabs::-webkit-scrollbar{display:none}
+.builder-properties button.builder-prop-tab{flex:none;white-space:nowrap}
+.builder-item .mock-divider{border-top:2px solid var(--ds-border-mid);
+  margin:6px 0}
+.builder-palette-advanced{border:none!important;background:transparent!important;
+  box-shadow:none!important}
+
+/* UI loop R42 visible-first theo mockup Stitch: tab inspector luoi
+   4 cot het cat "Hien th...", tile palette nhan 2 dong het
+   ellipsis, vung tha net dut day giay, the tom tat inspector,
+   heading/KPI focal ro hon. Giu DnD + element phang R36-R38. */
+.builder-properties .builder-prop-tabs{display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
+  overflow:visible;padding-bottom:8px}
+.builder-properties button.builder-prop-tab{flex:none;min-width:0;
+  padding:5px 2px;font-size:12px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;border-radius:6px}
+.builder-properties button.builder-prop-tab.active{
+  background:color-mix(in srgb,var(--ds-primary) 14%,transparent);
+  color:var(--ds-primary);font-weight:650}
+@media (min-width:761px){
+  .ds-btn.builder-palette-tile{height:56px;min-height:56px;
+    padding:5px 2px;gap:2px}
+  .builder-palette-tile-icon{font-size:17px}
+  .builder-palette-tile-label{white-space:normal;
+    display:-webkit-box;-webkit-line-clamp:2;
+    -webkit-box-orient:vertical;overflow:hidden;
+    font-size:11px;line-height:13px;max-width:100%}
+}
+.builder-drop-hint{margin:14px 6px 4px;padding:18px 12px;
+  border:1.5px dashed var(--ds-border-mid);border-radius:10px;
+  text-align:center;font-size:12.5px;font-weight:550;
+  color:var(--ds-text-muted);pointer-events:none;
+  background:color-mix(in srgb,var(--ds-surface-2) 55%,transparent)}
+.builder-overview-stats{display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;
+  margin:12px 0 4px}
+.builder-overview-stat{display:flex;flex-direction:column;gap:1px;
+  padding:9px 10px;border:1px solid var(--ds-frame);border-radius:8px;
+  background:var(--ds-surface-2)}
+.builder-overview-stat strong{font-size:19px;line-height:1.15;
+  color:var(--ds-primary);font-variant-numeric:tabular-nums}
+.builder-overview-stat span{font-size:11px;font-weight:600;
+  letter-spacing:.03em;text-transform:uppercase;
+  color:var(--ds-text-muted)}
+.ds-btn.builder-overview-item{min-height:38px;height:38px}
+.builder-overview-item-type{padding:1px 7px;border-radius:999px;
+  background:var(--ds-surface-2);border:1px solid var(--ds-frame)}
+.builder-item .mock-heading{font-size:19px;letter-spacing:-.01em}
+.builder-item .mock-kpi{color:var(--ds-primary)}
+
+/* UI loop R43 visible-first Stitch: KPI/bang nguon dong hien preview
+   mau co nhan ro, vung tha lap day phan giay con lai thay khoang
+   dotted trong >180px, the tom tat cuoi inspector khi chon element,
+   mat do canvas Form ro nhom truong hon. Giu DnD + element phang. */
+.builder-paper{display:flex;flex-direction:column}
+.builder-paper .builder-canvas{min-height:0}
+.builder-drop-hint{flex:1 1 auto;min-height:120px;display:flex;
+  align-items:center;justify-content:center;margin-top:16px}
+.builder-item .mock-kpi-sample{display:flex;flex-direction:column;
+  gap:4px;width:100%;min-height:92px;padding:6px 4px}
+.mock-kpi-row{display:flex;align-items:center;gap:8px}
+.mock-kpi-sample .mock-kpi{font-size:34px;line-height:1.05;
+  font-variant-numeric:tabular-nums}
+.mock-sample-chip{display:inline-flex;align-items:center;
+  padding:1px 8px;border-radius:999px;font-size:11px;font-weight:650;
+  color:var(--ds-primary);white-space:nowrap;
+  background:color-mix(in srgb,var(--ds-primary) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--ds-primary) 35%,transparent)}
+.mock-kpi-bars{display:flex;align-items:flex-end;gap:5px;height:30px}
+.mock-kpi-bars i{flex:1;max-width:26px;border-radius:3px 3px 0 0;
+  background:color-mix(in srgb,var(--ds-primary) 55%,transparent)}
+.mock-kpi-bars i:last-child{background:var(--ds-primary)}
+.mock-sample-note{font-size:11px;color:var(--ds-text-muted)}
+.mock-table-sample{min-height:34px;align-items:center;
+  font-variant-numeric:tabular-nums}
+.mock-table-foot{display:flex;align-items:center;gap:8px;
+  padding:6px 10px;font-size:11.5px;color:var(--ds-text-muted);
+  background:var(--ds-surface-2)}
+.builder-selected-summary{margin-top:16px;padding:10px;
+  border:1px solid var(--ds-frame);border-radius:8px;
+  background:var(--ds-surface-2);display:flex;flex-direction:column;
+  gap:7px}
+.builder-selected-summary-title{font-size:11px;font-weight:700;
+  letter-spacing:.04em;text-transform:uppercase;
+  color:var(--ds-text-muted)}
+.builder-selected-chips{display:flex;flex-wrap:wrap;gap:5px}
+.builder-selected-chips .builder-overview-item-type{
+  background:var(--ds-surface)}
+@media (min-width:761px){
+  .builder-paper .builder-canvas{row-gap:14px}
+  .builder-item .mock-input,.builder-item .mock-textarea{
+    min-height:36px}
+}
+.mock-kpi-bars{width:100%;max-width:190px;margin:2px auto 0}
+.mock-kpi-bars i{display:block;flex:1 1 0;min-width:14px}
+.mock-kpi-row{justify-content:center}
+
+/* UI loop R44 Form/Report len 19: Form heading thanh section danh
+   so 01/02 + hairline nhu mockup Stitch (chi model-form, Page giu
+   tieu de trang), palette/inspector gon lai de hang cuoi/danh sach
+   day khong bi cat nua chung, dem cuoi panel khi cuon het. */
+.builder-layout.model-form .builder-paper{counter-reset:builder-section}
+.builder-layout.model-form .builder-item[data-component-type="heading"]{
+  padding-top:10px;padding-bottom:2px}
+.builder-layout.model-form .builder-item[data-component-type="heading"]
+  .mock-heading{display:flex;align-items:center;gap:10px;width:100%}
+.builder-layout.model-form .builder-item[data-component-type="heading"]
+  .mock-heading::before{counter-increment:builder-section;
+  content:counter(builder-section,decimal-leading-zero);
+  flex:none;font-size:11px;font-weight:750;letter-spacing:.04em;
+  color:var(--ds-primary);padding:2px 8px;border-radius:999px;
+  background:color-mix(in srgb,var(--ds-primary) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--ds-primary) 35%,transparent)}
+.builder-layout.model-form .builder-item[data-component-type="heading"]
+  .mock-heading::after{content:"";flex:1 1 auto;min-width:24px;
+  border-top:1px solid var(--ds-frame)}
+@media (min-width:761px){
+  .ds-btn.builder-palette-tile{height:50px;min-height:50px}
+  .builder-palette-grid{gap:4px}
+  .builder-palette-group{margin-bottom:6px}
+  .ds-btn.builder-palette-group-title{min-height:26px;height:26px}
+}
+.builder-palette{padding-bottom:28px;scroll-padding-bottom:28px}
+.builder-properties{padding-bottom:28px;scroll-padding-bottom:28px}
+.builder-overview .field{margin-bottom:8px}
+.builder-overview-title{margin:2px 0 8px}
+.builder-overview-list-title{margin-top:12px}
+.builder-overview-stat{padding:7px 10px}
+.builder-overview-stat strong{font-size:17px}
+.ds-btn.builder-overview-item{min-height:32px;height:32px}
+.builder-overview-list{padding-bottom:10px}
+.builder-palette-mode{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+.builder-palette-mode button.builder-palette-mode-btn{min-width:0;
+  padding:5px 2px;font-size:12px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.builder-custom-empty{margin:14px 2px;padding:16px 14px;
+  border:1.5px dashed var(--ds-border-mid);border-radius:10px;
+  background:color-mix(in srgb,var(--ds-surface-2) 55%,transparent);
+  font-size:13px;line-height:1.55}
+.builder-custom-empty p{margin:0 0 8px}
+.builder-custom-empty p:last-child{margin-bottom:0;font-size:12px}
+/* R45 Custom block + Mẫu nhanh preset */
+.builder-custom-blocks{display:flex;flex-direction:column;gap:8px;padding:10px 2px}
+.builder-custom-hint{font-size:12px;margin:0}
+.builder-block-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface);cursor:grab}
+.builder-block-tile:hover{border-color:var(--ds-accent)}
+.builder-block-tile-name{font-weight:600;font-size:13px}
+.builder-block-tile-meta{font-size:11px;color:var(--ds-muted);white-space:normal}
+.builder-save-block{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.builder-save-block p{margin:0;font-size:12px}
+.builder-preset-tile{border-style:dashed}
+.mock-record-card{display:flex;flex-direction:column;gap:8px;width:100%;
+  padding:10px 12px;border:1px solid var(--ds-frame);border-radius:8px;
+  background:var(--ds-surface);box-sizing:border-box}
+.mock-record-head{display:flex;align-items:center;gap:8px}
+.mock-record-head strong{flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.mock-record-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.mock-record-grid>span{display:flex;flex-direction:column;gap:2px;
+  font-size:13px;font-variant-numeric:tabular-nums}
+.mock-record-grid small{font-size:11px;font-weight:600;
+  color:var(--ds-text-muted);text-transform:uppercase;
+  letter-spacing:.03em}
+/* R44 drag preview chinh xac: ghost la chinh component/mock se
+   render tren canvas, dung span/chieu cao, khong chi nhan chu. */
+.builder-drag-preview{background:var(--ds-surface);
+  border:1px solid var(--ds-primary);border-radius:8px;
+  box-shadow:0 12px 32px rgba(0,0,0,.22);opacity:.94;
+  padding:8px;box-sizing:border-box;overflow:hidden;
+  max-height:220px;pointer-events:none}
+.builder-drag-preview .builder-item{border-color:transparent;
+  background:transparent;box-shadow:none}
+.builder-drag-preview-label{display:block;font-size:12px;
+  font-weight:650;margin-bottom:6px;color:var(--ds-text-muted)}
+.builder-empty-state{margin:48px auto;padding:28px 20px;max-width:340px;
+  text-align:center;color:var(--ds-text-muted);font-size:13px}
+.builder-empty-state span{font-size:26px;line-height:1}
+.builder-empty-state p{margin:8px 0 0}
+.builder-palette-mode button.builder-palette-mode-btn{width:100%;
+  font-size:11.5px;padding:5px 1px;letter-spacing:-.01em}
+.builder-palette-mode{grid-template-columns:.85fr 1.3fr 1.1fr .9fr}
+
+/* UI loop R46 (Robert 10:25): moi element tren canvas Page/Form
+   KHONG panel bao ngoai nhu demo gallery R42/R43 — wrapper da
+   trong suot 0/99 type (gallery audit), gio bo not hop o lop
+   render trong: record card, bang, alert, vung dashed, kanban,
+   calendar. Giu vien noi tai cua control (o input, nut, badge,
+   luoi bang = ke dong, thanh tab, divider). Ngoai le duy nhat:
+   Custom block nhom giu ranh gioi nhe de biet la mot khoi.
+   Hover/chon/keo/loi chi outline mong, khong doi layout. */
+.builder-item{border-radius:0}
+.builder-item[data-custom-block="true"]{
+  border:1px solid var(--ds-frame);border-radius:8px;
+  background:transparent;box-shadow:none}
+.builder-item .mock-record-card{
+  border:none;border-radius:0;background:transparent;
+  box-shadow:none;padding:2px 0}
+.builder-item .mock-table-real{
+  border:none;border-radius:0;background:transparent;box-shadow:none}
+.builder-item .mock-table-head{background:transparent;
+  border-bottom:1px solid var(--ds-border-mid)}
+.builder-item .mock-alert{
+  border:none;border-left:3px solid var(--warning);border-radius:0;
+  background:transparent;box-shadow:none;padding:4px 10px}
+.builder-item .mock-dashed{
+  border:none;border-bottom:1px solid var(--ds-frame);border-radius:0;
+  background:transparent;box-shadow:none;padding:6px 2px}
+.builder-item .mock-kanban-col{
+  border:none;border-radius:0;background:transparent;box-shadow:none;
+  padding:2px 0}
+.builder-item .mock-kanban-head{
+  padding-bottom:4px;border-bottom:1px solid var(--ds-frame)}
+.builder-item .mock-calendar i{
+  border:none;border-radius:2px;background:transparent}
+.builder-item .mock-calendar i.mock-calendar-event{
+  background:var(--accent)}
+.builder-item .mock-empty-data{
+  border:none;background:transparent;box-shadow:none}
+/* Ghost keo khong panel bao: chi outline mong + nhan, component
+   ben trong phang nhu tren canvas. */
+.builder-drag-preview{
+  background:transparent;border:none;border-radius:0;
+  box-shadow:none;outline:1px dashed var(--ds-primary);
+  outline-offset:2px;opacity:.96}
+.builder-mock.mock-rating{display:flex;align-items:center;gap:2px;min-height:32px;color:#f59e0b;font-size:20px;letter-spacing:2px;background:transparent;border:0}
+.builder-mock.mock-calculated{font-variant-numeric:tabular-nums;color:var(--ds-text-muted,#64748b)}
+/* R50 Custom declarative: thumbnail render thật + 3 mục + inspector */
+.builder-custom-source{font-size:11px;color:var(--ds-muted);border:1px dashed var(--ds-border);border-radius:8px;padding:6px 8px}
+.builder-custom-section{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.builder-block-card{display:flex;flex-direction:column;gap:4px}
+.builder-block-thumb{display:block;height:72px;overflow:hidden;border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface);pointer-events:none;width:100%}
+.builder-block-thumb-inner{display:block;transform:scale(.55);transform-origin:top left;width:182%;pointer-events:none;padding:6px}
+.builder-block-thumb-row{display:flex;flex-direction:column;gap:1px;font-size:11px;color:var(--ds-text);margin-bottom:4px}
+.builder-block-share{display:flex;gap:6px;align-items:center}
+.builder-block-error{color:var(--ds-danger,#c0392b);font-size:12px}
+.builder-exposed-picker{border:1px solid var(--ds-border);border-radius:8px;display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
+.builder-exposed-option{display:flex;gap:6px;align-items:flex-start;font-size:12px;flex-wrap:wrap}.builder-exposed-option code{word-break:break-all}
+.builder-block-inspector{display:flex;flex-direction:column;gap:10px}
+
+/* R51 plugin code prototype: boundary nhẹ như Custom, iframe sandbox */
+.builder-plugin-badge{display:inline-block;background:var(--ds-primary-soft,#e6f0f4);color:var(--ds-primary,#0d5468);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600}
+.builder-plugin-mock{display:block}
+.builder-plugin-frame{display:block}
+.builder-plugin-iframe{display:block;width:100%;height:196px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface)}
+.builder-plugin-error{display:block;border:1px solid var(--ds-danger,#c0392b);color:var(--ds-danger,#c0392b);border-radius:10px;padding:12px;font-size:13px;background:transparent}
+.builder-switch{display:inline-flex;align-items:center;width:40px;height:22px;border-radius:999px;background:var(--ds-border-mid,#cbd5db);border:0;padding:2px;cursor:pointer;box-sizing:border-box}
+.builder-switch i{display:block;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+.builder-switch.is-on{background:var(--ds-primary,#0d5468)}
+.builder-switch.is-on i{transform:translateX(18px)}
+
+/* R55 style/design system: Stitch-inspired freshness, same teal identity.
+   Be Vietnam Pro is self-hosted (OFL-1.1, Vietnamese subset); tokens stay
+   in DS_TOKENS/designSystem.ts. Controls are slimmer/modern without
+   reintroducing wrapper panels around flat canvas elements. */
+:root{font-family:var(--ds-font-family);font-size:13px;line-height:1.45;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{font-family:var(--ds-font-family);background:
+  radial-gradient(900px 420px at 85% -120px,rgba(20,184,166,.14),transparent 60%),
+  var(--ds-bg);color:var(--ds-text);letter-spacing:-.005em}
+button,input,select,textarea,.ant-btn,.ant-input,.ant-select,.ant-picker{
+  font-family:var(--ds-font-family)}
+label{font-size:12px;font-weight:550;color:var(--ds-text-muted);
+  text-transform:none;letter-spacing:0;margin-bottom:5px}
+h1,h2,h3{letter-spacing:-.025em}
+code,pre{font-variant-numeric:tabular-nums}
+table,.ant-table,.builder-mock,.mock-table-real{font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--ds-primary);outline-offset:2px}
+input,select,textarea{background:var(--ds-surface);border-color:var(--ds-border-mid);
+  border-radius:var(--ds-radius);padding:7px 10px;min-height:34px;
+  box-shadow:var(--ds-shadow-sm);transition:border-color .15s,box-shadow .15s}
+input:hover,select:hover,textarea:hover{border-color:var(--ds-accent)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ds-primary);
+  box-shadow:var(--ds-shadow-focus)}
+.ui-btn,.btn{min-height:34px;padding:5px 13px;border-radius:var(--ds-radius);
+  font-weight:600;box-shadow:var(--ds-shadow-sm);transition:all .15s ease}
+.ui-btn:hover:not(:disabled),.btn:hover:not(:disabled){transform:translateY(-1px);
+  box-shadow:0 5px 14px rgba(15,80,72,.14)}
+.ui-btn.primary,.btn:not(.secondary):not(.danger){
+  background:linear-gradient(135deg,var(--ds-primary),#0d9488);
+  border-color:transparent;color:#fff}
+.ui-btn.ghost{box-shadow:none}.ui-btn.ghost:hover{transform:none;background:var(--ds-primary-tint)}
+.ant-btn{border-radius:var(--ds-radius);font-weight:600;box-shadow:none}
+.ant-btn-primary{background:linear-gradient(135deg,var(--ds-primary),#0d9488)!important;
+  box-shadow:0 4px 12px rgba(15,118,110,.22)!important}
+.ant-btn-primary:hover{background:linear-gradient(135deg,var(--ds-primary-hover),var(--ds-primary))!important}
+.ant-input,.ant-input-affix-wrapper,.ant-select-selector,.ant-picker,
+.ant-input-number{border-radius:var(--ds-radius)!important;box-shadow:var(--ds-shadow-sm)}
+.ant-input:focus,.ant-input-affix-wrapper-focused,.ant-select-focused .ant-select-selector,
+.ant-picker-focused{box-shadow:var(--ds-shadow-focus)!important}
+.ant-segmented{padding:3px;border-radius:10px;background:var(--ds-surface-2)}
+.ant-segmented-item{border-radius:7px!important;font-weight:550}
+.ant-segmented-item-selected{box-shadow:var(--ds-shadow-sm)}
+.ant-switch{box-shadow:inset 0 1px 3px rgba(23,37,43,.18)}
+.ant-tabs-tab{font-weight:550}.ant-tag{border-radius:999px;font-weight:550}
+.ant-table-thead>tr>th{background:var(--ds-surface-2)!important;color:var(--ds-text-muted)!important;
+  font-size:12px;font-weight:650;text-transform:none;letter-spacing:0}
+.ant-table-tbody>tr:hover>td{background:var(--ds-primary-tint)!important}
+.card,.builder-properties,.builder-block-thumb,.builder-plugin-iframe{
+  border-color:var(--ds-border-subtle);border-radius:var(--ds-radius-lg);
+  box-shadow:var(--ds-shadow-sm)}
+.builder-paper{border:1px solid var(--ds-border-subtle)!important;
+  border-radius:14px!important;background:var(--ds-surface)!important;
+  box-shadow:0 16px 42px rgba(15,80,72,.13)!important}
+.ds-btn.builder-palette-tile{height:54px;min-height:54px;padding:6px 3px;
+  border:1px solid transparent;border-radius:10px;background:transparent;
+  color:var(--ds-text-muted);box-shadow:none;transition:all .15s ease}
+.ds-btn.builder-palette-tile:hover{background:var(--ds-primary-tint);
+  border-color:var(--ds-accent-soft);color:var(--ds-primary);transform:translateY(-1px)}
+.builder-palette-tile-icon{font-size:17px;color:var(--ds-primary)}
+.builder-palette-tile:hover .builder-palette-tile-icon{color:var(--ds-primary-hover)}
+.builder-palette-tile-label{font-size:11px;line-height:14px;font-weight:550}
+.palette-type-icon svg{width:1em;height:1em}
+.builder-palette-mode{background:var(--ds-surface-2);border-radius:10px;padding:3px}
+.builder-palette-mode button.builder-palette-mode-btn{border-radius:7px;font-weight:600}
+.builder-item.selected{outline:2px solid var(--ds-accent);outline-offset:2px}
+.builder-item:hover{outline:1px solid var(--ds-accent-soft);outline-offset:2px}
+.builder-switch{width:38px;height:22px;background:var(--ds-border-mid);
+  box-shadow:inset 0 1px 3px rgba(23,37,43,.18)}
+.builder-switch.is-on{background:linear-gradient(135deg,var(--ds-primary),#14b8a6)}
+.builder-plugin-badge{background:var(--ds-primary-tint);color:var(--ds-primary)}
+::selection{background:var(--ds-accent-soft);color:var(--ds-primary-active)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.builder-palette-mode{grid-template-columns:1fr 1.25fr 1fr!important}
+.builder-palette-mode button.builder-palette-mode-btn{font-size:12px;padding:6px 2px;white-space:nowrap}
+
+/* R59 Work empty: bớt vùng trống — khung rỗng gọn, neo trên,
+   không kéo hết chiều cao viewport khi chưa có việc. */
+@media (min-width:901px){
+  .work-columns:has(.work-empty-detail){align-items:start}
+  .work-columns:has(.work-empty-detail) .work-listcol{
+    height:auto;max-height:calc(100dvh - 88px)}
+  .work-detailcol>.card.work-empty-detail{flex:0 1 auto;
+    min-height:300px;align-items:center}
+  .work-empty-detail .work-empty-state{min-height:0;
+    max-width:460px;padding:24px 20px}
+  .work-listcol .work-empty-state{min-height:0;padding:20px 12px}
+  .work-listcol .work-empty-icon{font-size:28px}
+  .work-empty-detail .work-empty-icon{font-size:32px}
+}
+
+/* R60 audit fixes: dialog nhóm, inspector tổng quan, giấy gọn theo
+   nội dung (hết vùng trắng đáy), nhánh action thành công/thất bại rõ. */
+.builder-group-summary{display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 8px}
+.builder-group-chip{display:inline-flex;align-items:center;gap:4px;
+  padding:2px 6px 2px 10px;border-radius:999px;font-size:12px;font-weight:600;
+  color:var(--ds-primary);background:var(--ds-primary-tint);
+  border:1px solid var(--ds-accent-soft)}
+.builder-group-chip button{border:none;background:transparent;cursor:pointer;
+  color:inherit;font-size:14px;line-height:1;padding:0 2px}
+.builder-group-list{display:flex;flex-direction:column;margin:10px 0}
+.builder-group-row{display:flex;align-items:center;gap:8px;padding:8px 6px;
+  border-bottom:1px solid var(--ds-frame);cursor:pointer;font-size:13px}
+.builder-group-row code{margin-left:auto;color:var(--ds-text-muted);font-size:11px}
+.builder-overview-summary{display:grid;grid-template-columns:repeat(3,1fr);
+  gap:8px;margin:16px 0 4px}
+.builder-overview-summary>div{display:flex;flex-direction:column;align-items:center;
+  padding:10px 4px;border:1px solid var(--ds-frame);border-radius:10px;
+  background:var(--ds-surface-2)}
+.builder-overview-summary strong{font-size:19px;color:var(--ds-primary);
+  font-variant-numeric:tabular-nums}
+.builder-overview-summary span{font-size:11px;color:var(--ds-text-muted);
+  font-weight:600}
+.builder-overview-tips{margin-top:14px;padding:12px;border-radius:10px;
+  background:var(--ds-primary-tint);border:1px solid var(--ds-accent-soft)}
+.builder-overview-tips h5{margin:0 0 6px;font-size:12px;
+  text-transform:uppercase;letter-spacing:.04em;color:var(--ds-primary)}
+.builder-overview-tips ul{margin:0;padding-left:16px;font-size:12.5px;
+  line-height:1.65;color:var(--ds-text)}
+.builder-action-branches{margin-left:12px;padding-left:10px;
+  border-left:2px solid var(--ds-accent-soft);display:flex;
+  flex-direction:column;gap:6px}
+@media (min-width:761px){
+  .builder-paper{min-height:min(480px,calc(100dvh - 240px))}
+  .builder-canvas-stage{background-image:radial-gradient(
+    color-mix(in srgb,var(--ds-frame) 70%,transparent) 1px,transparent 1px);
+    background-size:24px 24px}
+}
+/* R61 matrix nhập liệu: bảng phẳng, chỉ lưới ô nội tại. */
+.matrix-field{display:flex;flex-direction:column;gap:8px;overflow-x:auto}
+.matrix-table{border-collapse:collapse;width:100%;font-size:13px}
+.matrix-table th,.matrix-table td{border-bottom:1px solid var(--ds-frame);
+  padding:8px 10px;text-align:left;vertical-align:middle}
+.matrix-table thead th{color:var(--ds-text-muted);font-weight:600;
+  border-bottom:2px solid var(--ds-accent-soft)}
+.matrix-table tbody th{font-weight:600;white-space:nowrap}
+.matrix-table .ant-radio-wrapper{margin-inline-end:10px}
+.builder-mock.mock-matrix{display:block;width:100%}
+.builder-mock.mock-matrix table{width:100%}
+.matrix-props{display:flex;flex-direction:column;gap:10px}
+.matrix-props-row{display:flex;gap:6px;align-items:center}
+.matrix-props-row input{flex:1;min-width:0}
+/* R61 canvas audit (Robert 14:42/14:43): left panel ổn, canvas
+   chưa — element chọn từng có border + outline + nested dashed
+   thành hộp bao đôi như panel wrapper. Chốt một lớp outline mỏng
+   offset ngoài, không nền fill, không viền đôi, trừ Custom block.
+   Giấy bỏ lưới chấm bên trong (chấm chỉ ở workspace stage), giấy
+   theo nội dung hết trống đáy, mật độ hàng/cột rõ phân cấp. */
+.builder-item{border-color:transparent!important;background:transparent!important;
+  box-shadow:none!important;padding:6px 8px}
+.builder-item:hover{outline:1px solid var(--ds-accent-soft);
+  outline-offset:3px;border-color:transparent!important}
+.builder-item.selected,.builder-item:focus-visible{
+  outline:1.5px solid var(--ds-primary);outline-offset:3px;
+  border-color:transparent!important;background:transparent!important;
+  box-shadow:none!important}
+.builder-item:hover .builder-nested,
+.builder-item.selected .builder-nested{outline:none;border-color:transparent}
+.builder-item[data-custom-block="true"]{border-color:var(--ds-accent-soft)!important}
+.builder-layout.show-frames .builder-item{border-color:var(--ds-frame)!important}
+.builder-floating-toolbar{top:-14px;box-shadow:var(--ds-shadow-sm)}
+.builder-paper{background-image:none!important;padding:26px 30px 30px}
+@media (min-width:761px){
+  .builder-paper{min-height:min(340px,calc(100dvh - 240px))}
+  .builder-paper .builder-canvas{row-gap:18px;column-gap:16px;
+    padding-top:8px}
+}
+.builder-item-label{font-size:13px;font-weight:600;line-height:1.35}
+.builder-layout.model-form .builder-item[data-component-type="heading"]{
+  padding-top:14px}
+/* R61 sửa tiếp: tay nắm resize mỏng trong suốt, editor cột matrix
+   xuống hàng không chồng switch. */
+.builder-item .builder-resize-handle,
+.builder-item .builder-resize-handle-left{
+  width:5px;background:transparent!important;opacity:.55}
+.builder-item.selected .builder-resize-handle,
+.builder-item.selected .builder-resize-handle-left{
+  background:color-mix(in srgb,var(--ds-primary) 35%,transparent)!important}
+.matrix-props-row{flex-wrap:wrap}
+.matrix-props-row select{flex:1 1 110px;min-width:0}
+.matrix-props-row .builder-check{flex:0 0 auto}
+
+/* R62 canvas + properties (Robert 14:42-14:49): bỏ panel bao
+   control mọi trạng thái; properties sắp xếp như Appsmith
+   Content/Style + SurveyJS Property Grid + Retool inspector:
+   nhãn trái căn cột, editor rộng toàn hàng, section rõ phân cấp. */
+.builder-item{padding:5px 7px;border-radius:6px}
+.builder-item:hover:not(.selected){outline:1px solid var(--ds-accent-soft);outline-offset:3px}
+.builder-item.selected,.builder-item:focus-visible{outline:1.5px solid var(--ds-primary)!important;outline-offset:3px;background:transparent!important;box-shadow:none!important}
+.builder-item .builder-nested,.builder-item:hover .builder-nested,.builder-item.selected .builder-nested{border-color:transparent!important;background:transparent!important;outline:none!important;box-shadow:none!important}
+.builder-item[data-custom-block="true"]{border:1px solid var(--ds-accent-soft);background:transparent}
+.builder-item .mock-dashed,.builder-item .mock-record-card,.builder-item .mock-table-real,.builder-item .mock-kanban-col,.builder-item .mock-empty-data{border:none;background:transparent;box-shadow:none}
+.builder-item .mock-alert{border:none;border-left:3px solid var(--warning);background:transparent;box-shadow:none}
+.builder-floating-toolbar{top:-16px;right:2px;padding:2px;border:1px solid var(--ds-frame);border-radius:8px;background:var(--ds-surface);box-shadow:var(--ds-shadow-sm)}
+.builder-drop-placeholder{border:1.5px dashed var(--ds-primary);background:transparent}
+.builder-drag-preview{outline:1px dashed var(--ds-primary);outline-offset:3px;background:transparent;box-shadow:none}
+.builder-properties{padding:14px 14px 30px}
+.builder-properties>h3{margin:0 0 10px;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.builder-properties .builder-palette-search{margin-bottom:10px}
+.builder-prop-head{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;margin:2px 0 10px}
+.builder-prop-head .badge{max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:700;color:var(--ds-primary);background:var(--ds-primary-tint);border:1px solid var(--ds-accent-soft);border-radius:999px;padding:3px 9px}
+.builder-prop-head .builder-overview-item-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-text-muted)}
+.builder-properties .builder-prop-tabs{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;margin:0 0 6px;background:var(--ds-surface-2);border:1px solid var(--ds-frame);border-radius:10px;overflow:visible}
+.builder-properties button.builder-prop-tab{min-height:32px;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--ds-text-muted);font-size:13px;font-weight:650;text-align:center}
+.builder-properties button.builder-prop-tab.active{background:var(--ds-surface);color:var(--ds-primary);box-shadow:var(--ds-shadow-sm)}
+.form-builder-root .builder-prop-section{min-height:38px;padding:9px 2px 7px;border-top:1px solid var(--ds-frame);color:var(--ds-text);font-size:12px;font-weight:750;letter-spacing:.035em;text-transform:uppercase;background:transparent}
+.form-builder-root .builder-prop-section:hover{color:var(--ds-primary)}
+.form-builder-root .builder-prop-section-body{padding:8px 0 12px}
+.builder-properties .field{display:grid;grid-template-columns:104px minmax(0,1fr);column-gap:10px;align-items:center;margin:0 0 10px}
+.builder-properties .field>label{margin:0;font-size:12px;font-weight:600;line-height:1.35;color:var(--ds-text-muted);overflow-wrap:anywhere}
+.builder-properties .field>:not(label){min-width:0}
+.builder-properties .field>.builder-prop-error,.builder-properties .field>.muted{grid-column:2}
+.builder-properties .field:has(>textarea),.builder-properties .field:has(.grid-2),.builder-properties .field:has(.builder-choice-row),.builder-properties .field:has(.builder-logic-row),.builder-properties .field:has(.builder-action-branches),.builder-properties .field:has(table){display:block}
+.builder-properties .field:has(>textarea)>label,.builder-properties .field:has(.grid-2)>label{display:block;margin-bottom:5px}
+.builder-properties .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.builder-properties .grid-2>.field{display:block;margin:0}
+.builder-properties .grid-2>.field>label{display:block;margin-bottom:4px}
+.builder-properties input,.builder-properties select,.builder-properties textarea{min-height:32px;padding:6px 9px;border-radius:8px;box-shadow:none}
+.builder-properties textarea{min-height:64px}
+.builder-properties .builder-prop-fx-row{display:flex;align-items:center;gap:4px}
+.builder-properties .builder-prop-fx-row>*:first-child{flex:1;min-width:0}
+.builder-properties .builder-prop-gutter{display:inline-flex;align-items:center;gap:1px;flex:0 0 auto}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset{min-width:26px;min-height:26px;padding:2px 4px;border-radius:6px;color:var(--ds-text-muted)}
+.builder-properties .builder-prop-fx-btn.active{color:var(--ds-primary);background:var(--ds-primary-tint)}
+.builder-properties .builder-check{display:flex;align-items:center;min-height:32px;margin:0 0 6px}
+.builder-properties .ds-checkbox{display:flex;align-items:center;gap:9px;min-width:0}
+.builder-properties .ds-checkbox__label{font-size:12.5px;line-height:1.35;color:var(--ds-text)}
+.builder-properties .builder-prop-segmented{display:flex;gap:3px;padding:3px;background:var(--ds-surface-2);border:1px solid var(--ds-frame);border-radius:9px}
+.builder-properties .builder-prop-segmented button{flex:1;min-height:28px;border:0;border-radius:6px;background:transparent;font-weight:600}
+.builder-properties .builder-prop-segmented button.active{background:var(--ds-surface);color:var(--ds-primary);box-shadow:var(--ds-shadow-sm)}
+.builder-properties strong{display:block;margin:12px 0 7px;font-size:12px;font-weight:750;letter-spacing:.03em;text-transform:uppercase;color:var(--ds-text-muted)}
+.matrix-props{gap:8px}
+.matrix-props-row{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}
+.matrix-props-row>.ds-field{flex:1 1 auto;min-width:0}
+.matrix-props-row>select{flex:0 1 112px;min-width:0}
+.matrix-props-row>button{flex:0 0 30px;width:30px;height:32px;padding:0;border:1px solid var(--ds-frame);border-radius:8px;background:var(--ds-surface);color:var(--ds-text-muted);cursor:pointer}
+.matrix-props-row>button:hover:not(:disabled){color:var(--ds-danger);border-color:var(--ds-danger)}
+.matrix-props>button{min-height:32px;border:1px dashed var(--ds-border-mid);border-radius:8px;background:transparent;color:var(--ds-primary);font-weight:650;cursor:pointer}
+.matrix-props .builder-check{margin-bottom:2px}
+.builder-properties .builder-choice-row,.builder-properties .builder-logic-row{align-items:center}
+.builder-properties .builder-action-branches{margin-left:8px;padding-left:10px}
+@media (max-width:900px){.builder-properties .field{grid-template-columns:92px minmax(0,1fr)}}
+.builder-properties .field{grid-template-columns:96px minmax(0,1fr)}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset{min-width:22px;padding:2px 2px}
+.builder-properties .ds-checkbox__input{flex:0 0 36px;width:36px!important;height:20px!important;min-height:20px!important;padding:0!important}
+.builder-properties .builder-prop-fx-row>.builder-check{flex:1;min-width:0;margin:0}
+
+/* R63 cân đối outline chọn (Robert 15:01): góc trái ngắn hơn
+   phải do tay nắm resize là dải dọc bo góc một phía nằm trong
+   outline + toolbar đè góc phải trên. Chốt: padding/inset bốn
+   phía bằng nhau, tay nắm pill đối xứng hai bên cùng kích
+   thước/vị trí, toolbar nhấc hẳn khỏi outline. */
+.builder-item{padding:6px 8px}
+.builder-item:hover:not(.selected),.builder-item.selected,
+.builder-item:focus-visible{outline-offset:3px}
+.builder-item .builder-resize-handle,
+.builder-item .builder-resize-handle-left{
+  top:50%;bottom:auto;width:8px;height:28px;
+  transform:translateY(-50%);border-radius:999px;
+  background:transparent!important;opacity:1;z-index:6}
+.builder-item .builder-resize-handle{right:-4px}
+.builder-item .builder-resize-handle-left{left:-4px}
+.builder-item.selected .builder-resize-handle,
+.builder-item.selected .builder-resize-handle-left{
+  background:var(--ds-primary)!important;
+  border:2px solid var(--ds-surface);box-sizing:border-box}
+.builder-item .builder-resize-handle:hover,
+.builder-item .builder-resize-handle-left:hover{
+  background:var(--ds-accent)!important}
+.builder-floating-toolbar{top:-40px;right:0}
+
+/* R63 DnD theo Eleken (Robert 15:07): handle rõ khi hover,
+   drop zone sáng khi nhấc, ghost lift nhẹ, placeholder/snap,
+   feedback khi thả, touch target lớn hơn. */
+.builder-item{cursor:grab}
+.builder-item:active{cursor:grabbing}
+.builder-item::before{content:"";position:absolute;left:1px;top:50%;
+  width:6px;height:18px;transform:translateY(-50%);opacity:0;
+  transition:opacity .12s ease;pointer-events:none;
+  background-image:radial-gradient(circle,var(--ds-text-muted) 1.2px,transparent 1.3px);
+  background-size:3px 6px;background-repeat:repeat}
+.builder-item:hover::before,.builder-item.selected::before{opacity:.75}
+.builder-drag-preview{background:var(--ds-surface)!important;
+  box-shadow:0 12px 32px rgba(15,60,55,.20)!important;
+  outline:1.5px solid var(--ds-primary);outline-offset:0;
+  border-radius:8px;opacity:.96}
+.builder-drop-placeholder{border:1.5px dashed var(--ds-primary);
+  background:color-mix(in srgb,var(--ds-primary) 10%,transparent);
+  border-radius:8px}
+.builder-drop-placeholder.invalid{
+  background:color-mix(in srgb,var(--ds-danger-fill) 10%,transparent)}
+@keyframes builder-drop-flash{
+  0%{outline-color:var(--ds-accent);outline-width:3px}
+  100%{outline-color:var(--ds-primary);outline-width:1.5px}}
+.builder-item.selected{animation:builder-drop-flash .45s ease}
+@media (prefers-reduced-motion:reduce){
+  .builder-item.selected{animation:none}
+  .builder-item::before{transition:none}}
+.builder-item .builder-resize-handle,
+.builder-item .builder-resize-handle-left{width:12px;height:36px}
+.builder-item .builder-resize-handle{right:-6px}
+.builder-item .builder-resize-handle-left{left:-6px}
+
+/* R63 EComposer/Webflow chọn lọc: box-model spacing trực quan,
+   slider+ô số độ rộng/lệch, nhóm palette tách rõ. Không panel
+   bao/fill, giữ nhận diện teal sáng. */
+.builder-box-model{display:flex;flex-direction:column;align-items:center;gap:3px;
+  border:1px dashed var(--ds-border-mid);border-radius:8px;
+  padding:6px;margin:0 0 10px;font-size:11px;color:var(--ds-text-muted)}
+.builder-box-model .bm-padding{border:1px solid var(--ds-accent-soft);
+  border-radius:6px;padding:4px 14px;background:var(--ds-primary-tint)}
+.builder-box-model .bm-content{font-weight:650;color:var(--ds-primary)}
+.layout-sliders{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.layout-sliders label{display:grid;grid-template-columns:64px 1fr 52px;
+  align-items:center;gap:8px;font-size:12px;font-weight:600;
+  color:var(--ds-text-muted)}
+.layout-sliders input[type="range"]{accent-color:var(--ds-primary);min-height:24px}
+.layout-sliders input[type="number"]{min-height:28px;padding:3px 6px;
+  border:1px solid var(--ds-frame);border-radius:7px;text-align:center}
+.builder-palette-group{border-top:1px solid var(--ds-frame);
+  padding-top:8px;margin-top:8px}
+.builder-palette-group:first-of-type{border-top:0;margin-top:0}
+.builder-palette-section-title{font-size:11px;font-weight:750;
+  letter-spacing:.04em;text-transform:uppercase;color:var(--ds-text-muted)}
+
+/* R64 selection toolbar (Appsmith/Retool/EComposer/Webflow/Figma/Notion) */
+.builder-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.builder-floating-toolbar{align-items:center;max-width:min(560px,92vw)}
+.builder-toolbar-grip{display:inline-flex;align-items:center;justify-content:center;width:18px;height:24px;cursor:grab;color:var(--ds-text-3,#64748b);touch-action:none}
+.builder-toolbar-grip:active{cursor:grabbing}
+.builder-toolbar-name{display:inline-flex;align-items:baseline;gap:5px;max-width:150px;padding:0 4px;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.builder-toolbar-name small{font-size:10px;font-weight:400;color:var(--ds-text-3,#64748b)}
+.builder-toolbar-span{font-size:11px;font-variant-numeric:tabular-nums;color:var(--ds-text-3,#64748b);min-width:30px;text-align:center}
+@media (max-width:900px){.builder-toolbar-name{display:none}}
+
+/* R64 nhãn Trái/Ẩn trên canvas khớp runtime */
+.builder-item.label-hidden>.builder-item-label{display:none}
+.builder-item.label-left{display:grid;grid-template-columns:32% minmax(0,1fr);column-gap:10px;align-items:center}
+.builder-item.label-left>.builder-item-label{grid-column:1;text-align:right}
+.builder-item.label-left>.builder-mock{grid-column:2;min-width:0;width:auto}
+.builder-item.label-left>.builder-nested-wrap{grid-column:1/-1}
+@media (max-width:640px){.builder-item.label-left{grid-template-columns:minmax(0,1fr)}.builder-item.label-left>.builder-item-label,.builder-item.label-left>.builder-mock{grid-column:1}.builder-item.label-left>.builder-item-label{text-align:left}}
+
+/* R65 tái cấu trúc panel phải (Robert 15:20 vẫn xấu): theo
+   Appsmith Content/Style + Retool inspector + SurveyJS Property
+   Grid + EComposer Content/Design + Webflow Style/Settings.
+   Bỏ cột nhãn trái 96px chật (nhãn dài quấn 2-3 dòng, hint rơi
+   xuống, fx cắt input) -> nhãn nhỏ trên, control toàn chiều
+   ngang; header tên + type·biến; section sentence-case chevron
+   trái; switch nhãn trái/công tắc phải; panel 292->320px. */
+@media (min-width:1101px){
+  .builder-layout{grid-template-columns:252px minmax(0,1fr) 320px}
+  .builder-layout.right-collapsed{grid-template-columns:252px minmax(0,1fr) 44px}
+}
+.builder-properties{padding:16px 16px 32px}
+.builder-properties>h3{font-size:13px;font-weight:750;letter-spacing:.02em;
+  color:var(--ds-text-muted);margin:0 0 8px}
+.builder-properties .builder-palette-search{margin-bottom:12px}
+.builder-prop-head{display:flex;flex-direction:column;align-items:flex-start;
+  gap:2px;margin:0 0 12px;min-width:0}
+.builder-prop-head-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;font-size:16px;font-weight:750;letter-spacing:-.01em;
+  color:var(--ds-text)}
+.builder-prop-head-meta{max-width:100%;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;font-size:12px;color:var(--ds-text-muted);
+  font-variant-numeric:tabular-nums}
+.builder-properties .builder-prop-tabs{margin-bottom:10px;border-radius:10px}
+.builder-properties button.builder-prop-tab{min-height:34px;font-size:13px}
+.form-builder-root .builder-prop-section{min-height:36px;padding:10px 0 6px;
+  border-top:1px solid var(--ds-frame);font-size:13px;font-weight:700;
+  letter-spacing:0;text-transform:none;color:var(--ds-text)}
+.form-builder-root .builder-prop-section .builder-prop-chevron{
+  order:-1;margin-left:0!important;width:14px;text-align:center;
+  color:var(--ds-text-muted);font-size:11px}
+.form-builder-root .builder-prop-section-body{padding:6px 0 14px}
+.builder-properties .field{display:block;margin:0 0 12px}
+.builder-properties .field>label{display:flex;align-items:center;gap:4px;
+  margin:0 0 5px;font-size:12px;font-weight:600;line-height:1.35;
+  color:var(--ds-text-muted);overflow-wrap:normal}
+.builder-properties .field>:not(label){width:100%}
+.builder-properties .field>.builder-prop-error,
+.builder-properties .field>.muted{margin-top:4px}
+.builder-properties input,.builder-properties select,
+.builder-properties textarea{min-height:34px;padding:7px 10px;
+  border-radius:8px;font-size:13px}
+.builder-properties .builder-prop-fx-row{display:flex;align-items:center;gap:4px}
+.builder-properties .builder-prop-fx-row>*:first-child{flex:1;min-width:0}
+.builder-properties .builder-check{display:flex;align-items:center;
+  justify-content:space-between;gap:10px;min-height:34px;margin:0 0 8px}
+.builder-properties .ds-checkbox{flex-direction:row-reverse;
+  justify-content:space-between;width:100%;gap:10px}
+.builder-properties .ds-checkbox__label{font-size:13px;color:var(--ds-text)}
+.builder-properties .builder-prop-segmented{width:100%}
+.builder-properties .builder-prop-segmented button{min-height:30px;font-size:12.5px}
+.builder-properties .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.builder-properties strong{font-size:12.5px;font-weight:700;letter-spacing:0;
+  text-transform:none;color:var(--ds-text);margin:14px 0 8px}
+.builder-selected-summary{border:0!important;background:transparent!important;
+  padding:10px 0 0!important;border-top:1px solid var(--ds-frame)!important;
+  border-radius:0!important}
+.builder-properties .builder-choice-row,.builder-properties .builder-logic-row,
+.builder-properties .matrix-props-row{flex-wrap:nowrap}
+.builder-properties .builder-box-model{margin-bottom:12px}
+@media (max-width:900px){
+  .builder-properties .field{display:block}
+}
+
+/* R65 toolbar select gọn (Robert 15:38): grip + thẻ tên/type +
+   nhân bản + xoá + menu ba chấm, nổi sát element không đẩy dòng. */
+.builder-floating-toolbar{top:-34px;right:0;gap:2px;padding:3px;
+  border-radius:9px}
+.builder-toolbar-name{max-width:170px}
+.builder-toolbar-menu-wrap{position:relative;display:inline-flex}
+.builder-toolbar-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:30;
+  display:flex;flex-direction:column;min-width:196px;padding:5px;
+  background:var(--ds-surface);border:1px solid var(--ds-frame);
+  border-radius:10px;box-shadow:var(--ds-shadow-md,0 10px 28px rgba(15,60,55,.18))}
+.builder-toolbar-menu>button{display:flex;align-items:center;
+  justify-content:space-between;gap:14px;padding:7px 9px;border:0;
+  border-radius:7px;background:transparent;font:inherit;font-size:13px;
+  color:var(--ds-text);text-align:left;cursor:pointer;white-space:nowrap}
+.builder-toolbar-menu>button:hover{background:var(--ds-primary-tint)}
+.builder-toolbar-menu kbd{font-size:11px;color:var(--ds-text-muted)}
+.builder-toolbar-menu-span{display:flex;align-items:center;
+  justify-content:space-between;gap:8px;padding:5px 9px;font-size:13px;
+  color:var(--ds-text);font-variant-numeric:tabular-nums}
+.builder-toolbar-menu-span button{width:26px;height:26px;border:1px solid var(--ds-frame);
+  border-radius:7px;background:var(--ds-surface);cursor:pointer;font-size:15px}
+.builder-toolbar-menu-span button:disabled{opacity:.4;cursor:default}
+.builder-prop-head-name,.builder-prop-head-meta{width:100%;text-align:left}
+.builder-toolbar-menu{top:auto;bottom:calc(100% + 6px)}
+.builder-toolbar-menu{top:calc(100% + 6px);bottom:auto;max-height:280px;overflow-y:auto}
+
+/* R66 font + tab/segmented panel phải (Robert 16:26 vẫn xấu):
+   Be Vietnam Pro self-host chỉ có weight thật 400/500/600/700,
+   nhưng panel dùng 550/650/750 -> trình duyệt tổng hợp nét, dấu
+   tiếng Việt nhỏ bị bóp. Chốt weight thật, letter-spacing 0,
+   nhãn 12.5px/500 rõ hơn. Tab Nội dung/Giao diện + segmented
+   (Một dòng/Nhiều dòng...) pill gọn: nền tint nhạt không viền
+   hộp nặng, active trắng + bóng nhẹ + chữ primary, cao 30px. */
+.builder-properties{font-family:var(--ds-font-family);font-size:13px;
+  line-height:1.5;letter-spacing:0}
+.builder-properties>h3{font-weight:600}
+.builder-prop-head-name{font-weight:700;letter-spacing:0}
+.builder-properties .field>label{font-size:12.5px;font-weight:500;
+  line-height:1.45;color:var(--ds-text-2,var(--ds-text-muted))}
+.builder-properties input,.builder-properties select,
+.builder-properties textarea{font-weight:400;letter-spacing:0}
+.form-builder-root .builder-prop-section{font-weight:600}
+.builder-properties strong{font-weight:600}
+.builder-properties .builder-prop-tabs{gap:2px;padding:3px;
+  background:var(--ds-primary-tint);border:0;border-radius:999px}
+.builder-properties button.builder-prop-tab{min-height:30px;
+  padding:4px 10px;border-radius:999px;font-size:13px;font-weight:500;
+  color:var(--ds-text-muted);transition:background .15s,color .15s}
+.builder-properties button.builder-prop-tab:hover{color:var(--ds-primary)}
+.builder-properties button.builder-prop-tab.active{
+  background:var(--ds-surface);color:var(--ds-primary);font-weight:600;
+  box-shadow:0 1px 4px rgba(15,80,72,.16)}
+.builder-properties .builder-prop-segmented{gap:2px;padding:3px;
+  background:var(--ds-primary-tint);border:0;border-radius:999px}
+.builder-properties .builder-prop-segmented button{min-height:28px;
+  padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:500;
+  color:var(--ds-text-muted);transition:background .15s,color .15s}
+.builder-properties .builder-prop-segmented button:hover{
+  color:var(--ds-primary)}
+.builder-properties .builder-prop-segmented button.active{
+  background:var(--ds-surface);color:var(--ds-primary);font-weight:600;
+  box-shadow:0 1px 4px rgba(15,80,72,.16)}
+.builder-palette-mode{border-radius:999px}
+.builder-palette-mode button.builder-palette-mode-btn{border-radius:999px;
+  font-weight:500}
+.ant-segmented{border-radius:999px;padding:3px}
+.ant-segmented-item{border-radius:999px!important;font-weight:500}
+.ant-segmented-item-selected{font-weight:600}
+.builder-properties .ds-checkbox__label{font-weight:500}
+@media (prefers-reduced-motion:reduce){
+  .builder-properties button.builder-prop-tab,
+  .builder-properties .builder-prop-segmented button{transition:none}}
+/* R66b tab căn trái underline (Robert 16:27: tab canh giữa bo
+   góc hộp nhìn xấu). Bỏ hộp pill canh giữa, tab chữ căn trái,
+   active gạch chân primary 2px + chữ đậm, inactive muted. */
+.builder-properties .builder-prop-tabs{display:flex;gap:18px;padding:0;
+  background:transparent;border:0;border-bottom:1px solid var(--ds-frame);
+  border-radius:0}
+.builder-properties button.builder-prop-tab{flex:0 0 auto;min-height:34px;
+  padding:6px 2px;border-radius:0;background:transparent;text-align:left;
+  box-shadow:inset 0 -2px 0 transparent}
+.builder-properties button.builder-prop-tab.active{background:transparent;
+  color:var(--ds-primary);font-weight:600;
+  box-shadow:inset 0 -2px 0 var(--ds-primary)}
+
+/* R67 tinh giản properties (Robert 16:58): học app có sẵn trước —
+   Appsmith (nhãn trên, section đóng, hàng gọn), Retool (accordion,
+   switch phải), SurveyJS (Name/Title trước, search category),
+   Webflow (tab underline, box-model), EComposer (Content/Design).
+   Mật độ đều: hàng 32px, khoảng 10px, nhãn cách control 3px;
+   Chung theo tần suất Nhãn→Biến→Loại→Kiểu/Nguồn→Vị trí nhãn→
+   Placeholder→Mặc định→Bắt buộc, editor chuyên biệt sau. */
+.builder-properties{padding:14px 14px 28px}
+.builder-properties>h3{margin-bottom:6px}
+.builder-properties .builder-palette-search{margin-bottom:8px}
+.builder-prop-head{margin-bottom:8px}
+.builder-prop-head-name{font-size:15px}
+.builder-properties .builder-prop-tabs{margin-bottom:4px}
+.builder-properties button.builder-prop-tab{min-height:32px;padding:5px 2px}
+.form-builder-root .builder-prop-section{min-height:32px;padding:7px 0 4px}
+.form-builder-root .builder-prop-section-body{
+  display:flex;flex-direction:column;padding:4px 0 10px}
+.form-builder-root .builder-prop-section-body>*{order:20}
+.builder-properties .field{margin:0 0 10px}
+.builder-properties .field>label{margin:0 0 3px}
+.builder-properties input,.builder-properties select{
+  height:32px;min-height:32px;padding:5px 9px}
+.builder-properties textarea{min-height:32px;padding:6px 9px}
+.builder-properties textarea{min-height:56px}
+.builder-properties .builder-check{min-height:30px;margin:0 0 6px}
+.builder-properties .builder-prop-segmented button{min-height:27px}
+.builder-properties .grid-2{gap:8px}
+.builder-properties strong{margin:10px 0 6px}
+.builder-properties .builder-choice-row,
+.builder-properties .builder-logic-row,
+.builder-properties .matrix-props-row{gap:6px}
+.builder-properties .builder-box-model{margin-bottom:10px}
+.builder-properties .builder-prop-fx-expr{margin:0 0 6px}
+.builder-properties .builder-prop-fx-expr .builder-prop-fx-row{
+  min-height:28px;color:var(--ds-text-muted)}
+.builder-properties .builder-prop-fx-expr input{margin-top:4px}
+/* Thứ tự Chung theo tần suất dùng */
+.builder-prop-section-body>.field:has(#prop-label){order:1}
+.builder-prop-section-body>.field:has(#prop-variable){order:2}
+.builder-prop-section-body>.builder-data-preset{order:3}
+.builder-prop-section-body>.builder-variant-preset{order:4}
+.builder-prop-section-body>.field:has(#prop-label-pos){order:5}
+.builder-prop-section-body>.field:has(#prop-placeholder){order:6}
+.builder-prop-section-body>.field:has(#prop-default-value){order:7}
+.builder-prop-section-body>.builder-prop-fx-row{order:8}
+.builder-prop-section-body>.builder-prop-fx-expr{order:9}
+.builder-prop-section-body>.field[data-text-multiline-config]{order:10}
+.builder-prop-section-body>.field:has(#prop-chart-type),
+.builder-prop-section-body>.matrix-props,
+.builder-prop-section-body>[data-testid="rating-props"],
+.builder-prop-section-body>[data-testid="dynamic-props"]{order:11}
+
+/* R68 canvas/DnD polish cuối: học app có sẵn trước, so cùng
+   textbox/textblock — SurveyJS outline cam ôm khối nhãn+input,
+   Appsmith thẻ tên + tay nắm, Retool nhãn tên + menu ba chấm,
+   Webflow/EComposer outline ôm sát + toolbar góc trên trái,
+   Notion grip sáu chấm ngoài mép trái, Eleken ghost lift +
+   placeholder sáng, Figma tay nắm cạnh. Chốt: outline ôm sát
+   offset 1px (trước 3px trông như panel bao), padding gọn,
+   toolbar căn trái, grip ra ngoài không đè nhãn. */
+.builder-item{padding:4px 6px}
+.builder-item.selected{outline:1.5px solid var(--ds-primary);outline-offset:1px}
+.builder-item:hover:not(.selected){outline:1px solid var(--ds-accent-soft);outline-offset:1px}
+.builder-item:focus-visible{outline:1.5px solid var(--ds-primary);outline-offset:1px}
+.builder-floating-toolbar{left:0;right:auto;top:-32px}
+.builder-item::before{left:-13px}
+.builder-drop-placeholder{background:color-mix(in srgb,var(--ds-primary) 6%,transparent)}
+
+/* R69 palette trái + Custom/plugin polish: học app có sẵn trước —
+   Webflow (Elements/Layouts nhóm rõ, tab underline căn trái),
+   EComposer (tile icon+tên gọn, ghost rõ), Appsmith (widget nhóm
+   thu gọn, search synonyms), SurveyJS (toolbox nhóm + search),
+   Retool (component list gọn, menu phụ). Chốt: tab/mode underline
+   căn trái bỏ pill canh giữa, nhóm chevron trái + đếm muted,
+   tile 3 cột phẳng, Custom section thu gọn, thumbnail thấp,
+   mô tả 1 dòng, form lưu block thu gọn. */
+.builder-palette{padding:10px 12px 24px}
+.builder-left-tabs{display:flex;gap:18px;margin:0 0 10px;padding:0;
+  border-bottom:1px solid var(--ds-frame)}
+.ds-btn.builder-left-tab{flex:0 0 auto;min-height:32px;height:32px;
+  padding:5px 2px;border-radius:0;background:transparent;
+  color:var(--ds-text-muted);font-weight:500;
+  box-shadow:inset 0 -2px 0 transparent}
+.ds-btn.builder-left-tab.active{background:transparent;
+  color:var(--ds-primary);font-weight:600;
+  box-shadow:inset 0 -2px 0 var(--ds-primary)}
+.builder-palette-mode{display:flex;gap:16px;margin:2px 0 8px;padding:0;
+  background:transparent;border-bottom:1px solid var(--ds-frame);
+  border-radius:0}
+.builder-palette-mode button.builder-palette-mode-btn{flex:0 0 auto;
+  min-height:30px;padding:4px 2px;border-radius:0;background:transparent;
+  color:var(--ds-text-muted);font-size:12.5px;font-weight:500;
+  box-shadow:inset 0 -2px 0 transparent}
+.builder-palette-mode button.builder-palette-mode-btn.active{
+  background:transparent;color:var(--ds-primary);font-weight:600;
+  box-shadow:inset 0 -2px 0 var(--ds-primary)}
+.builder-palette-group{border-top:0;padding-top:2px;margin:0 0 6px}
+.ds-btn.builder-palette-group-title,.builder-palette-section-title{
+  display:flex;align-items:center;gap:5px;width:100%;min-height:28px;
+  padding:4px 2px;font-size:12.5px;font-weight:600;letter-spacing:0;
+  text-transform:none;color:var(--ds-text)}
+.builder-palette-group-title .muted,.builder-palette-section-title .muted{
+  margin-left:auto;font-size:11px;font-weight:400;
+  color:var(--ds-text-muted);font-variant-numeric:tabular-nums}
+.builder-palette-group-title .anticon{font-size:10px;
+  color:var(--ds-text-muted)}
+.builder-palette-grid{grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:4px;padding-bottom:4px}
+.ds-btn.builder-palette-tile{height:52px;min-height:52px;padding:5px 2px;
+  border:1px solid transparent;border-radius:8px;background:transparent}
+.ds-btn.builder-palette-tile:hover{background:var(--ds-primary-tint);
+  border-color:transparent}
+.builder-palette-tile-icon{font-size:17px;color:var(--ds-primary)}
+.builder-palette-tile-label{font-size:11px;line-height:14px;font-weight:500;
+  white-space:normal;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical}
+.builder-custom-blocks{gap:6px;padding:2px 0}
+.builder-custom-source{align-self:flex-start;margin:0;padding:2px 8px;
+  border:0;border-radius:999px;background:var(--ds-primary-tint);
+  font-size:11px;color:var(--ds-primary)}
+.builder-custom-section{margin-top:2px;gap:6px}
+.builder-custom-empty-line{margin:0;padding:2px 2px 6px;font-size:12px}
+.builder-block-tile{gap:3px;padding:8px;border-radius:10px}
+.builder-block-thumb{height:54px;border-radius:7px}
+.builder-block-tile-name{font-size:12.5px;font-weight:600;line-height:1.35}
+.builder-block-tile-meta{font-size:11px;line-height:1.4;
+  color:var(--ds-text-muted)}
+.builder-block-desc{display:-webkit-box;-webkit-line-clamp:1;
+  -webkit-box-orient:vertical;overflow:hidden}
+.builder-plugin-badge{display:inline-block;padding:0 6px;border-radius:999px;
+  background:var(--ds-primary-tint);color:var(--ds-primary);
+  font-size:10px;font-weight:600}
+.builder-save-block{margin-top:8px;padding-top:8px;
+  border-top:1px solid var(--ds-frame)}
+.builder-save-block>summary{cursor:pointer;font-size:12.5px;
+  font-weight:600;color:var(--ds-primary);padding:4px 2px}
+.builder-save-block[open]{display:flex;flex-direction:column;gap:8px}
+.builder-block-share{gap:6px}
+/* R69b: CSS grid cũ đè flex mode -> chỉ hiện một nút full-width.
+   Chốt flex căn trái, nút vừa chữ. */
+.builder-palette .builder-palette-mode{display:flex!important;
+  grid-template-columns:none!important;gap:16px}
+.builder-palette .builder-palette-mode button.builder-palette-mode-btn{
+  width:auto!important;flex:0 0 auto}
+.builder-palette .builder-palette-mode{border:0;border-bottom:1px solid var(--ds-frame)}
+.builder-palette .ds-btn.builder-palette-group-title{justify-content:flex-start;text-align:left}
+
+/* R69b điều kiện + toggle thẳng cột + panel scroll sticky:
+   SurveyJS magic-wand popup điều kiện, Appsmith JS toggle cạnh
+   property, Retool Hidden expression. Chốt: hàng Hiện/Bật/Bắt
+   buộc khi nhãn trái toggle phải thẳng một cột, editor mở toàn
+   chiều ngang không thụt; bỏ tóm tắt thành phần dưới thừa;
+   panel phải scroll riêng, header/search/tab sticky, scrollbar mảnh. */
+.builder-properties{overflow-y:auto;scrollbar-width:thin;
+  max-height:calc(100vh - 24px)}
+.builder-properties::-webkit-scrollbar{width:6px}
+.builder-properties::-webkit-scrollbar-thumb{
+  background:var(--ds-border-mid);border-radius:999px}
+.builder-properties>h3{position:sticky;top:-14px;z-index:6;
+  padding:14px 0 6px;margin:-14px 0 0;background:var(--ds-surface)}
+.builder-properties>.ds-field:has(>.builder-palette-search),
+.builder-properties>.builder-palette-search{position:sticky;top:24px;
+  z-index:6;background:var(--ds-surface);padding-bottom:8px}
+.builder-prop-head{position:sticky;top:68px;z-index:5;
+  background:var(--ds-surface);padding:6px 0 4px;margin-bottom:0}
+.builder-properties .builder-prop-tabs{position:sticky;top:116px;
+  z-index:5;background:var(--ds-surface)}
+.builder-properties .builder-check-row{display:flex;width:100%;
+  align-items:center;justify-content:space-between;gap:8px}
+.builder-properties .builder-check{flex:1;min-width:0}
+.builder-properties .ds-checkbox{width:100%}
+.builder-logic{margin:0 0 10px}
+.builder-condition-head{min-height:32px}
+.builder-logic .builder-logic-row{display:grid;
+  grid-template-columns:18px minmax(0,1fr) 76px minmax(0,1fr) 28px;
+  gap:6px;align-items:center;margin:6px 0 0}
+.builder-logic .builder-logic-row input,
+.builder-logic .builder-logic-row select{min-width:0;width:100%}
+
+/* R69c mép phải đồng nhất: gutter fx/reset cố định 52px dành sẵn
+   mọi hàng, input/select/segmented/switch cùng mép phải kể cả
+   hàng không fx (Appsmith JS toggle gutter cố định). */
+.builder-properties{--prop-gutter:52px}
+.builder-properties .field>input,.builder-properties .field>select,
+.builder-properties .field>textarea,
+.builder-properties .builder-prop-segmented,
+.builder-properties .builder-overview .field>input,
+.builder-properties .builder-overview .field>textarea{
+  width:calc(100% - var(--prop-gutter))!important;box-sizing:border-box}
+.builder-properties .builder-prop-fx-row{gap:4px}
+.builder-properties .builder-prop-fx-row>*:first-child{flex:1;min-width:0}
+.builder-properties .builder-prop-gutter{flex:0 0 48px;width:48px;
+  justify-content:flex-end}
+.builder-properties .builder-check-row{padding-right:var(--prop-gutter);
+  box-sizing:border-box}
+.builder-properties .builder-logic .builder-logic-row{
+  padding-right:var(--prop-gutter);box-sizing:border-box}
+/* R69d tablet breakpoint thấy rõ trong canvas hẹp */
+.builder-paper.device-tablet{width:min(640px,100%)!important;max-width:640px!important;margin-inline:auto}
+.builder-preview-frame.device-tablet{max-width:640px;margin-inline:auto}
+
+/* R71 panel trái: nhóm thu gọn có chevron trước nhãn làm nhãn
+   Nhập liệu/Lựa chọn bị đẩy phải so Phổ biến (không chevron).
+   Học Webflow/Appsmith: nhãn nhóm căn trái thẳng mép search/tab/
+   tile, chevron + đếm ở phải. */
+.builder-palette .ds-btn.builder-palette-group-title,
+.builder-palette .builder-palette-section-title{
+  justify-content:flex-start;text-align:left;padding-left:0}
+.builder-palette .builder-palette-group-title>span:not(.muted){
+  order:1}
+.builder-palette .builder-palette-group-title>.anticon{
+  order:3;margin-left:4px}
+.builder-palette .builder-palette-group-title>.muted{
+  order:2;margin-left:auto}
+
+/* R71 properties mọi control cùng hệ (Appsmith/Retool/SurveyJS/
+   Webflow): nhãn nhỏ trên, control toàn ngang cùng mép phải,
+   editor cột/option/logic grid gọn thay flex cũ chật, switch
+   thẳng cột, section thu gọn. */
+.builder-properties .builder-option{
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;
+  align-items:center;padding:8px;margin-top:6px;
+  border:1px solid var(--ds-frame);border-radius:10px;
+  background:var(--ds-surface)}
+.builder-properties .builder-option>.ds-field{width:100%;min-width:0}
+.builder-properties .builder-option .ds-text-field,
+.builder-properties .builder-option select{width:100%;min-width:0}
+.builder-properties .builder-option .builder-check{
+  display:flex;align-items:center;gap:6px;min-height:28px}
+.builder-properties .field>label{font-size:12.5px;font-weight:500;
+  line-height:1.45;color:var(--ds-text-muted)}
+.builder-properties input,.builder-properties select,
+.builder-properties textarea{box-sizing:border-box}
+/* R72 toolbar element đầu canvas tự lật xuống dưới (Robert
+   18:26 bị lấp/cắt phía trên): Figma/Webflow/EComposer giữ
+   toolbar trong vùng nhìn thấy, z-index trên breadcrumb/canvas. */
+.builder-item .builder-floating-toolbar{z-index:60}
+.builder-paper>.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar,
+.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar{
+  top:calc(100% + 6px);bottom:auto}
+.builder-paper>.builder-canvas>.builder-item:first-child
+  .builder-toolbar-menu,
+.builder-canvas>.builder-item:first-child .builder-toolbar-menu{
+  top:calc(100% + 6px);bottom:auto}
+
+/* R73 action chaining trực quan kiểu Retool: step số + connector nhánh */
+.builder-action-step{position:relative;margin-bottom:8px}
+.builder-action-step-no{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--ds-primary,#0f766e);color:#fff;font-size:11px;font-weight:700;flex:0 0 auto}
+.builder-action-branches{border-left:2px solid color-mix(in srgb,var(--ds-primary,#0f766e) 35%,transparent)}
+.builder-action-branches>.field>label{font-size:12px;font-weight:600}
+[data-style-opacity] input[type=range]{accent-color:var(--ds-primary,#0f766e)}
+
+/* R74 toolbar chọn luôn phía trên + z-order cao nhất (Robert
+   18:50): bỏ lật xuống R72, toolbar/menu thắng mọi control,
+   breadcrumb, canvas; tổ tiên overflow visible không cắt. */
+.builder-center,.builder-canvas-stage,.builder-paper,
+.builder-paper .builder-canvas,.builder-nested,.builder-item{
+  overflow:visible}
+.builder-breadcrumb,.builder-canvas-head{position:relative;z-index:1}
+.builder-item.selected{z-index:9998}
+.builder-item .builder-floating-toolbar{
+  top:-38px;bottom:auto;z-index:9999}
+.builder-paper>.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar,
+.builder-canvas>.builder-item:first-child
+  .builder-floating-toolbar{top:-38px;bottom:auto}
+.builder-item .builder-toolbar-menu{z-index:10000}
+
+/* R75 rà wrapper panel (Robert 18:57): textbox/textblock có
+   label + control nên outline chọn ôm cả hai; control gốc đơn
+   (toggle/checkbox/radio/button/badge/rating/link) không panel:
+   slot layout giữ nguyên nhưng outline hover/chọn chuyển xuống
+   chính mock co fit-content, ôm sát control, không rộng hết
+   span trống phải như hộp bao. Nền/border wrapper trong suốt. */
+.builder-item[data-component-type="checkbox"],
+.builder-item[data-component-type="switch"],
+.builder-item[data-component-type="radio"],
+.builder-item[data-component-type="checkboxGroup"],
+.builder-item[data-component-type="button"],
+.builder-item[data-component-type="actionButton"],
+.builder-item[data-component-type="createInstanceButton"],
+.builder-item[data-component-type="userEventListenerButton"],
+.builder-item[data-component-type="expressionButton"],
+.builder-item[data-component-type="serviceButton"],
+.builder-item[data-component-type="work-action"],
+.builder-item[data-component-type="link"],
+.builder-item[data-component-type="badge"],
+.builder-item[data-component-type="rating"]{
+  outline:none!important}
+.builder-item[data-component-type="checkbox"]>.builder-mock,
+.builder-item[data-component-type="switch"]>.builder-mock,
+.builder-item[data-component-type="radio"]>.builder-mock,
+.builder-item[data-component-type="checkboxGroup"]>.builder-mock,
+.builder-item[data-component-type="link"]>.builder-mock,
+.builder-item[data-component-type="badge"]>.builder-mock,
+.builder-item[data-component-type="rating"]>.builder-mock{
+  width:fit-content;max-width:100%}
+.builder-item[data-component-type="checkbox"]:hover>.builder-mock,
+.builder-item[data-component-type="switch"]:hover>.builder-mock,
+.builder-item[data-component-type="radio"]:hover>.builder-mock,
+.builder-item[data-component-type="checkboxGroup"]:hover>.builder-mock,
+.builder-item[data-component-type="button"]:hover>.builder-mock,
+.builder-item[data-component-type="actionButton"]:hover>.builder-mock,
+.builder-item[data-component-type="createInstanceButton"]:hover>.builder-mock,
+.builder-item[data-component-type="userEventListenerButton"]:hover>.builder-mock,
+.builder-item[data-component-type="expressionButton"]:hover>.builder-mock,
+.builder-item[data-component-type="serviceButton"]:hover>.builder-mock,
+.builder-item[data-component-type="work-action"]:hover>.builder-mock,
+.builder-item[data-component-type="link"]:hover>.builder-mock,
+.builder-item[data-component-type="badge"]:hover>.builder-mock,
+.builder-item[data-component-type="rating"]:hover>.builder-mock{
+  outline:1px solid var(--ds-accent-soft);outline-offset:2px}
+.builder-item.selected[data-component-type="checkbox"]>.builder-mock,
+.builder-item.selected[data-component-type="switch"]>.builder-mock,
+.builder-item.selected[data-component-type="radio"]>.builder-mock,
+.builder-item.selected[data-component-type="checkboxGroup"]>.builder-mock,
+.builder-item.selected[data-component-type="button"]>.builder-mock,
+.builder-item.selected[data-component-type="actionButton"]>.builder-mock,
+.builder-item.selected[data-component-type="createInstanceButton"]>.builder-mock,
+.builder-item.selected[data-component-type="userEventListenerButton"]>.builder-mock,
+.builder-item.selected[data-component-type="expressionButton"]>.builder-mock,
+.builder-item.selected[data-component-type="serviceButton"]>.builder-mock,
+.builder-item.selected[data-component-type="work-action"]>.builder-mock,
+.builder-item.selected[data-component-type="link"]>.builder-mock,
+.builder-item.selected[data-component-type="badge"]>.builder-mock,
+.builder-item.selected[data-component-type="rating"]>.builder-mock{
+  outline:1.5px solid var(--ds-primary);outline-offset:2px}
+
+/* R75 WPF chọn lọc: snapline căn mép/tâm + nhãn khoảng cách
+   margin khi kéo, grid rails 12 cột bật khi kéo sẵn có; resize
+   handle cạnh pill đối xứng giữ, không adorner rối. */
+.builder-snap-overlay{position:fixed;inset:0;z-index:1180;pointer-events:none}
+.builder-snap-v{position:fixed;width:0;border-left:1.5px solid var(--ds-accent,#14b8a6)}
+.builder-snap-h{position:fixed;height:0;border-top:1.5px solid var(--ds-accent,#14b8a6)}
+.builder-snap-dist{position:fixed;font-size:11px;font-weight:600;line-height:1;
+  padding:4px 7px;border-radius:999px;color:var(--ds-surface,#fff);
+  background:var(--ds-primary,#0f766e);white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+body.builder-dragging .builder-grid-column{
+  border-left-color:color-mix(in srgb,var(--ds-primary,#0f766e) 45%,transparent);
+  border-right-color:color-mix(in srgb,var(--ds-primary,#0f766e) 45%,transparent)}
+
+/* R75 Figma right panel chọn lọc: Giao diện section divider gọn,
+   label nhỏ muted, control 2-3 cột, segmented căn lề; dimension
+   badge n/12 dưới element chọn như Figma. */
+.builder-style-heading{margin:14px 0 8px;padding-top:12px;
+  border-top:1px solid var(--ds-frame);font-size:12px;font-weight:600;
+  color:var(--ds-text)}
+.builder-style-editor>.builder-style-heading:first-of-type{
+  margin-top:4px;padding-top:0;border-top:0}
+.builder-style-editor .field>label{font-size:11px;font-weight:500;
+  color:var(--ds-text-muted);margin-bottom:3px}
+.builder-style-editor .grid-2,.builder-style-editor .grid-3{
+  display:grid;gap:8px}
+.builder-style-editor .grid-2{grid-template-columns:1fr 1fr}
+.builder-style-editor .grid-3{grid-template-columns:1fr 1fr 1fr}
+.builder-style-editor input,.builder-style-editor select{
+  min-height:30px;border-radius:6px;font-size:12.5px}
+.builder-style-editor .builder-prop-segmented{display:flex}
+.builder-style-editor .builder-prop-segmented button{flex:1;padding:3px 4px}
+.builder-item .builder-span-badge{top:calc(100% + 5px);left:50%;
+  transform:translateX(-50%);z-index:9999;font-size:10.5px;
+  font-weight:600;padding:2px 7px;background:var(--ds-primary,#0f766e);
+  font-variant-numeric:tabular-nums;pointer-events:none}
+.builder-style-editor .grid-3>.field:has(.builder-prop-segmented){
+  grid-column:1/-1}
+.builder-style-editor .builder-prop-segmented button{
+  white-space:nowrap;font-size:12px}
+
+/* R76 FormEngine selected (Robert 19:37): selection frame ôm
+   sát component như FormEngine, floating toolbar trên frame.
+   Button Gửi hồ sơ control gốc đơn: mock fit-content (R75 sót
+   button variants), outline chọn ôm button, không hộp span
+   trống/panel. Ghost kéo control đơn cũng co theo control. */
+.builder-item[data-component-type="button"]>.builder-mock,
+.builder-item[data-component-type="actionButton"]>.builder-mock,
+.builder-item[data-component-type="createInstanceButton"]>.builder-mock,
+.builder-item[data-component-type="userEventListenerButton"]>.builder-mock,
+.builder-item[data-component-type="expressionButton"]>.builder-mock,
+.builder-item[data-component-type="serviceButton"]>.builder-mock,
+.builder-item[data-component-type="work-action"]>.builder-mock{
+  width:fit-content;max-width:100%}
+.builder-drag-preview[data-single="true"]{
+  width:fit-content!important;max-width:320px}
+.builder-drag-preview[data-single="true"] .builder-item{
+  width:auto!important}
+.builder-drag-preview[data-single="true"] .builder-mock{
+  width:fit-content;max-width:100%}
+/* R76 toolbar gọn FormEngine (Robert 19:41): ít nút, icon nhỏ,
+   menu phụ ba chấm, giữ phía trên z-order cao nhất (18:50). */
+.builder-item .builder-floating-toolbar{
+  padding:2px;gap:1px;border-radius:8px;top:-32px}
+.builder-item .builder-floating-toolbar button{
+  width:24px;height:24px;min-width:24px;padding:0;font-size:12px}
+.builder-toolbar-name{max-width:120px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;
+  padding:0 4px}
+.builder-toolbar-name small{display:none}
+.builder-toolbar-grip{padding:0 1px;font-size:12px}
+
+/* R77 FormEngine left/right/device chọn lọc (Robert 19:40):
+   left Components/Tree/Settings, right properties theo
+   component, device desktop/tablet/mobile khung giữa. */
+.builder-device-switch{display:inline-flex;align-items:center;gap:1px;
+  padding:2px;border-radius:999px;background:var(--ds-surface-2,#eef6f3)}
+.builder-device-switch button{border-radius:999px}
+.builder-device-width{font-size:11px;font-weight:600;color:var(--ds-text-muted);
+  padding:0 7px 0 4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.builder-left-tabs{display:flex;align-items:center}
+.builder-left-settings{margin-left:auto;min-width:32px}
+.builder-palette .builder-search-row{position:sticky;top:0;z-index:5;
+  background:var(--ds-surface,#fff);padding:2px 0 6px}
+.builder-properties>h3{position:sticky;top:0;z-index:5;
+  background:var(--ds-surface,#fff);padding:2px 0 6px}
+.builder-paper.device-tablet,.builder-paper.device-mobile{
+  margin-inline:auto;box-shadow:0 12px 36px rgba(15,60,55,.16);
+  border:1px solid var(--ds-frame)}
+.builder-paper.device-mobile{border-radius:20px;padding-inline:14px}
+.builder-paper.device-mobile .builder-canvas{
+  grid-template-columns:minmax(0,1fr)!important;row-gap:14px}
+.builder-paper.device-mobile .builder-canvas>.builder-item{
+  flex:1 1 100%!important;width:100%!important;max-width:100%}
+.builder-paper.device-mobile .builder-item-label{text-align:left!important}
+.builder-paper.device-tablet .builder-canvas{row-gap:16px}
+
+/* R78 panel phải đẹp như Figma (Robert 20:04: follow mà xấu
+   hơn). So pixel ảnh Figma 19:05: nền trắng trung tính,
+   divider mảnh full-bleed, section sentence-case 12.5/600,
+   label 11px xám, input xám nhạt var(--prop-input) bo 6 không viền
+   nặng, segmented track xám active trắng bóng nhẹ chữ đen,
+   khoảng đều 8px, chữ ít. Bỏ nhuộm teal khắp panel (tint
+   segmented/tab/label đậm) — teal chỉ còn focus/switch/link.
+   Token nền: --prop-bg/--prop-input/--prop-track/--prop-divider
+   đổi 1 chỗ là thử phương án khác; quay phong cách cũ =
+   --prop-bg:#f2f8f6;--prop-input:#fff;--prop-track:var(--ds-primary-tint)
+   hoặc xoá toàn block R78. */
+.builder-properties{--prop-bg:#fff;--prop-input:#f5f5f5;--prop-input-hover:#efefef;--prop-track:#f0f0f0;--prop-divider:#e6e6e6;--prop-label:#757575;--prop-text:#1e1e1e;background:var(--prop-bg);padding:14px 16px 28px;
+  font-size:12.5px;color:var(--prop-text);--prop-gutter:44px}
+.builder-properties>h3{display:none}
+.builder-properties>.ds-field:has(>.builder-palette-search),
+.builder-properties>.builder-palette-search{top:-14px;
+  padding:14px 0 8px;background:var(--prop-bg)}
+.builder-properties .builder-palette-search input,
+.builder-properties input.builder-palette-search{
+  background:var(--prop-input);border:1px solid transparent;border-radius:6px;
+  height:32px;min-height:32px;padding:0 10px;font-size:12.5px}
+.builder-prop-head{top:40px;background:var(--prop-bg);padding:4px 0 2px;gap:0}
+.builder-prop-head-name{font-size:13px;font-weight:600;color:var(--prop-text);
+  line-height:1.35}
+.builder-prop-head-meta{font-size:11px;color:#8a8a8a;line-height:1.35}
+.builder-properties .builder-prop-tabs{top:88px;background:var(--prop-bg);
+  gap:16px;border-bottom:1px solid var(--prop-divider);margin-bottom:2px}
+.builder-properties button.builder-prop-tab{min-height:30px;
+  padding:4px 1px;font-size:12.5px;font-weight:500;color:var(--prop-label)}
+.builder-properties button.builder-prop-tab:hover{color:var(--prop-text)}
+.builder-properties button.builder-prop-tab.active{color:var(--prop-text);
+  font-weight:600;box-shadow:inset 0 -2px 0 var(--prop-text)}
+.form-builder-root .builder-prop-section{min-height:36px;
+  margin:0 -16px;padding:12px 16px 4px;
+  border-top:1px solid var(--prop-divider);font-size:12.5px;font-weight:600;
+  color:var(--prop-text)}
+.form-builder-root .builder-prop-section .builder-prop-chevron{
+  color:#b3b3b3;font-size:10px}
+.form-builder-root .builder-prop-section-body{padding:6px 0 12px}
+.builder-properties .field{margin:0 0 8px}
+.builder-properties .field>label,
+.builder-properties .ds-field>label,
+.builder-properties .builder-style-editor .field>label{
+  font-size:11px;font-weight:400;line-height:1.4;color:var(--prop-label);
+  margin:0 0 2px;gap:3px}
+.builder-properties .field>label .anticon,
+.builder-properties .field>label svg{opacity:.45;font-size:11px}
+.builder-properties input,.builder-properties select,
+.builder-properties textarea{background:var(--prop-input);
+  border:1px solid transparent;border-radius:6px;color:var(--prop-text);
+  font-size:12.5px;box-shadow:none}
+.builder-properties input,.builder-properties select{
+  height:32px;min-height:32px;padding:0 8px}
+.builder-properties textarea{padding:6px 8px;min-height:56px}
+.builder-properties input:hover,.builder-properties select:hover,
+.builder-properties textarea:hover{background:var(--prop-input-hover)}
+.builder-properties input:focus,.builder-properties select:focus,
+.builder-properties textarea:focus{background:var(--prop-bg);
+  border-color:var(--ds-primary,#0f766e);outline:none;
+  box-shadow:0 0 0 1px var(--ds-primary,#0f766e)}
+.builder-properties input::placeholder,
+.builder-properties textarea::placeholder{color:#b3b3b3}
+.builder-properties .builder-prop-segmented{gap:2px;padding:2px;
+  background:var(--prop-track);border:0;border-radius:6px}
+.builder-properties .builder-prop-segmented button{min-height:24px;
+  padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;
+  color:var(--prop-label);background:transparent;box-shadow:none}
+.builder-properties .builder-prop-segmented button:hover{color:var(--prop-text)}
+.builder-properties .builder-prop-segmented button.active{
+  background:var(--prop-bg);color:var(--prop-text);font-weight:600;
+  box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.builder-properties .grid-2,.builder-properties .grid-3{gap:8px}
+.builder-properties strong{font-size:12.5px;font-weight:600;
+  color:var(--prop-text);margin:12px 0 6px}
+.builder-properties .builder-check{min-height:28px;margin:0 0 4px}
+.builder-properties .ds-checkbox__label{font-size:12.5px;
+  font-weight:400;color:var(--prop-text)}
+.builder-properties .builder-prop-gutter{flex:0 0 40px;width:40px;
+  color:#b3b3b3}
+.builder-properties .builder-prop-fx-btn,
+.builder-properties .builder-prop-reset{color:#b3b3b3;font-size:11px}
+.builder-properties .builder-prop-fx-btn:hover,
+.builder-properties .builder-prop-reset:hover{color:var(--prop-text)}
+.builder-properties .builder-option{background:#fafafa;
+  border:1px solid #ececec;border-radius:8px;padding:8px}
+.builder-properties .builder-style-heading{margin:12px -16px 8px;
+  padding:12px 16px 0;border-top:1px solid var(--prop-divider);
+  font-size:12.5px;font-weight:600;color:var(--prop-text)}
+.builder-properties .builder-style-editor>.builder-style-heading:first-of-type{
+  margin-top:2px;padding-top:2px;border-top:0}
+.builder-properties .muted{color:#8a8a8a;font-size:11.5px}
+.builder-properties::-webkit-scrollbar-thumb{background:#d9d9d9}
+.builder-properties .ds-btn:not(.ds-btn--primary){
+  background:var(--prop-input);border:1px solid transparent;border-radius:6px;
+  color:var(--prop-text);box-shadow:none}
+.builder-properties .ds-btn:not(.ds-btn--primary):hover{background:var(--prop-input-hover)}
+/* R78b thắng specificity ds-5 input:not(...) + bỏ hộp xám tab/section */
+.builder-properties input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+.builder-properties select,.builder-properties textarea{
+  background:var(--prop-input);border:1px solid transparent;
+  border-radius:6px;min-height:32px}
+.builder-properties input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):hover,
+.builder-properties select:hover,.builder-properties textarea:hover{
+  background:var(--prop-input-hover)}
+.builder-properties input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):focus,
+.builder-properties select:focus,.builder-properties textarea:focus{
+  background:var(--prop-bg);border-color:var(--ds-primary,#0f766e);
+  box-shadow:0 0 0 1px var(--ds-primary,#0f766e);outline:none}
+.builder-properties button.builder-prop-tab,
+.form-builder-root .builder-prop-section{background:transparent;
+  box-shadow:none}
+.builder-properties button.builder-prop-tab.active{background:transparent}
+.builder-properties button.builder-prop-tab,
+.builder-properties button.builder-prop-tab.active,
+.form-builder-root button.builder-prop-section{
+  background:transparent!important;box-shadow:none!important}
+.builder-properties button.builder-prop-tab.active{
+  box-shadow:inset 0 -2px 0 var(--prop-text)!important}
+
+/* R79 style A trắng Figma toàn bộ (Robert 20:26 chọn A):
+   nền trắng trung tính, divider mảnh, label muted, input xám
+   nhạt bo6 không viền, segmented xám, teal chỉ focus/switch/
+   primary action. Token --a-* một chỗ, quay cũ đổi token. */
+:root{--a-bg:#f5f5f5;--a-surface:#fff;--a-input:#f5f5f5;--a-input-hover:#efefef;--a-track:#f0f0f0;--a-divider:#e6e6e6;--a-label:#757575;--a-text:#1e1e1e;--a-muted:#6b6b6b}
+body{background:var(--a-bg);color:var(--a-text)}
+.app{background:transparent}
+label{font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--a-label)}
+input,select,textarea{background:var(--a-input);border:1px solid transparent;border-radius:6px;color:var(--a-text);box-shadow:none}
+input:hover,select:hover,textarea:hover{background:var(--a-input-hover)}
+input:focus,select:focus,textarea:focus{background:var(--a-surface);border-color:var(--ds-primary);outline:none;box-shadow:0 0 0 1px var(--ds-primary)}
+input::placeholder,textarea::placeholder{color:#b3b3b3}
+.card,.design-home-panel,.design-home-tile,.work-case-panel,.work-listcard,.work-detail-card,.hub-panel,.inspect-panel,.metric,.def-item{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:8px;box-shadow:none}
+.def-item,.design-home-tile{background:var(--a-surface)}
+.def-item:hover,.design-home-tile:hover{background:#fafafa}
+.def-item.selected,.inspect-row.selected,.hub-row.selected{background:var(--a-track);border-color:transparent;box-shadow:none}
+.topbar{background:var(--a-surface);border-bottom:1px solid var(--a-divider);padding:8px 4px}
+.tabs.topbar-nav,.tabs{gap:16px;border-bottom:1px solid var(--a-divider)}
+.tab{background:transparent;border:0;border-radius:0;padding:6px 1px;color:var(--a-label);font-weight:500;box-shadow:none}
+.tab:hover{color:var(--a-text);background:transparent}
+.tab.active{background:transparent;color:var(--a-text);font-weight:600;box-shadow:inset 0 -2px 0 var(--a-text)}
+.btn,.ui-btn,.ant-btn:not(.ant-btn-primary):not(.ant-btn-dangerous){background:var(--a-input);border:1px solid transparent;border-radius:6px;color:var(--a-text);box-shadow:none}
+.btn:hover,.ui-btn:hover:not(:disabled),.ant-btn:not(.ant-btn-primary):not(.ant-btn-dangerous):hover{background:var(--a-input-hover);border-color:transparent;color:var(--a-text)}
+.btn.secondary{background:var(--a-input)}
+.ui-btn.primary,.btn:not(.secondary):not(.danger),.ant-btn-primary{background:var(--ds-primary);border-color:var(--ds-primary);color:#fff}
+.icon-btn{background:transparent;border:1px solid transparent;border-radius:6px;color:var(--a-muted);box-shadow:none}
+.icon-btn:hover{background:var(--a-input);color:var(--a-text)}
+.icon-btn.active{background:var(--a-track);color:var(--a-text);border-color:transparent}
+.ant-segmented{background:var(--a-track)!important;border-radius:6px;padding:2px}
+.ant-segmented-item{border-radius:4px!important;color:var(--a-label);font-weight:500}
+.ant-segmented-item-selected{background:var(--a-surface)!important;color:var(--a-text)!important;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.14)!important}
+.ant-tabs-ink-bar{background:var(--a-text)!important}
+.ant-tabs-tab{color:var(--a-label)}
+.ant-tabs-tab-active .ant-tabs-tab-btn{color:var(--a-text)!important;font-weight:600}
+.ant-input,.ant-input-affix-wrapper,.ant-select-selector,.ant-input-number,.ant-picker{background:var(--a-input)!important;border:1px solid transparent!important;border-radius:6px!important;box-shadow:none!important;color:var(--a-text)}
+.ant-input:hover,.ant-input-affix-wrapper:hover,.ant-select-selector:hover,.ant-input-number:hover,.ant-picker:hover{background:var(--a-input-hover)!important}
+.ant-input:focus,.ant-input-focused,.ant-input-affix-wrapper-focused,.ant-select-focused .ant-select-selector,.ant-input-number-focused,.ant-picker-focused{background:var(--a-surface)!important;border-color:var(--ds-primary)!important;box-shadow:0 0 0 1px var(--ds-primary)!important}
+.ant-modal-content,.ant-drawer-content,.ant-drawer-header,.ant-drawer-body,.ant-popover-inner,.ant-dropdown-menu,.ant-select-dropdown,.quick-search{background:var(--a-surface)!important;color:var(--a-text);border:1px solid var(--a-divider);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.ant-modal-header{background:var(--a-surface)!important;border-bottom:1px solid var(--a-divider)}
+.ant-modal-footer{border-top:1px solid var(--a-divider)}
+.ant-dropdown-menu-item:hover,.ant-select-item-option-active,.ant-select-item-option-selected{background:var(--a-track)!important;color:var(--a-text)}
+th{font-size:11px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--a-label);background:var(--a-surface)}
+th,td{border-bottom:1px solid var(--a-divider)}
+.badge{background:var(--a-track);border:1px solid transparent;color:var(--a-muted)}
+.muted{color:var(--a-muted)}
+/* Designer: left palette + toolbar + breadcrumb + canvas */
+.builder-topbar{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:8px;box-shadow:none}
+.builder-palette,.builder-properties{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:8px;box-shadow:none}
+.builder-palette .builder-search-row{background:var(--a-surface)}
+.builder-left-tabs,.builder-settings-tabs{border-bottom:1px solid var(--a-divider);gap:16px}
+.builder-left-tab,.builder-settings-tab{flex:0 0 auto;background:transparent;border:0;border-radius:0;padding:6px 1px;color:var(--a-label);font-weight:500}
+.builder-left-tab.active,.builder-settings-tab.active{background:transparent;color:var(--a-text);font-weight:600;box-shadow:inset 0 -2px 0 var(--a-text)}
+.builder-palette-group-title,.builder-palette-section-title{font-size:12.5px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--a-text)}
+.builder-palette-tile{background:transparent;border:1px solid transparent;border-radius:6px;color:var(--a-text);box-shadow:none}
+.builder-palette-tile:hover{background:var(--a-input);border-color:transparent;color:var(--a-text)}
+.builder-palette-tile-icon{color:var(--a-muted)}
+.builder-palette-tile:hover .builder-palette-tile-icon{color:var(--a-text)}
+.builder-palette-mode,.builder-mode-toggle,.builder-device-switch{background:var(--a-track);border:0;border-radius:6px;padding:2px}
+.builder-palette-mode button,.builder-mode-toggle button,.builder-device-switch button{background:transparent;border:0;border-radius:4px;color:var(--a-label);font-weight:500;box-shadow:none}
+.builder-palette-mode button.active,.builder-mode-toggle button.active,.builder-device-switch button.active{background:var(--a-surface);color:var(--a-text);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.builder-breadcrumb{color:var(--a-label)}
+.builder-breadcrumb button{color:var(--a-label);border-radius:6px}
+.builder-breadcrumb button:hover{background:var(--a-input);color:var(--a-text)}
+.builder-breadcrumb button.active{color:var(--a-text);font-weight:600}
+.builder-canvas-stage{background:var(--a-bg);background-image:radial-gradient(#d9d9d9 1px,transparent 1px);background-size:18px 18px;border:1px solid var(--a-divider);border-radius:8px;box-shadow:none}
+.builder-paper{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.builder-floating-toolbar,.builder-toolbar{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.12);color:var(--a-text)}
+.builder-floating-toolbar button,.builder-toolbar button{color:var(--a-muted);border-radius:4px}
+.builder-floating-toolbar button:hover,.builder-toolbar button:hover{background:var(--a-input);color:var(--a-text)}
+.builder-tree-row:hover,.builder-tree-label:hover{background:var(--a-input)}
+.builder-tree-row.selected,.builder-tree-root.selected{background:var(--a-track);outline:none;color:var(--a-text)}
+.builder-preview-frame{background:var(--a-surface);border:1px solid var(--a-divider);border-radius:8px;box-shadow:none}
+.builder-preview-frame.device-mobile{box-shadow:0 8px 24px rgba(0,0,0,.12)}
+/* Runtime preview + workspace app */
+.workspace-app-menu,.workspace-app-topbar,.workspace-app-header,.wa-preview-sidebar,.wa-preview-topnav,.wa-preview-header{background:var(--a-surface)!important;border-color:var(--a-divider)}
+.workspace-app-item:hover,.wa-preview-nav-item:hover{background:var(--a-input)}
+.workspace-app-item.active,.wa-preview-nav-item.selected{background:var(--a-track);color:var(--a-text)}
+.workspace-app-search{background:var(--a-input);border:1px solid transparent;border-radius:6px}
+::-webkit-scrollbar-thumb{background:#d9d9d9;border-radius:999px}
+/* R79b fx không dính (Robert 20:28): gutter rộng hơn, gap 8,
+   mép phải input thẳng mọi hàng fx/không fx. */
+.builder-properties{--prop-gutter:60px}
+.builder-properties .builder-prop-fx-row{gap:8px}
+.builder-properties .builder-prop-gutter{flex:0 0 52px;width:52px;justify-content:flex-end;gap:4px}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset{min-width:24px;min-height:24px;padding:2px 3px}
+.ds-btn.builder-left-tab.active,.builder-palette-mode button.builder-palette-mode-btn.active{background:transparent;color:var(--a-text);box-shadow:inset 0 -2px 0 var(--a-text)}
+.builder-palette .builder-palette-search input,.builder-palette input.builder-palette-search{background:var(--a-input);border:1px solid transparent;border-radius:6px;box-shadow:none}
+.builder-palette .builder-palette-search input:focus,.builder-palette input.builder-palette-search:focus{background:var(--a-surface);border-color:var(--ds-primary);box-shadow:0 0 0 1px var(--ds-primary)}
+.builder-properties .builder-prop-fx-row{gap:12px}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset{background:transparent;border:1px solid transparent;color:#b3b3b3}
+.builder-properties .builder-prop-fx-btn:hover,.builder-properties .builder-prop-reset:hover{background:var(--a-input);color:var(--a-text)}
+.builder-properties .builder-prop-fx-btn.active{color:var(--ds-primary);background:transparent}
+.ant-drawer input,.ant-drawer select,.ant-drawer textarea,.ant-modal input,.ant-modal select,.ant-modal textarea{background:var(--a-input)!important;border:1px solid transparent!important;border-radius:6px!important;box-shadow:none!important}
+.ant-drawer input:focus,.ant-drawer select:focus,.ant-drawer textarea:focus,.ant-modal input:focus,.ant-modal select:focus,.ant-modal textarea:focus{background:var(--a-surface)!important;border-color:var(--ds-primary)!important;box-shadow:0 0 0 1px var(--ds-primary)!important}
+.builder-properties .builder-prop-tabs{gap:12px}
+.builder-properties button.builder-prop-tab{font-size:12.5px;white-space:nowrap}
+.builder-properties .ds-btn.builder-prop-fx-btn,.builder-properties .ds-btn.builder-prop-reset{background:transparent;border:1px solid transparent}
+.builder-properties .ds-btn.builder-prop-fx-btn:hover,.builder-properties .ds-btn.builder-prop-reset:hover{background:var(--a-input)}
+.form-builder-root .builder-properties .builder-prop-fx-row{gap:12px}
+.form-builder-root .builder-properties .builder-prop-gutter{flex:0 0 52px;width:52px;justify-content:flex-end;gap:4px}
+.form-builder-root .builder-properties .ds-btn.builder-prop-fx-btn,.form-builder-root .builder-properties .ds-btn.builder-prop-reset{width:24px;min-width:24px;flex:0 0 24px;padding:2px 0}
+
+/* R80 đồng nhất size panel phải (Robert 20:44: Biến/Vị trí
+   nhãn/... cùng size cho right đồng nhất). Một token chiều
+   cao control 32px cho input/select/segmented/ant-select/
+   input-number/picker/button; mọi hàng field reserve gutter
+   fx 64px (gap 12 + gutter 52) kể cả hàng không fx, nên mép
+   phải thẳng spread 0; grid 2-3 cột giữ nguyên (2 cột chủ ý),
+   textarea nhiều dòng giữ cao hơn nhưng cùng mép phải. */
+.builder-properties{--prop-control-h:32px;--prop-reserve:64px}
+.builder-properties .field{margin:0 0 10px}
+.builder-properties .field:not(:has(>.builder-prop-fx-row)){
+  padding-right:var(--prop-reserve);box-sizing:border-box}
+.builder-properties .grid-2>.field,.builder-properties .grid-3>.field,
+.builder-properties .builder-style-editor .field,
+.builder-properties .builder-option .field,
+.builder-properties .builder-prop-fx-expr{padding-right:0}
+.builder-properties input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+.builder-properties select{
+  height:var(--prop-control-h);min-height:var(--prop-control-h);
+  max-height:var(--prop-control-h);box-sizing:border-box}
+.builder-properties .ant-select,.builder-properties .ant-select-selector,
+.builder-properties .ant-input-number,.builder-properties .ant-picker,
+.builder-properties .ant-input-affix-wrapper{
+  height:var(--prop-control-h)!important;
+  min-height:var(--prop-control-h)!important;box-sizing:border-box}
+.builder-properties .ant-select-selector .ant-select-selection-item,
+.builder-properties .ant-select-selector .ant-select-selection-placeholder{
+  line-height:30px}
+.builder-properties .builder-prop-segmented{
+  height:var(--prop-control-h);box-sizing:border-box;align-items:stretch}
+.builder-properties .builder-prop-segmented button{
+  height:28px;min-height:28px;max-height:28px;padding:0 8px;
+  display:inline-flex;align-items:center;justify-content:center}
+.builder-properties .ds-btn:not(.builder-prop-fx-btn):not(.builder-prop-reset):not(.builder-prop-tab):not(.builder-prop-section){
+  min-height:var(--prop-control-h);box-sizing:border-box}
+.builder-properties .builder-check-row,.builder-properties .builder-check{
+  min-height:var(--prop-control-h);align-items:center}
+.builder-properties .builder-check-row{padding-right:var(--prop-reserve)}
+.builder-properties .field>label,.builder-properties .ds-field>label{
+  font-size:11px;line-height:1.4;margin:0 0 3px}
+.builder-properties .builder-prop-segmented{width:100%;box-sizing:border-box}
+.builder-properties .builder-prop-segmented button{flex:1 1 0;min-width:0;white-space:nowrap}
+.builder-properties .builder-prop-segmented{width:100%!important}
+.builder-properties .field>input,.builder-properties .field>select,
+.builder-properties .field>textarea{width:100%!important;box-sizing:border-box}
+.ant-drawer input:not([type="checkbox"]):not([type="radio"]),.ant-modal input:not([type="checkbox"]):not([type="radio"]),
+.ant-drawer select,.ant-modal select{height:32px;min-height:32px;box-sizing:border-box}
+
+/* R81 button hover colors + contrast note (Appsmith/Figma style tab) */
+.flw-button-custom:hover{background:var(--flw-hover-bg,inherit)!important;color:var(--flw-hover-text,inherit)!important;border-color:var(--flw-hover-border,inherit)!important}
+.builder-contrast-warn{margin:6px 0 0;font-size:11.5px;color:#b3261e}
+.builder-contrast-ok{margin:6px 0 0;font-size:11.5px;color:var(--ds-text-muted)}
+
+/* R81 tooltip icon ? cạnh label */
+.builder-tooltip-icon{display:inline-flex;align-items:center;margin-left:5px;color:var(--ds-text-muted);cursor:help;vertical-align:-1px}
+.builder-tooltip-icon:hover{color:var(--ds-primary)}
+.builder-mock-row{display:inline-flex;align-items:center;align-self:flex-start}
+
+/* R94 a11y/perf: chữ phụ/placeholder/fx đạt AA trên trắng
+   (#6b6b6b 5,33:1, #757575 4,61:1 thay #8a8a8a/#b3b3b3);
+   danh sách dài bỏ qua render ngoài viewport. */
+.builder-prop-head-meta,.builder-properties .muted{color:#6b6b6b}
+.builder-properties input::placeholder,.builder-properties textarea::placeholder,
+input::placeholder,textarea::placeholder{color:#757575;opacity:1}
+.builder-properties .builder-prop-fx-btn,.builder-properties .builder-prop-reset,
+.builder-properties .builder-prop-gutter{color:#6b6b6b}
+.form-builder-root .builder-prop-section .builder-prop-chevron{color:#6b6b6b}
+.builder-palette-tile,.ant-table-tbody>tr{content-visibility:auto;contain-intrinsic-size:auto 40px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
+}
+
+/* R103 Application designer: app-first home, cards, template chips */
+.design-home-actions{gap:8px;flex-wrap:wrap}
+.design-app-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:8px 0 16px}
+.design-app-card{position:relative;border:1px solid var(--border);border-radius:12px;background:var(--ds-surface);overflow:hidden}
+.design-app-card:hover{border-color:var(--accent)}
+.design-app-card-main{display:flex;flex-direction:column;align-items:stretch;gap:8px;width:100%;padding:10px;text-align:left}
+.design-app-thumb{position:relative;display:block;height:84px;border-radius:8px;background:linear-gradient(135deg,hsl(var(--thumb-hue) 55% 92%),hsl(calc(var(--thumb-hue) + 40) 55% 84%));overflow:hidden}
+.design-app-thumb .thumb-bar{position:absolute;inset:0 0 auto 0;height:14px;background:hsl(var(--thumb-hue) 45% 45%)}
+.design-app-thumb .thumb-side{position:absolute;left:0;top:14px;bottom:0;width:26%;background:rgba(255,255,255,.55)}
+.design-app-thumb .thumb-line{position:absolute;left:32%;height:7px;border-radius:4px;background:rgba(255,255,255,.85)}
+.design-app-thumb .w70{top:30px;width:55%}.design-app-thumb .w50{top:46px;width:40%}
+.design-app-thumb b{position:absolute;right:10px;bottom:6px;font-size:22px;color:hsl(var(--thumb-hue) 45% 35%)}
+.design-app-card-actions{position:absolute;top:96px;right:6px;display:flex;gap:2px}
+.design-admin-label{margin-top:18px}
+.design-template-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.design-template-chip{border:1px solid var(--border);border-radius:999px;padding:4px 12px}
+.design-template-chip.active{border-color:var(--accent);color:var(--accent);font-weight:700}
+@media(max-width:900px){.design-app-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.design-app-cards{grid-template-columns:minmax(0,1fr)}}
+/* R103 shell properties: Figma style A collapsible groups */
+.wa-prop-group{border-top:1px solid var(--border,#e6e6e6);padding:6px 0}
+.wa-prop-group>summary{cursor:pointer;font-size:12.5px;font-weight:600;padding:6px 2px;list-style:none}
+.wa-prop-group>summary::-webkit-details-marker{display:none}
+.wa-prop-group>summary::after{content:'▾';float:right;color:var(--muted)}
+.wa-prop-group:not([open])>summary::after{content:'▸'}
+
+.wa-logo-img{height:34px;max-width:150px;width:auto;object-fit:contain;display:block;flex:0 0 auto}
+.wa-logo-preview{height:44px;max-width:180px;object-fit:contain;display:block;margin:6px 0}
+.wa-logo-remove{margin-top:6px}
+.wa-preview-content{overflow:auto}
+.wa-preview-target{background:var(--surface,#fff);border:1px solid var(--border,#e6e6e6);border-radius:12px;padding:16px;min-height:220px}
+.wa-preview-target iframe{height:52vh!important}
+.wa-preview-body.preset-left-top{flex-wrap:wrap;align-content:flex-start}
+.wa-preview-body.preset-left-top .wa-preview-topnav{flex:1 1 100%}
+.wa-preview-body.preset-left-top .wa-preview-sidebar{flex:0 0 240px!important;width:240px!important;max-height:calc(100% - 45px)}
+.wa-preview-body.preset-left-top .wa-preview-content{flex:1 1 320px;max-height:calc(100% - 45px)}
+
+/* R108 shell designer: device preview, appbar/sidebar props (Figma A),
+   app card thumbnail/version. */
+.wa-device-switch{display:inline-flex;gap:2px;margin-left:auto;padding:2px;border:1px solid var(--border,var(--ds-border-subtle));border-radius:999px}
+.wa-device-switch button{width:34px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+.wa-device-switch button.active{background:var(--ds-surface-muted,#f0f0f0);color:var(--text)}
+.wa-designer-canvas.device-tablet .wa-preview{max-width:820px;width:100%;margin:0 auto}
+.wa-designer-canvas.device-mobile .wa-preview{max-width:390px;width:100%;margin:0 auto;border-radius:24px}
+.wa-preview.device-mobile .wa-preview-body{flex-direction:column}
+.wa-preview.device-mobile .wa-preview-sidebar{width:auto!important;border-right:0;border-bottom:1px solid var(--border,var(--ds-border-subtle));display:flex;overflow-x:auto;overflow-y:hidden;padding:6px}
+.wa-preview.device-mobile .wa-preview-nav-item{white-space:nowrap}
+.wa-preview.device-mobile .wa-preview-header-item.search{min-width:0}
+.wa-preview.device-mobile .wa-preview-content{padding:14px}
+.wa-preview-header.sticky{position:sticky;top:0;z-index:5}
+.workspace-app-header.wa-sticky{position:sticky;top:0;z-index:20}
+.wa-preview-sidebar.collapsed .wa-nav-label,.wa-preview-sidebar.collapsed .wa-nav-kind{display:none}
+.wa-preview-sidebar.collapsed .wa-preview-nav-item{justify-content:center;padding-left:8px!important}
+.wa-preview.ungrouped .wa-preview-nav-item.type-menu,.wa-preview.ungrouped .wa-preview-nav-item.type-submenu{font-weight:400;margin-top:0}
+.wa-prop-group{border-top:1px solid var(--border,var(--ds-border-subtle));padding:10px 0 2px}
+.wa-prop-group>summary{cursor:pointer;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:2px 0 10px;list-style:none}
+.wa-prop-group>summary::-webkit-details-marker{display:none}
+.wa-prop-group .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;overflow-wrap:anywhere}
+.wa-segmented{flex-wrap:wrap;gap:4px}
+.wa-accent-row{align-items:center;gap:8px}
+.wa-accent-row input[type=color]{width:40px;height:30px;padding:0;border:1px solid var(--border,var(--ds-border-subtle));border-radius:8px;background:transparent;cursor:pointer}
+.design-app-thumb .thumb-bar{display:flex;align-items:center;gap:5px;padding:0 7px;box-sizing:border-box;color:#fff;font-style:normal}
+.design-app-thumb .thumb-bar em{font-style:normal;font-weight:700;font-size:9px;width:11px;height:11px;border-radius:3px;background:rgba(255,255,255,.9);color:hsl(var(--thumb-hue) 45% 35%);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+.design-app-thumb .thumb-bar u{text-decoration:none;font-size:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.design-app-thumb .thumb-bar s{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.75);margin-left:auto;flex:0 0 auto}
+.design-app-thumb .thumb-bar s+s{margin-left:0}
+.design-app-thumb .thumb-side{padding:7px 6px;box-sizing:border-box;display:flex;flex-direction:column;gap:5px}
+.design-app-thumb .thumb-side s{height:6px;border-radius:3px;background:rgba(0,0,0,.14)}
+.design-app-thumb .thumb-side s.on{background:hsl(var(--thumb-hue) 45% 45%)}
+.design-app-thumb .thumb-cards{position:absolute;left:32%;right:8%;top:62px;display:flex;gap:5px}
+.design-app-thumb .thumb-cards s{flex:1;height:14px;border-radius:4px;background:rgba(255,255,255,.75)}
+.design-app-thumb b{font-size:10px;font-weight:600}
+.design-app-version{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* R110 Work runtime alignment: ba cột cùng top/full viewport.
+   Detail trước sticky top:56 + empty flex:0/min-height:300 nên cao
+   hơn và ngắn hơn sidebar/list (top:72, 100dvh-88). */
+@media (min-width:901px){
+  .work-shell{align-items:stretch}
+  .work-sidebar-wrap,.work-listcol,.work-detailcol{
+    position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);box-sizing:border-box}
+  .work-columns{align-items:stretch}
+  .work-columns:has(.work-empty-detail){align-items:stretch}
+  .work-columns:has(.work-empty-detail) .work-listcol{
+    height:calc(100dvh - 88px);max-height:calc(100dvh - 88px)}
+  .work-detailcol{display:flex;flex-direction:column;min-height:0}
+  .work-detailcol>.card,.work-detailcol>section.card{
+    flex:1 1 auto;min-height:0}
+  .work-detailcol>.card.work-empty-detail{
+    flex:1 1 auto;min-height:0;align-items:center;justify-content:center}
+  .work-empty-detail .work-empty-state{
+    align-items:center;justify-content:center;text-align:center}
+}
+
+/* R115: detail phải cao bằng panel trái, appbar trên cùng cover app. */
+.workspace-app-layout.has-app-header .workspace-app-main{min-height:calc(100dvh - 136px)}
+.workspace-app-layout.has-app-header .workspace-app-page-card{min-height:calc(100dvh - 136px);box-sizing:border-box}
+.workspace-app-layout.wa-fullscreen .workspace-app-header{position:sticky;top:0;z-index:20}

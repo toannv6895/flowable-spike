@@ -74,7 +74,7 @@
           },
           {
             "id": "finOverviewAccountObject",
-            "type": "dataObjectSelect",
+            "type": "select",
             "span": 4,
             "label": {
               "vi": "Tài khoản (đối tượng dữ liệu)",
@@ -88,7 +88,7 @@
           },
           {
             "id": "finOverviewBankService",
-            "type": "serviceModelSelect",
+            "type": "select",
             "span": 4,
             "label": {
               "vi": "Tài khoản ngân hàng (dịch vụ)",
@@ -433,7 +433,7 @@
           },
           {
             "id": "finJournalPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ",
               "en": "Post"
@@ -470,7 +470,7 @@
           },
           {
             "id": "finJournalPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đảo bút toán",
               "en": "Reverse"
@@ -507,7 +507,7 @@
           },
           {
             "id": "finJournalPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo bút toán đảo",
               "en": "Create reversal"
@@ -992,7 +992,7 @@
           },
           {
             "id": "finPeriodPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Khoá sổ kỳ",
               "en": "Lock period"
@@ -1029,7 +1029,7 @@
           },
           {
             "id": "finPeriodPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Mở khoá kỳ",
               "en": "Unlock period"
@@ -1076,7 +1076,7 @@
           },
           {
             "id": "finPeriodPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đóng kỳ",
               "en": "Close period"
@@ -1504,7 +1504,7 @@
           },
           {
             "id": "finArAllocationPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ phân bổ",
               "en": "Reverse allocation"
@@ -1736,7 +1736,7 @@
           },
           {
             "id": "finApAllocationPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ phân bổ",
               "en": "Reverse allocation"
@@ -1968,7 +1968,7 @@
           },
           {
             "id": "finOffsetPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Áp dụng bù trừ",
               "en": "Apply offset"
@@ -2005,7 +2005,7 @@
           },
           {
             "id": "finOffsetPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ bù trừ",
               "en": "Reverse offset"
@@ -2247,7 +2247,7 @@
           },
           {
             "id": "finBankStatementPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Chốt đối chiếu",
               "en": "Complete reconciliation"
@@ -2284,7 +2284,7 @@
           },
           {
             "id": "finBankStatementPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Mở lại đối chiếu",
               "en": "Reopen"

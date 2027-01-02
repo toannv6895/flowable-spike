@@ -390,6 +390,21 @@ public class PageDataService implements PageData {
     }
 
     private JsonNode datasourceOf(JsonNode component) {
+        // R87: datatable authored with query.source=record
+        // (plus legacy pageDatasource dataObject key) must read
+        // through query-table RecordStore, not dataObject
+        // definitions — otherwise runtime 404s and table
+        // search never filters real rows.
+        JsonNode componentQuery = component == null ? null
+                : component.get(PageFields.QUERY);
+        if (componentQuery != null && componentQuery.isObject()
+                && "record".equals(text(componentQuery, "source"))) {
+            ObjectNode datasource = objectMapper.createObjectNode();
+            datasource.put(PageFields.TYPE, DatasourceTypes.QUERY);
+            datasource.set(PageFields.QUERY,
+                    componentQuery.deepCopy());
+            return datasource;
+        }
         JsonNode datasource = component == null ? null
                 : component.get(PageFields.PAGE_DATASOURCE);
         if (datasource == null || datasource.isNull()) {

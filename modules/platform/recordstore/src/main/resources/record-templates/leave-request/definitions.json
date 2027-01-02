@@ -193,7 +193,7 @@
               "typeKey": "leave_request"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -234,7 +234,7 @@
               "typeKey": "leave_request"
             },
             "span": 4,
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -501,14 +501,20 @@
               "en": "Reason",
               "vi": "Lý do"
             },
-            "type": "textarea",
+            "type": "text",
             "valueSource": {
               "field": "reason",
               "kind": "recordField",
               "recordIdVariable": "recordId",
               "typeKey": "leave_request"
             },
-            "variable": "reason"
+            "variable": "reason",
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
+            }
           },
           {
             "actionKey": "approve_leave",
@@ -671,7 +677,7 @@
               "recordIdVariable": "recordId",
               "typeKey": "employee"
             },
-            "type": "actionButton",
+            "type": "button",
             "variant": "primary"
           },
           {
@@ -836,7 +842,7 @@
           },
           {
             "id": "advanceApprove",
-            "type": "actionButton",
+            "type": "button",
             "actionKey": "approve_salary_advance",
             "span": 4,
             "variant": "primary",
@@ -867,7 +873,7 @@
           },
           {
             "id": "advancePay",
-            "type": "actionButton",
+            "type": "button",
             "actionKey": "pay_salary_advance",
             "span": 4,
             "variant": "default",
@@ -898,7 +904,7 @@
           },
           {
             "id": "advanceSettle",
-            "type": "actionButton",
+            "type": "button",
             "actionKey": "settle_salary_advance",
             "span": 4,
             "variant": "default",
@@ -929,7 +935,7 @@
           },
           {
             "id": "advanceCancel",
-            "type": "actionButton",
+            "type": "button",
             "actionKey": "cancel_salary_advance",
             "span": 4,
             "variant": "default",
@@ -1055,7 +1061,7 @@
               "vi": "Lý do",
               "en": "Reason"
             },
-            "type": "textarea",
+            "type": "text",
             "span": 12,
             "required": false,
             "variable": "reason",
@@ -1064,6 +1070,12 @@
               "kind": "recordField",
               "recordIdVariable": "recordId",
               "typeKey": "salary_advance"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {

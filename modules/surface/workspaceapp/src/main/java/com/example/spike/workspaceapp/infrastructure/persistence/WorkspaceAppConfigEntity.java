@@ -51,6 +51,11 @@ public class WorkspaceAppConfigEntity {
     /** appAccess additive (V67); null ở bản ghi cũ = suy từ legacy. */
     @Column(name = "access_json", length = 100000)
     private String accessJson;
+    /** R109 logo backend (V84); null = chua upload, shell dung inline. */
+    @Column(name = "logo_data_uri", length = 700000)
+    private String logoDataUri;
+    @Column(name = "logo_content_type", length = 64)
+    private String logoContentType;
     @Column(nullable = false)
     private int version;
     @Column(name = "updated_at", nullable = false)
@@ -135,6 +140,18 @@ public class WorkspaceAppConfigEntity {
     public String getPagesJson() { return pagesJson; }
     public String getLayoutJson() { return layoutJson; }
     public String getAccessJson() { return accessJson; }
+    public String getLogoDataUri() { return logoDataUri; }
+    public String getLogoContentType() { return logoContentType; }
+
+    /** R109: ghi logo da validate, tang version nhu update config. */
+    public void updateLogo(String logoDataUri, String logoContentType,
+                           Instant now) {
+        this.logoDataUri = logoDataUri;
+        this.logoContentType = logoContentType;
+        this.version += 1;
+        this.updatedAt = now;
+    }
+
     public int getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

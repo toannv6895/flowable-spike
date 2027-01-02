@@ -49,7 +49,10 @@ import {
   WorkInstance,
   WorkTask,
 } from './normalize';
-import { FormSchema, PageSchema, UnifiedPageSchema } from './schema';
+import {
+  FormSchema, PageSchema, serializeComponentsForBackend,
+  UnifiedPageSchema,
+} from './schema';
 import { legacyPageToUnified } from './pageUnify';
 
 // Client HTTP cho Form/Work/Page/Identity: gắn identity header như api
@@ -329,14 +332,19 @@ export const workApi = {
   validateFormDefinition: (identity: Identity, schema: FormSchema) =>
     requestJson<unknown>(identity, formValidateUrl(schema.key), {
       method: 'POST',
-      body: JSON.stringify(schema),
+      body: JSON.stringify({
+        ...schema,
+        components: serializeComponentsForBackend(schema.components),
+      }),
     }),
 
   deployFormDefinition: (identity: Identity, schema: FormSchema) =>
     requestJson<unknown>(identity, formDefinitionUrl(schema.key), {
       method: 'PUT',
       body: JSON.stringify({
-        ...schema, expectedVersion: schema.version ?? 0,
+        ...schema,
+        components: serializeComponentsForBackend(schema.components),
+        expectedVersion: schema.version ?? 0,
       }),
     }),
 
@@ -859,7 +867,11 @@ export function defaultTemplateModelInput(
 export function unifiedPagePayload(
   page: PageSchema | UnifiedPageSchema,
 ): UnifiedPageSchema {
-  return 'modelType' in page && page.modelType === 'page'
+  const unified = 'modelType' in page && page.modelType === 'page'
     ? { ...page, outcomes: [] }
     : legacyPageToUnified(page as PageSchema);
+  return {
+    ...unified,
+    components: serializeComponentsForBackend(unified.components),
+  };
 }

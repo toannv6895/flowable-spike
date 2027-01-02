@@ -318,7 +318,7 @@
           },
           {
             "id": "caseIntakePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Phân loại",
               "en": "Triage"
@@ -367,7 +367,7 @@
           },
           {
             "id": "caseIntakePageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Escalation",
               "en": "Escalate"
@@ -680,7 +680,7 @@
           },
           {
             "id": "caseWorkPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Bắt đầu",
               "en": "Start"
@@ -711,7 +711,7 @@
           },
           {
             "id": "caseWorkPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Chờ người yêu cầu",
               "en": "Wait"
@@ -742,7 +742,7 @@
           },
           {
             "id": "caseWorkPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tiếp tục",
               "en": "Resume"
@@ -773,7 +773,7 @@
           },
           {
             "id": "caseWorkPageAction3",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đã giải quyết",
               "en": "Resolve"
@@ -814,7 +814,7 @@
           },
           {
             "id": "caseWorkPageAction4",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đóng",
               "en": "Close"
@@ -845,7 +845,7 @@
           },
           {
             "id": "caseWorkPageAction5",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Mở lại",
               "en": "Reopen"
@@ -886,7 +886,7 @@
           },
           {
             "id": "caseWorkPageAction6",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Liên kết quy trình",
               "en": "Process link"
@@ -1157,7 +1157,7 @@
           },
           {
             "id": "caseTaskPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Hoàn thành",
               "en": "Complete"
@@ -1865,7 +1865,7 @@
           },
           {
             "id": "caseCsatPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xem xét",
               "en": "Review"
@@ -2319,7 +2319,7 @@
           },
           {
             "id": "caseForm_description",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Mô tả",
               "en": "Description"
@@ -2331,6 +2331,12 @@
               "typeKey": "caseops_case",
               "recordIdVariable": "recordId",
               "field": "description"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {

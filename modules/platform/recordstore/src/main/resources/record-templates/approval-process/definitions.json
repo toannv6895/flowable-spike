@@ -304,7 +304,7 @@
           },
           {
             "id": "apprInboxPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Quản lý duyệt",
               "en": "Manager approve"
@@ -335,7 +335,7 @@
           },
           {
             "id": "apprInboxPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tài chính duyệt",
               "en": "Finance approve"
@@ -366,7 +366,7 @@
           },
           {
             "id": "apprInboxPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Giám đốc duyệt",
               "en": "Director approve"
@@ -397,7 +397,7 @@
           },
           {
             "id": "apprInboxPageAction3",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Trả lại bổ sung",
               "en": "Return"
@@ -438,7 +438,7 @@
           },
           {
             "id": "apprInboxPageAction4",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gán duyệt thay",
               "en": "Delegate"
@@ -737,7 +737,7 @@
           },
           {
             "id": "apprMyRequestPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Gửi duyệt",
               "en": "Submit"
@@ -1307,7 +1307,7 @@
           },
           {
             "id": "apprReviewPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Đạt",
               "en": "Approve"
@@ -1512,7 +1512,7 @@
           },
           {
             "id": "apprRequestForm_amount",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Số tiền",
               "en": "Amount"
@@ -1524,7 +1524,8 @@
               "typeKey": "appr_request",
               "recordIdVariable": "recordId",
               "field": "amount"
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "apprRequestForm_riskLevel",
@@ -1603,7 +1604,7 @@
           },
           {
             "id": "apprRequestForm_description",
-            "type": "textarea",
+            "type": "text",
             "label": {
               "vi": "Nội dung",
               "en": "Description"
@@ -1615,6 +1616,12 @@
               "typeKey": "appr_request",
               "recordIdVariable": "recordId",
               "field": "description"
+            },
+            "textConfig": {
+              "multiline": true,
+              "rows": 4,
+              "autoGrow": true,
+              "showCount": true
             }
           },
           {

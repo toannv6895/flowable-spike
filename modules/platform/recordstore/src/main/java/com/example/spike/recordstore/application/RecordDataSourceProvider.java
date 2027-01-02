@@ -349,7 +349,8 @@ public class RecordDataSourceProvider implements DataSourceProvider {
             case RANGE -> RecordQuery.FilterOp.RANGE;
             case CONTAINS -> RecordQuery.FilterOp.CONTAINS;
             case STARTS_WITH -> RecordQuery.FilterOp.STARTS_WITH;
-            case NOT_IN, ENDS_WITH -> throw new DataSourceException(
+            case ENDS_WITH -> RecordQuery.FilterOp.ENDS_WITH;
+            case NOT_IN -> throw new DataSourceException(
                     ErrorCodes.OPERATOR_NOT_ALLOWED, 400,
                     "Operator is not supported for record pushdown: "
                             + comparison.op());

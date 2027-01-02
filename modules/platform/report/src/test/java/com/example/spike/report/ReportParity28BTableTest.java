@@ -459,6 +459,93 @@ class ReportParity28BTableTest {
                 "unknown function must fail closed");
     }
 
+    @Test
+    void conditionalStylesApprovedGreenRejectedRedFooterBottom()
+            throws Exception {
+        Map<String, Object> def = baseDef("r87-cond-multi");
+        Map<String, Object> status = col("itemName",
+                "Trạng thái", 70, Map.of());
+        status.put("conditionalStyles", List.of(
+                Map.of("expression", Map.of("kind", "BINARY",
+                        "operator", "EQ", "args", List.of(
+                                fld("itemName"),
+                                Map.of("kind", "LITERAL",
+                                        "value", "APPROVED"))),
+                        "style", Map.of(
+                                "backgroundColor", "#E6F4EA",
+                                "color", "#137333",
+                                "bold", true)),
+                Map.of("expression", Map.of("kind", "BINARY",
+                        "operator", "EQ", "args", List.of(
+                                fld("itemName"),
+                                Map.of("kind", "LITERAL",
+                                        "value", "REJECTED"))),
+                        "style", Map.of(
+                                "backgroundColor", "#FCE8E6",
+                                "color", "#B3261E",
+                                "bold", true))));
+        Map<String, Object> t = tableEl("bang", List.of(status,
+                col("amount", "Số tiền", 50, moneyFooter())),
+                "TỔNG");
+        spec(t).put("style", Map.of(
+                "headerBackgroundColor", "#0f766e",
+                "headerColor", "#ffffff",
+                "borderPreset", "GRID", "zebra", true));
+        def.put("bands", List.of(titleBand(),
+                band("detail", "DETAIL", null, 6, List.of(t)),
+                band("pageFooter", "PAGE_FOOTER", null, 8,
+                        List.of(el("foot", "TEXT", 0, 1, 80, 6,
+                                Map.of("text",
+                                        "R87 — Trang")),
+                                el("pageNo", "PAGE_NUMBER",
+                                        150, 1, 25, 6,
+                                        Map.of())))));
+        assertTrue(validator.validate(def).isEmpty(),
+                () -> validator.validate(def).toString());
+        List<Map<String, Object>> rows = new ArrayList<>();
+        rows.add(row("APPROVED", "100000"));
+        rows.add(row("REJECTED", "200000"));
+        for (int i = 0; i < 80; i++) {
+            rows.add(row(i % 2 == 0 ? "APPROVED" : "REJECTED",
+                    "1000"));
+        }
+        JasperPrint print = renderer.fill(def, rows, Map.of(),
+                Set.of(), Map.of());
+        assertTrue(print.getPages().size() >= 2,
+                "multi-page no group");
+        Map<String, java.awt.Color> bg = new LinkedHashMap<>();
+        Map<String, java.awt.Color> fg = new LinkedHashMap<>();
+        for (JRPrintText text : pageTexts(print, 0)) {
+            String value = text.getFullText() == null ? ""
+                    : text.getFullText().trim();
+            if ((value.equals("APPROVED")
+                    || value.equals("REJECTED"))
+                    && !bg.containsKey(value)) {
+                bg.put(value, text.getBackcolor());
+                fg.put(value, text.getForecolor());
+            }
+            if (value.equals("Trạng thái")) {
+                assertEquals(15, text.getBackcolor().getRed());
+                assertEquals(118, text.getBackcolor().getGreen());
+            }
+        }
+        assertEquals(230, bg.get("APPROVED").getRed());
+        assertEquals(244, bg.get("APPROVED").getGreen());
+        assertEquals(19, fg.get("APPROVED").getRed());
+        assertEquals(252, bg.get("REJECTED").getRed());
+        assertEquals(179, fg.get("REJECTED").getRed());
+        for (int page = 0; page < print.getPages().size();
+                page++) {
+            boolean footerBottom = pageTexts(print, page).stream()
+                    .anyMatch(text -> text.getFullText() != null
+                            && text.getFullText()
+                                    .contains("R87 — Trang")
+                            && text.getY() > 760);
+            assertTrue(footerBottom,
+                    "footer bottom page " + page);
+        }
+    }
+
     // ---------------- 5 tokenPolicy ----------------
 
     @Test

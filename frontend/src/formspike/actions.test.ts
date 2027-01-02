@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { FormAction, FormComponent } from './schema';
 import {
   applyDefaultValues, componentActions, computeComputedValues,
-  detailActionScope, hasButtonPermission, isDetailActionComponent,
-  OnChangeGuard, runActionChain, safeNavigationUrl,
+  todayInUserTimezone,
+  detailActionScope, formatContextParams, hasButtonPermission,
+  isDetailActionComponent, isDuplicateOutcomeButton,
+  isLegacyMenuTargetKind, OnChangeGuard, parseContextParams,
+  runActionChain, safeNavigationUrl,
 } from './actions';
 
 describe('componentActions legacy compatibility', () => {
@@ -40,6 +43,42 @@ describe('componentActions legacy compatibility', () => {
     })).toEqual([{ kind: 'event', channelKey: 'ch', eventKey: 'ev' }]);
     expect(componentActions({ id: 'b5', type: 'button', label: 'Plain' }))
       .toEqual([]);
+  });
+});
+
+describe('isDuplicateOutcomeButton (R98 duplicate Gửi ticket)', () => {
+  const outcomes = [
+    { value: 'create', primary: true, label: { vi: 'Gửi ticket', en: 'Send ticket' } },
+    { value: 'cancel', ignoreValidation: true, label: { vi: 'Huỷ', en: 'Cancel' } },
+  ];
+
+  it('plain canvas button matching outcome label is duplicate', () => {
+    expect(isDuplicateOutcomeButton(
+      { id: 'f7', type: 'button', label: { vi: 'Gửi ticket', en: 'Send ticket' } },
+      outcomes)).toBe(true);
+    expect(isDuplicateOutcomeButton(
+      { id: 'f8', type: 'button', label: ' send ticket ' }, outcomes)).toBe(true);
+  });
+
+  it('button with its own action is kept', () => {
+    expect(isDuplicateOutcomeButton({
+      id: 'b1', type: 'button', label: 'Gửi ticket',
+      actions: [{ kind: 'assign', targetVariable: 'x', expression: "'1'" }],
+    }, outcomes)).toBe(false);
+    expect(isDuplicateOutcomeButton({
+      id: 'b2', type: 'button', label: 'Gửi ticket',
+      onClick: [{ kind: 'assign', targetVariable: 'x', expression: "'1'" }],
+    }, outcomes)).toBe(false);
+  });
+
+  it('different label, no outcomes, or non-button is kept', () => {
+    expect(isDuplicateOutcomeButton(
+      { id: 'b3', type: 'button', label: 'Tính SLA' }, outcomes)).toBe(false);
+    expect(isDuplicateOutcomeButton(
+      { id: 'b4', type: 'button', label: 'Gửi ticket' }, [])).toBe(false);
+    expect(isDuplicateOutcomeButton(
+      { id: 'b5', type: 'actionButton', label: 'Gửi ticket' },
+      outcomes)).toBe(false);
   });
 });
 
@@ -128,6 +167,23 @@ describe('defaultValue / computed', () => {
       computed: 'total + 10' },
   ];
 
+  it('R120 date defaultToday = hôm nay theo timezone user', () => {
+    // 2027-01-02T17:30Z = 2027-01-03 00:30 ở Asia/Ho_Chi_Minh,
+    // vẫn 2027-01-02 ở UTC — không dùng ngày UTC.
+    const now = new Date('2027-01-02T17:30:00Z');
+    expect(todayInUserTimezone(now, 'Asia/Ho_Chi_Minh'))
+      .toBe('2027-01-03');
+    expect(todayInUserTimezone(now, 'UTC')).toBe('2027-01-02');
+    const filled = applyDefaultValues([
+      { id: 'd1', type: 'date', label: 'Ngày', variable: 'd1',
+        defaultToday: true },
+      { id: 'd2', type: 'date', label: 'Hạn', variable: 'd2',
+        defaultToday: true },
+    ], { d2: '2027-02-01' });
+    expect(filled.d1).toBe(todayInUserTimezone());
+    expect(filled.d2).toBe('2027-02-01');
+  });
+
   it('defaults only fill missing values, {{expr}} keeps type', () => {
     const filled = applyDefaultValues(components,
       { qty: 2, channel: 'branch' },
@@ -177,5 +233,55 @@ describe('wave2 form-page adv-4: masterDetail detail action', () => {
     expect(form).toEqual({ amount: 10, channel: 'branch' });
     expect(detailActionScope(form, null)).toEqual(form);
     expect(detailActionScope(form, undefined)).toEqual(form);
+  });
+});
+
+describe('R54 action chaining onSuccess/onFailure', () => {
+  it('onSuccess chạy sau, onFailure xử lý lỗi rồi chuỗi tiếp tục', async () => {
+    const ran: string[] = [];
+    const result = await runActionChain([
+      { kind: 'assign', targetVariable: 'a', expression: '1',
+        onSuccess: [{ kind: 'assign', targetVariable: 'b', expression: '2' }] },
+      { kind: 'service', serviceKey: 's', operationKey: 'op',
+        onFailure: [{ kind: 'assign', targetVariable: 'c', expression: '3' }] },
+      { kind: 'assign', targetVariable: 'd', expression: '4' },
+    ], async (action) => {
+      ran.push(action.targetVariable ?? action.kind);
+      if (action.kind === 'service') throw new Error('service down');
+      return action.targetVariable;
+    });
+    expect(ran).toEqual(['a', 'b', 'service', 'c', 'd']);
+    expect(result.error).toBeUndefined();
+    expect(result.completed).toBe(3);
+  });
+  it('không onFailure thì lỗi dừng chuỗi như cũ', async () => {
+    const result = await runActionChain([
+      { kind: 'service', serviceKey: 's', operationKey: 'op' },
+      { kind: 'assign', targetVariable: 'd', expression: '4' },
+    ], async () => { throw new Error('down'); });
+    expect(result.error).toBe('down');
+    expect(result.completed).toBe(0);
+  });
+});
+
+describe('R107 openForm/exportReport context params', () => {
+  it('parses record/branch/status context with templates', () => {
+    expect(parseContextParams(
+      'recordId={{recordId}}, branch={{branch}}, status=APPROVED',
+    )).toEqual({
+      recordId: '{{recordId}}', branch: '{{branch}}', status: 'APPROVED',
+    });
+  });
+  it('drops malformed entries and round-trips', () => {
+    expect(parseContextParams('nope, =x, 1bad=y')).toBeUndefined();
+    const params = { recordId: '{{id}}', branch: 'HN' };
+    expect(parseContextParams(formatContextParams(params))).toEqual(params);
+    expect(formatContextParams(undefined)).toBe('');
+  });
+  it('form/report menu targets are legacy, page is not', () => {
+    expect(isLegacyMenuTargetKind('form')).toBe(true);
+    expect(isLegacyMenuTargetKind('report')).toBe(true);
+    expect(isLegacyMenuTargetKind('page')).toBe(false);
+    expect(isLegacyMenuTargetKind(null)).toBe(false);
   });
 });

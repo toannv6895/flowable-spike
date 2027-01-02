@@ -450,3 +450,16 @@ export function resolveRowLock(
 }
 
 export type { GridCellType };
+
+/** R123 sắp xếp lại dòng (kéo thả grip / Alt+↑↓): chuyển dòng
+ *  from -> to, giữ nguyên object dòng (binding/fill không đổi). */
+export function moveGridRow<T extends GridRow>(
+  rows: readonly T[], from: number, to: number,
+): T[] {
+  if (from === to || from < 0 || to < 0
+    || from >= rows.length || to >= rows.length) return [...rows];
+  const next = [...rows];
+  const [row] = next.splice(from, 1);
+  next.splice(to, 0, row);
+  return next;
+}

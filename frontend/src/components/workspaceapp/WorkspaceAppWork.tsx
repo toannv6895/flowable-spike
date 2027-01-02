@@ -25,7 +25,7 @@ import {
   parseReportDefinition, renderReport,
 } from '../../reportdesigner/reportApi';
 import {
-  Locale, LocalizedText, resolveLabel, UnifiedPageSchema,
+  FormSchema, Locale, LocalizedText, resolveLabel, UnifiedPageSchema,
 } from '../../formspike/schema';
 import { AntdFormView } from '../AntdFormView';
 import { EditorLoading, IconBtn, toastError } from '../ui';
@@ -120,9 +120,14 @@ export interface ShellItem {
   type: ShellHeaderItemType;
   label?: LocalizedText;
   icon?: string;
+  logoUrl?: string | null;
   action?: ShellActionInput;
   badge?: LocalizedText | number;
   hidden?: boolean;
+  /** R109: header item theo nhóm/quyền như nav (server lọc, client
+   *  lọc thêm khi shell chưa qua server, vd preview/mock). */
+  accessGroups?: string[];
+  accessPermissions?: string[];
   path?: string;
   targetKind?: string;
   targetKey?: string;
@@ -143,17 +148,33 @@ export interface ShellNavNode {
   binding?: { mode?: string; fallback?: ShellTargetRef | null } | null;
   badge?: LocalizedText | number;
   hidden?: boolean;
+  /** R107: ẩn menu theo nhóm/quyền (server enforce, client lọc thêm). */
+  accessGroups?: string[];
+  accessPermissions?: string[];
   action?: ShellActionInput;
   children?: ShellNavNode[];
 }
 
 export type ShellNavigationMode = 'menu' | 'treeButtons';
 
+export interface ShellAppearance {
+  appbarSticky: boolean;
+  accentColor: string | null;
+  sidebarCollapsible: boolean;
+  sidebarShowIcons: boolean;
+  sidebarShowBadges: boolean;
+  sidebarGrouped: boolean;
+}
+export const DEFAULT_SHELL_APPEARANCE: ShellAppearance = {
+  appbarSticky: true, accentColor: null, sidebarCollapsible: true,
+  sidebarShowIcons: true, sidebarShowBadges: true, sidebarGrouped: true,
+};
 export interface WorkspaceShellLayout {
   version: 1;
   header: ShellItem[];
   navigation: ShellNavNode[];
   navigationMode: ShellNavigationMode;
+  appearance: ShellAppearance;
 }
 
 export interface ShellButtonItem {
@@ -276,14 +297,32 @@ function parseShellItem(
     type: type as ShellHeaderItemType,
     label: labelOrUndefined(raw.label),
     icon: textOrUndefined(raw.icon),
+    // R108: logo thật phải qua parser (trước đây bị làm mất).
+    logoUrl: (() => {
+      const url = textOrUndefined(raw.logoUrl);
+      // R109: logo lưu backend trả đường dẫn runtime tương đối.
+      return url && (url.startsWith('data:image/')
+        || url.startsWith('https://')
+        || /^\/api\/workspace-apps\/[A-Za-z0-9._~-]+\/logo$/
+          .test(url)) ? url : undefined;
+    })(),
     action: actionOrUndefined(raw.action),
     badge: badgeOrUndefined(raw.badge),
     hidden: raw.hidden === true,
+    accessGroups: stringListOrUndefined(raw.accessGroups),
+    accessPermissions: stringListOrUndefined(raw.accessPermissions),
     path: textOrUndefined(raw.path),
     targetKind: textOrUndefined(raw.targetKind),
     targetKey: textOrUndefined(raw.targetKey),
     children: children && children.length ? children : undefined,
   };
+}
+
+function stringListOrUndefined(raw: unknown): string[] | undefined {
+  return Array.isArray(raw)
+    ? raw.filter((g): g is string =>
+      typeof g === 'string' && g.trim().length > 0)
+    : undefined;
 }
 
 function parseShellNavNode(
@@ -314,6 +353,14 @@ function parseShellNavNode(
     binding: parseShellBinding(raw.binding),
     badge: badgeOrUndefined(raw.badge),
     hidden: raw.hidden === true,
+    accessGroups: Array.isArray(raw.accessGroups)
+      ? raw.accessGroups.filter(
+        (g): g is string => typeof g === 'string' && g.trim().length > 0)
+      : undefined,
+    accessPermissions: Array.isArray(raw.accessPermissions)
+      ? raw.accessPermissions.filter(
+        (g): g is string => typeof g === 'string' && g.trim().length > 0)
+      : undefined,
     action: actionOrUndefined(raw.action),
     children: children && children.length ? children : undefined,
   };
@@ -348,10 +395,26 @@ export function parseWorkspaceShell(
   // Shell rỗng cả hai vùng coi như chưa cấu hình: giữ menu/header cũ
   // thay vì làm mất điều hướng của app chưa thiết kế shell.
   if (!header.length && !navigation.length) return null;
+  const apRaw = isRecord(raw.appearance) ? raw.appearance : {};
+  const bool = (v: unknown, d: boolean) =>
+    (typeof v === 'boolean' ? v : d);
+  const d = DEFAULT_SHELL_APPEARANCE;
   return {
     version: 1, header, navigation,
     navigationMode: raw.navigationMode === 'treeButtons'
       ? 'treeButtons' : 'menu',
+    appearance: {
+      appbarSticky: bool(apRaw.appbarSticky, d.appbarSticky),
+      accentColor: typeof apRaw.accentColor === 'string'
+        && /^#[0-9a-fA-F]{6}$/.test(apRaw.accentColor)
+        ? apRaw.accentColor.toLowerCase() : null,
+      sidebarCollapsible: bool(
+        apRaw.sidebarCollapsible, d.sidebarCollapsible),
+      sidebarShowIcons: bool(apRaw.sidebarShowIcons, d.sidebarShowIcons),
+      sidebarShowBadges: bool(
+        apRaw.sidebarShowBadges, d.sidebarShowBadges),
+      sidebarGrouped: bool(apRaw.sidebarGrouped, d.sidebarGrouped),
+    },
   };
 }
 
@@ -410,11 +473,32 @@ export function shellBadgeText(
 
 /** Header items hiện được: bỏ hidden; toolbar có con nhưng con ẩn hết
  *  thì bỏ luôn (không hồi sinh nút mặc định trái ý người thiết kế). */
-export function visibleShellHeaderItems(items: ShellItem[]): ShellItem[] {
+/**
+ * R109 khớp WorkspaceAppAccessPolicy.canSeeShellAccess (backend):
+ * accessGroups VÀ accessPermissions đều phải khớp claim groups của
+ * user khi khai báo; rỗng = không giới hạn thêm. Server vẫn là nơi
+ * enforce chính (filterShell + pagePathAllowed đóng deep-link).
+ */
+export function canSeeShellAccess(
+  accessGroups: string[] | undefined,
+  accessPermissions: string[] | undefined,
+  userGroups: string[] | undefined,
+): boolean {
+  if (!userGroups) return true;
+  const ok = (list?: string[]) => !list?.length
+    || list.some((g) => userGroups.includes(g));
+  return ok(accessGroups) && ok(accessPermissions);
+}
+
+export function visibleShellHeaderItems(
+  items: ShellItem[], userGroups?: string[],
+): ShellItem[] {
   return items.flatMap((item) => {
     if (item.hidden) return [];
+    if (!canSeeShellAccess(item.accessGroups,
+      item.accessPermissions, userGroups)) return [];
     if (item.type === 'toolbar' && item.children?.length) {
-      const children = visibleShellHeaderItems(item.children);
+      const children = visibleShellHeaderItems(item.children, userGroups);
       return children.length ? [{ ...item, children }] : [];
     }
     return [item];
@@ -428,12 +512,16 @@ function shellNodeHasTarget(node: ShellNavNode): boolean {
 
 /** Cây navigation hiện được: bỏ hidden, bỏ nhóm rỗng không đích,
  *  gộp divider trùng/ở đầu-cuối mỗi cấp. */
-export function pruneShellNavigation(nodes: ShellNavNode[]): ShellNavNode[] {
+export function pruneShellNavigation(
+  nodes: ShellNavNode[], userGroups?: string[],
+): ShellNavNode[] {
   const pruned = nodes.flatMap((node) => {
     if (node.hidden) return [];
+    if (!canSeeShellAccess(node.accessGroups,
+      node.accessPermissions, userGroups)) return [];
     if (node.type === 'divider') return [node];
     const children = node.children
-      ? pruneShellNavigation(node.children) : undefined;
+      ? pruneShellNavigation(node.children, userGroups) : undefined;
     if ((node.type === 'menu' || node.type === 'submenu')
       && !children?.length && !shellNodeHasTarget(node)) return [];
     return [{ ...node, children: children?.length ? children : undefined }];
@@ -452,8 +540,9 @@ function foldShellText(value: string): string {
  *  khớp, bỏ divider khi đang lọc. Query rỗng -> cây đã prune. */
 export function filterShellNavigation(
   nodes: ShellNavNode[], query: string, locale: Locale,
+  userGroups?: string[],
 ): ShellNavNode[] {
-  const visible = pruneShellNavigation(nodes);
+  const visible = pruneShellNavigation(nodes, userGroups);
   const needle = foldShellText(query.trim());
   if (!needle) return visible;
   const walk = (list: ShellNavNode[]): ShellNavNode[] => list.flatMap((node) => {
@@ -705,7 +794,7 @@ function shellIconKey(icon: string | undefined): string {
 type PlaceholderState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'form'; schema: UnifiedPageSchema }
+  | { status: 'form'; schema: FormSchema }
   | { status: 'report'; url: string }
   | { status: 'rows'; columns: string[]; rows: string[][]; total: number }
   | { status: 'action'; message: string };
@@ -718,10 +807,15 @@ export async function loadPlaceholder(
     const definition = await workApi.getFormDefinition(
       identity, targetKey);
     const form = normalizeFormDefinition(definition, targetKey);
-    const schema = form
+    const base = form
       ? normalizeUnifiedPageDefinition(form, targetKey) : null;
-    if (!schema) throw new Error('form definition empty');
-    return { status: 'form', schema };
+    if (!base || !form) throw new Error('form definition empty');
+    // Giữ outcomes/modelType form để runtime có nút Gửi thật.
+    const schema = { ...base, modelType: 'form' as const,
+      outcomes: form.outcomes?.length ? form.outcomes
+        : [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' },
+            primary: true }] };
+    return { status: 'form', schema: schema as FormSchema };
   }
   if (kind === 'report') {
     const model = await designApi.getModel(identity, targetKey, 'report');
@@ -986,6 +1080,22 @@ export function WorkspaceAppWork(props: {
     if (shellPrevRouteKey.current !== shellRouteKey) {
       shellPrevRouteKey.current = shellRouteKey;
       setShellDestination(null);
+      // R106: click Form/Report trong Work sidebar -> vào Page đầu
+      // của app rồi mở đúng destination (form/report là action).
+      try {
+        const raw = sessionStorage.getItem('waPendingDestination');
+        if (raw && route) {
+          const pending = JSON.parse(raw) as {appUrl?:string;targetKind?:string;targetKey?:string;label?:string};
+          if (pending.appUrl === route.appUrl && pending.targetKey) {
+            sessionStorage.removeItem('waPendingDestination');
+            setShellDestination({
+              kind: 'placeholder', label: pending.label ?? pending.targetKey,
+              targetKind: pending.targetKind, targetKey: pending.targetKey,
+              sourceKey: `work-sidebar-${pending.targetKind}-${pending.targetKey}`,
+            } as ShellDestination & { sourceKey: string });
+          }
+        }
+      } catch { /* pending hỏng thì bỏ qua */ }
     }
     const appUrl = route?.appUrl ?? '';
     if (shellPrevAppUrl.current !== appUrl) {
@@ -1016,7 +1126,7 @@ export function WorkspaceAppWork(props: {
   // Homepage: only when Work opens without any hash route.
   useEffect(() => {
     const key = `${identity.tenant}/${identity.user}`;
-    if (!list || route || window.location.hash || homepageChecked.current === key) {
+    if (!list || route || (window.location.hash && !(props.fullScreen && window.location.hash === WORK_HASH)) || homepageChecked.current === key) {
       return;
     }
     homepageChecked.current = key;
@@ -1052,7 +1162,7 @@ export function WorkspaceAppWork(props: {
       .then((loaded) => {
         if (cancelled) return;
         setResolved(loaded);
-        setPage(normalizeUnifiedPageDefinition(loaded.definition, loaded.page.pageKey));
+        setPage(normalizeUnifiedPageDefinition(loaded.definition, loaded.page?.pageKey ?? route.pageUrl));
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -1150,9 +1260,17 @@ export function WorkspaceAppWork(props: {
   const rawLayout = resolved?.app.layout ?? currentApp?.layout;
   const shell = route ? parseWorkspaceShell(rawLayout) : null;
   const hasShell = shell !== null;
-  const shellHeaderItems = shell ? visibleShellHeaderItems(shell.header) : [];
-  const shellNav = shell ? pruneShellNavigation(shell.navigation) : [];
+  const shellUserGroups = identity.groups.split(',')
+    .map((g) => g.trim()).filter(Boolean);
+  const shellHeaderItems = shell
+    ? visibleShellHeaderItems(shell.header, shellUserGroups) : [];
+  const shellNav = shell
+    ? pruneShellNavigation(shell.navigation, shellUserGroups) : [];
   const treeButtonsMode = shell?.navigationMode === 'treeButtons';
+  const appearance = shell?.appearance ?? DEFAULT_SHELL_APPEARANCE;
+  // R108: sidebar không cho thu gọn thì luôn mở, bất kể lựa chọn cũ.
+  const effectiveCollapsed = appearance.sidebarCollapsible
+    ? isCollapsed : false;
   const shellPlacement: 'left' | 'top' | 'none' | null = !hasShell
     ? null
     : shellNav.length === 0 ? 'none'
@@ -1164,8 +1282,15 @@ export function WorkspaceAppWork(props: {
     : layout.preset;
   const shellPages: ShellPageRef[] | undefined =
     resolved?.app.pages ?? currentApp?.pages;
+  // R111 app user/full-screen: ẩn node hệ thống caseList/taskList
+  // kể cả shell legacy appWork/workPortal; admin studio giữ nguyên.
+  const visibleShellNav = props.fullScreen
+    ? shellNav.filter((n) => {
+      const k = (n as {targetKind?:string}).targetKind;
+      return k !== 'caseList' && k !== 'taskList';
+    }) : shellNav;
   const filteredShellNav = filterShellNavigation(
-    shellNav, shellQuery, locale);
+    visibleShellNav, shellQuery, locale);
   const shellSearching = shellQuery.trim().length > 0;
   useEffect(() => {
     if (!treeButtonsMode || !route || !currentApp) return;
@@ -1204,7 +1329,7 @@ export function WorkspaceAppWork(props: {
   const inboxButton = (
     <Btn variant="ghost" type="button" className="workspace-app-item"
       aria-label={tr('workspaceApp.inbox')}
-      title={isCollapsed && showLeft && !showTop
+      title={effectiveCollapsed && showLeft && !showTop
         ? tr('workspaceApp.inbox') : undefined}
       onClick={() => props.onNavigate(WORK_HASH)}>
       <InboxOutlined aria-hidden />
@@ -1255,7 +1380,7 @@ export function WorkspaceAppWork(props: {
         )}
         {mode !== 'appsOnly' && groupPages(app.pages, locale).map((group) => (
           <div key={group.group ?? ''} className="workspace-app-menu-group">
-            {group.group && !isCollapsed && (
+            {group.group && !effectiveCollapsed && (
               <div className="workspace-app-group">{group.group}</div>
             )}
             {group.pages.map((mounted) => {
@@ -1321,7 +1446,10 @@ export function WorkspaceAppWork(props: {
     }), sourceKey);
   };
 
-  const shellBadge = (badge: LocalizedText | number | undefined) => {
+  const shellBadge = (
+    badge: LocalizedText | number | undefined, inHeader = false,
+  ) => {
+    if (!inHeader && !appearance.sidebarShowBadges) return null;
     const raw = typeof badge === 'string' ? badge : '';
     if (raw === 'myTasks' || raw === 'caseCount') {
       return <span aria-hidden style={{ width: 8, height: 8,
@@ -1405,12 +1533,13 @@ export function WorkspaceAppWork(props: {
         node.children ?? [], mode, depth + 1, nodeKey);
       return mode === 'top' ? (
         <span key={nodeKey} className="workspace-app-top-group">
-          <span className="workspace-app-group">{label}</span>
+          {appearance.sidebarGrouped && (
+            <span className="workspace-app-group">{label}</span>)}
           {children}
         </span>
       ) : (
         <div key={nodeKey}>
-          {!isCollapsed && (treeButtonsMode ? (
+          {!effectiveCollapsed && (treeButtonsMode ? (
             <Btn variant="ghost" type="button"
               aria-current={selectedTreeKey === nodeKey ? 'true' : undefined}
               aria-label={label} title={label}
@@ -1421,17 +1550,17 @@ export function WorkspaceAppWork(props: {
                 setShellDestination(null);
                 setTreeHomeOpen(true);
               }}>
-              {node.icon ? shellIcon(node.icon, label) : null}
+              {appearance.sidebarShowIcons && node.icon ? shellIcon(node.icon, label) : null}
               <span className="workspace-app-item-label">{label}</span>
               {shellBadge(node.badge)}
             </Btn>
-          ) : (
+          ) : appearance.sidebarGrouped ? (
             <div className="workspace-app-group">
-              {node.icon ? shellIcon(node.icon, label) : null}
+              {appearance.sidebarShowIcons && node.icon ? shellIcon(node.icon, label) : null}
               <span>{label}</span>
               {shellBadge(node.badge)}
             </div>
-          ))}
+          ) : null)}
           {children}
         </div>
       );
@@ -1448,10 +1577,10 @@ export function WorkspaceAppWork(props: {
             containsRoute || isActive
             || (treeButtonsMode && selectedTreeKey === nodeKey)
               ? ' active' : ''}`}
-          style={mode === 'left' && !isCollapsed && depth > 0
+          style={mode === 'left' && !effectiveCollapsed && depth > 0
             ? { paddingLeft: 34 + depth * 14 } : undefined}
           onClick={() => {
-            if (mode === 'left' && isCollapsed) {
+            if (mode === 'left' && effectiveCollapsed) {
               toggleCollapsed();
               setOpenSubmenus((previous) => ({
                 ...previous, [nodeKey]: true,
@@ -1465,10 +1594,10 @@ export function WorkspaceAppWork(props: {
               setTreeHomeOpen(true);
             }
           }}>
-          {shellIcon(node.icon, label)}
+          {appearance.sidebarShowIcons ? shellIcon(node.icon, label) : null}
           <span className="workspace-app-item-label">{label}</span>
-          {!isCollapsed && shellBadge(node.badge)}
-          {!(mode === 'left' && isCollapsed) && (
+          {!effectiveCollapsed && shellBadge(node.badge)}
+          {!(mode === 'left' && effectiveCollapsed) && (
             open
               ? <DownOutlined aria-hidden style={{ marginLeft: 'auto', fontSize: 11 }} />
               : <RightOutlined aria-hidden style={{ marginLeft: 'auto', fontSize: 11 }} />
@@ -1488,7 +1617,7 @@ export function WorkspaceAppWork(props: {
       return (
         <div key={nodeKey}>
           {button}
-          {open && !isCollapsed && renderShellNavNodes(
+          {open && !effectiveCollapsed && renderShellNavNodes(
             node.children ?? [], mode, depth + 1, nodeKey)}
         </div>
       );
@@ -1500,15 +1629,15 @@ export function WorkspaceAppWork(props: {
         aria-label={label} title={label}
         className={`workspace-app-item${depth > 0 ? ' sub' : ''}${
           isActive ? ' active' : ''}`}
-        style={mode === 'left' && !isCollapsed && depth > 0
+        style={mode === 'left' && !effectiveCollapsed && depth > 0
           ? { paddingLeft: 34 + depth * 14 } : undefined}
         onClick={() => {
           if (treeButtonsMode) setTreeHomeOpen(false);
           handleShellTarget(node, nodeKey, label);
         }}>
-        {shellIcon(node.icon, label)}
+        {appearance.sidebarShowIcons ? shellIcon(node.icon, label) : null}
         <span className="workspace-app-item-label">{label}</span>
-        {!(mode === 'left' && isCollapsed) && shellBadge(node.badge)}
+        {!(mode === 'left' && effectiveCollapsed) && shellBadge(node.badge)}
       </Btn>
     );
   });
@@ -1584,12 +1713,15 @@ export function WorkspaceAppWork(props: {
                 props.onNavigate(pageHash(currentApp.urlSegment, target));
               }
             }}>
-            {shellIcon(item.icon
-              ?? resolved?.app.icon ?? currentApp?.icon, logoLabel)}
+            {item.logoUrl
+              ? <img className="wa-logo-img" src={item.logoUrl}
+                  alt={logoLabel} />
+              : shellIcon(item.icon
+                ?? resolved?.app.icon ?? currentApp?.icon, logoLabel)}
             {label && (
               <strong className="workspace-app-title">{label}</strong>
             )}
-            {shellBadge(item.badge)}
+            {shellBadge(item.badge, true)}
           </Btn>
         );
       }
@@ -1599,7 +1731,7 @@ export function WorkspaceAppWork(props: {
           <>
             {item.icon ? shellIcon(item.icon, title) : null}
             <strong className="workspace-app-title">{title}</strong>
-            {shellBadge(item.badge)}
+            {shellBadge(item.badge, true)}
           </>
         );
         return hasTarget ? (
@@ -1622,7 +1754,7 @@ export function WorkspaceAppWork(props: {
           <span key={itemKey} className="row" style={{ gap: 8, minWidth: 0 }}>
             {item.icon ? shellIcon(item.icon, title) : null}
             <span className="workspace-app-header-page">{title}</span>
-            {shellBadge(item.badge)}
+            {shellBadge(item.badge, true)}
           </span>
         );
       }
@@ -1647,7 +1779,7 @@ export function WorkspaceAppWork(props: {
             {shellIcon(item.icon ?? 'user', userLabel)}
             <span className="workspace-app-header-user"
               style={{ marginLeft: 0 }}>{userLabel}</span>
-            {shellBadge(item.badge)}
+            {shellBadge(item.badge, true)}
           </>
         );
         return hasTarget ? (
@@ -1674,7 +1806,7 @@ export function WorkspaceAppWork(props: {
               {APP_ICONS[shellIconKey(item.icon)]
                 ?? <PlusOutlined aria-hidden />}
             </IconBtn>
-            {shellBadge(item.badge)}
+            {shellBadge(item.badge, true)}
           </span>
         );
       }
@@ -1699,7 +1831,7 @@ export function WorkspaceAppWork(props: {
               onClick={() => handleShellTarget(item, itemKey, toolbarLabel)}>
               {item.icon ? shellIcon(item.icon, toolbarLabel) : null}
               <span className="workspace-app-item-label">{toolbarLabel}</span>
-              {shellBadge(item.badge)}
+              {shellBadge(item.badge, true)}
             </Btn>
           );
         }
@@ -1740,7 +1872,7 @@ export function WorkspaceAppWork(props: {
             onClick={() => handleShellTarget(item, itemKey, buttonLabel)}>
             {item.icon ? shellIcon(item.icon, buttonLabel) : null}
             <span className="workspace-app-item-label">{buttonLabel}</span>
-            {shellBadge(item.badge)}
+            {shellBadge(item.badge, true)}
           </Btn>
         );
       }
@@ -1808,8 +1940,21 @@ export function WorkspaceAppWork(props: {
           {shellDestination.kind === 'partial'
             || shellDestination.kind === 'createCase'
             ? ' · partial' : ''}
+          {(shellDestination.targetKind === 'form'
+            || shellDestination.targetKind === 'report')
+            ? ` · ${locale === 'en' ? 'legacy menu' : 'menu cũ'}` : ''}
         </span>
       </div>
+      {(shellDestination.targetKind === 'form'
+        || shellDestination.targetKind === 'report') && (
+        <p className="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>
+          {locale === 'en'
+            ? 'Opened from a legacy menu item. Preferred: open it with '
+              + 'an action from a Page (modal/drawer or export).'
+            : 'Mở từ mục menu kiểu cũ. Nên mở bằng hành động trên '
+              + 'Trang (modal/drawer hoặc xuất báo cáo).'}
+        </p>
+      )}
       <div style={{ marginTop: 12 }}>
         {shellDestination.kind === 'placeholder' && (
           <PlaceholderPanel
@@ -2005,7 +2150,7 @@ export function WorkspaceAppWork(props: {
         props.fullScreen && route ? ' wa-fullscreen' : ''
       } preset-${effectivePreset}${
         route === null || effectivePreset === 'none' ? ' no-menu' : ''}${
-        isCollapsed && showLeft ? ' collapsed' : ''}${
+        effectiveCollapsed && showLeft ? ' collapsed' : ''}${
         showAppHeader ? ' has-app-header' : ''}${
         hasShell ? ' has-shell' : ''}`}
       data-wa-theme={theme.name}
@@ -2014,7 +2159,7 @@ export function WorkspaceAppWork(props: {
       data-wa-shell={hasShell ? '1' : undefined}
       data-wa-navigation-mode={shell?.navigationMode}
       style={{
-        '--wa-accent': theme.accent,
+        '--wa-accent': appearance.accentColor ?? theme.accent,
         '--wa-menu-bg': theme.menuBg,
         '--wa-header-bg': theme.headerBg,
         '--wa-active-bg': theme.activeBg,
@@ -2031,7 +2176,8 @@ export function WorkspaceAppWork(props: {
         } : {}),
       } as React.CSSProperties}>
       {showAppHeader && (
-        <header className="card workspace-app-header"
+        <header className={`card workspace-app-header${
+            appearance.appbarSticky ? ' wa-sticky' : ''}`}
           style={hasShell ? { flexWrap: 'wrap', rowGap: 6 } : undefined}>
           {hasShell && shellHeaderItems.map((item, index) =>
             renderShellHeaderItem(
@@ -2108,25 +2254,26 @@ export function WorkspaceAppWork(props: {
         <nav className="card workspace-app-menu"
           aria-label={tr('common.workspaceApp')}>
           <div className="workspace-app-menu-head"
-            style={hasShell && !isCollapsed
+            style={hasShell && !effectiveCollapsed
               ? { justifyContent: 'flex-end' } : undefined}>
-            {!hasShell && layout.preset === 'left' && layout.showTitle && !headerShowsAppName && currentTitle && !isCollapsed && (
+            {!hasShell && layout.preset === 'left' && layout.showTitle && !headerShowsAppName && currentTitle && !effectiveCollapsed && (
               <strong className="workspace-app-title">{currentTitle}</strong>
             )}
+            {appearance.sidebarCollapsible && (
             <IconBtn
-              label={isCollapsed
+              label={effectiveCollapsed
                 ? tr('workspaceApp.expandMenu')
                 : tr('workspaceApp.collapseMenu')}
-              aria-expanded={!isCollapsed}
+              aria-expanded={!effectiveCollapsed}
               onClick={toggleCollapsed}>
-              {isCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            </IconBtn>
+              {effectiveCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            </IconBtn>)}
           </div>
-          {!hasShell && !isCollapsed && layout.preset === 'left' && menuSearch}
+          {!hasShell && !effectiveCollapsed && layout.preset === 'left' && menuSearch}
           {!hasShell && layout.preset === 'left' && showInbox && inboxButton}
           {!hasShell && layout.preset === 'left' && showFavorites && (
             <>
-              {!isCollapsed && (
+              {!effectiveCollapsed && (
                 <div className="workspace-app-group">
                   <StarFilled aria-hidden /> {tr('workspaceApp.favorites')}
                 </div>
@@ -2135,7 +2282,7 @@ export function WorkspaceAppWork(props: {
             </>
           )}
           {hasShell && renderShellNavNodes(filteredShellNav, 'left', 0, 'nav')}
-          {hasShell && shellSearching && !isCollapsed
+          {hasShell && shellSearching && !effectiveCollapsed
             && filteredShellNav.length === 0 && (
               <div className="muted" style={{ padding: '6px 10px' }}>
                 {shellText('Không có mục khớp tìm kiếm.',

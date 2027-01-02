@@ -268,14 +268,15 @@
           },
           {
             "id": "amount",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Số tiền phân bổ",
               "en": "Allocated amount"
             },
             "variable": "amount",
             "span": 6,
-            "disabled": false
+            "disabled": false,
+            "dataPreset": "currency"
           },
           {
             "id": "branch",

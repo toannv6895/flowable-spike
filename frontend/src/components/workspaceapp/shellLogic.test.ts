@@ -4,11 +4,15 @@ import {
 } from './api';
 import { DEFAULT_WORKSPACE_LAYOUT } from './logic';
 import {
-  canDropNav, createNavNode, createShellItem, deriveLegacyLayout,
-  duplicateNode, effectiveShell, findNav, flattenNav, indentNavNode,
-  insertHeaderItem, insertNavNode, moveHeaderItem, moveNavNode,
-  cloneShell, normalizeShell, outdentNavNode, presetShell, projectPages,
-  removeNode, shiftNode, synthesizeShell, updateNavNode, validateShell,
+  applyShellTemplatePreset, canDropNav, createNavNode, createShellItem,
+  deriveLegacyLayout, duplicateNode, effectiveShell, findNav, flattenNav,
+  indentNavNode, insertHeaderItem, insertNavNode, labelOf, moveHeaderItem,
+  moveNavNode, cloneShell, normalizeShell, outdentNavNode, presetShell,
+  projectPages, publishChecklist, publishIssueLabel, removeNode,
+  seedNavigationIfEmpty, shellTemplatePresetOf,
+  appearanceOf, hasAppbarItem, normalizeShellAppearance, shiftNode,
+  synthesizeShell, toggleAppbarItem, updateNavNode, validateShell,
+  withAppearance,
   withNavigationMode,
 } from './shellLogic';
 
@@ -428,5 +432,157 @@ describe('placeholder binding', () => {
       .filter((i) => i.severity === 'error').map((i) => i.code);
     expect(codes).toContain('bindingConflict');
     expect(codes).toContain('bindingKindConflict');
+  });
+});
+
+describe('seedNavigationIfEmpty R103', () => {
+  const empty: ShellLayout = {
+    version: 1, header: [], navigation: [], navigationMode: 'menu',
+  } as ShellLayout;
+  const targets: TargetModelOption[] = [
+    { key: 'home', name: 'Trang chủ', refKey: 'home', type: 'page' },
+    { key: 'loanForm', name: 'Đề nghị vay', refKey: 'loanForm', type: 'form' },
+    { key: 'svc', name: 'Service', refKey: 'svc', type: 'service' },
+  ] as TargetModelOption[];
+  it('seeds menu only from page targets (form/report are actions)', () => {
+    const seeded = seedNavigationIfEmpty(empty, targets);
+    expect(seeded.navigation).toHaveLength(1);
+    expect(seeded.navigation[0].targetKey).toBe('home');
+    expect(seeded.navigation[0].targetKind).toBe('page');
+  });
+  it('keeps existing navigation untouched', () => {
+    const withNav = { ...empty, navigation: [createNavNode('menu')] };
+    expect(seedNavigationIfEmpty(withNav, targets)).toBe(withNav);
+  });
+  it('no seedable targets keeps empty shell', () => {
+    expect(seedNavigationIfEmpty(empty, [])).toBe(empty);
+  });
+});
+
+describe('R107 shell template presets + legacy menu warning', () => {
+  const target = (key: string, type: string): TargetModelOption => ({
+    key, name: key, refKey: key, type,
+  } as TargetModelOption);
+  const base = (): ShellLayout => ({
+    version: 1, header: [], navigationMode: 'menu',
+    navigation: [
+      createNavNode('item', 'page', target('home', 'page')),
+      createNavNode('item', 'form', target('loanForm', 'form')),
+    ],
+  });
+  it('appWork adds a separate system section, app menu untouched', () => {
+    const next = applyShellTemplatePreset(base(), 'appWork');
+    expect(next.navigation).toHaveLength(3);
+    const system = next.navigation[2];
+    expect(system.type).toBe('menu');
+    expect(labelOf(system.label, 'vi')).toBe('Hệ thống');
+    expect(system.children.map((c) => c.targetKind))
+      .toEqual(['caseList', 'taskList']);
+    expect(shellTemplatePresetOf(next)).toBe('appWork');
+  });
+  it('workPortal puts system first; appOnly removes it; idempotent', () => {
+    const portal = applyShellTemplatePreset(base(), 'workPortal');
+    expect(labelOf(portal.navigation[0].label, 'vi')).toBe('Hệ thống');
+    expect(shellTemplatePresetOf(portal)).toBe('workPortal');
+    const again = applyShellTemplatePreset(portal, 'appWork');
+    expect(again.navigation.filter(
+      (n) => labelOf(n.label, 'vi') === 'Hệ thống')).toHaveLength(1);
+    const only = applyShellTemplatePreset(again, 'appOnly');
+    expect(flattenNav(only.navigation).some(
+      (f) => f.node.targetKind === 'caseList')).toBe(false);
+    expect(shellTemplatePresetOf(only)).toBe('appOnly');
+    expect(only.navigation.map((n) => n.targetKind))
+      .toEqual(['page', 'form']);
+  });
+  it('validateShell warns (not errors) on legacy form/report menu', () => {
+    const issues = validateShell(base(), [
+      target('home', 'page'), target('loanForm', 'form'),
+    ]);
+    const legacy = issues.filter((i) => i.code === 'legacyMenuTarget');
+    expect(legacy).toHaveLength(1);
+    expect(legacy[0].severity).toBe('warning');
+  });
+});
+
+describe('R108 shell appearance + appbar toggles', () => {
+  const base = (): ShellLayout => ({
+    version: 1, navigationMode: 'menu', navigation: [],
+    header: [createShellItem('logo'), createShellItem('spacer'),
+      createShellItem('user')],
+  });
+  it('normalizes appearance, defaults for legacy, rejects bad color', () => {
+    expect(normalizeShellAppearance(undefined).appbarSticky).toBe(true);
+    expect(normalizeShellAppearance({ accentColor: 'red' }).accentColor)
+      .toBeNull();
+    expect(normalizeShellAppearance({ accentColor: '#0F766E' }).accentColor)
+      .toBe('#0f766e');
+    const shell = withAppearance(base(), { sidebarShowIcons: false });
+    expect(appearanceOf(shell).sidebarShowIcons).toBe(false);
+    expect(appearanceOf(cloneShell(shell)).sidebarShowIcons).toBe(false);
+    expect(normalizeShell(JSON.parse(JSON.stringify(shell)))?.appearance)
+      .toEqual(shell.appearance);
+  });
+  it('toggles logo/title/search/user/notification in place order', () => {
+    let shell = toggleAppbarItem(base(), 'title', true, 'CRM');
+    expect(shell.header.map((i) => i.type))
+      .toEqual(['logo', 'title', 'spacer', 'user']);
+    expect(labelOf(shell.header[1].label, 'en')).toBe('CRM');
+    shell = toggleAppbarItem(shell, 'search', true);
+    shell = toggleAppbarItem(shell, 'notification', true);
+    expect(shell.header.map((i) => i.type)).toEqual(
+      ['logo', 'title', 'spacer', 'search', 'iconButton', 'user']);
+    expect(hasAppbarItem(shell, 'notification')).toBe(true);
+    shell = toggleAppbarItem(shell, 'notification', false);
+    shell = toggleAppbarItem(shell, 'logo', false);
+    expect(hasAppbarItem(shell, 'notification')).toBe(false);
+    expect(hasAppbarItem(shell, 'logo')).toBe(false);
+    // Bật lại mục đã có là no-op (không trùng singleton).
+    expect(toggleAppbarItem(shell, 'search', true)).toBe(shell);
+  });
+});
+
+describe('R113 publishChecklist', () => {
+  const shellWith = (nav: NavNode[]): ShellLayout => ({
+    version: 1,
+    header: [createShellItem('logo'), createShellItem('title')],
+    navigation: nav,
+  });
+  const pageNode = (path: string, hidden = false): NavNode => ({
+    ...createNavNode('item', 'page',
+      { key: 'home', refKey: 'home', name: 'Trang', type: 'page' }),
+    path, hidden,
+  });
+  it('app sẵn sàng: không issue chặn xuất bản', () => {
+    const issues = publishChecklist(shellWith([pageNode('home')]), {
+      enabled: true, urlSegment: 'duc-dung', landingPageUrl: 'home',
+    });
+    expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
+  });
+  it('chặn: URL sai, menu không Page, landing ngoài menu', () => {
+    const issues = publishChecklist(shellWith([]), {
+      enabled: true, urlSegment: 'Đức Dũng!',
+      landingPageUrl: 'home',
+    });
+    const codes = issues.map((i) => i.code);
+    expect(codes).toContain('invalidAppUrl');
+    expect(codes).toContain('noPageInMenu');
+    expect(codes).toContain('landingNotInMenu');
+  });
+  it('cảnh báo: tắt app, landing ẩn, restricted trống, thiếu logo', () => {
+    const shell = shellWith([pageNode('home', true)]);
+    shell.header = [];
+    const issues = publishChecklist(shell, {
+      enabled: false, urlSegment: 'app', landingPageUrl: 'home',
+      accessMode: 'restricted', accessSubjectCount: 0,
+    });
+    const codes = issues.map((i) => i.code);
+    expect(codes).toContain('appDisabled');
+    expect(codes).toContain('landingHidden');
+    expect(codes).toContain('restrictedNoSubjects');
+    expect(codes).toContain('noLogo');
+    expect(publishIssueLabel('noPageInMenu', false))
+      .toContain('Menu');
+    expect(publishIssueLabel('noPageInMenu', true))
+      .toContain('Menu');
   });
 });

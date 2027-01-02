@@ -105,11 +105,12 @@ public final class ReportLiteralOnly {
                 || expressionUsesField(map(element.get("printWhen")))) {
             return false;
         }
-        Map<String, Object> conditional =
-                map(element.get("conditionalStyle"));
-        if (conditional != null && expressionUsesField(
-                map(conditional.get("expression")))) {
-            return false;
+        for (Map<String, Object> conditional
+                : ReportTableSemantics.conditionalsOf(element)) {
+            if (expressionUsesField(
+                    map(conditional.get("expression")))) {
+                return false;
+            }
         }
         String text = str(element.get("text"));
         if (text != null && (ReportPlaceholder.malformed(text)

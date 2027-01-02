@@ -78,6 +78,8 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   const [apiError, setApiError] = useState<string | null>(null);
   // Version definition báo lên shell header (nguồn duy nhất).
   const [definitionVersion, setDefinitionVersion] = useState<number | null>(null);
+  // Nonce deploy qua save-all: builder xoá dirty theo tín hiệu này.
+  const [externalDeployedNonce, setExternalDeployedNonce] = useState(0);
   usePublishEditorVersion(saveTabId, definitionVersion);
   useToastNotice(null, apiError);
 
@@ -182,6 +184,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
         if (state.mode === 'page') pageBuilderDirty.current = false;
         else builderDirty.current = false;
         onDirtyChange?.(false);
+        setExternalDeployedNonce((nonce) => nonce + 1);
       },
     });
     // onDirtyChange ổn định theo tab ở DesignShell.
@@ -204,6 +207,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setPageBuilderSchema(next as UnifiedPageSchema);
               }}
               handlers={handlers}
+              externalDeployed={{ nonce: externalDeployedNonce, version: definitionVersion ?? undefined }}
               onDeployed={(_deployed, version) => {
                 if (typeof version === 'number') {
                   setDefinitionVersion(version);
@@ -233,6 +237,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setBuilderSchema(next);
               }}
               handlers={handlers}
+              externalDeployed={{ nonce: externalDeployedNonce, version: definitionVersion ?? undefined }}
               onDeployed={(deployed, version) => {
                 if (typeof version === 'number') {
                   setDefinitionVersion(version);

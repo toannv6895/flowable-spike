@@ -1,8 +1,10 @@
 import { t as tr } from '../i18n';
 import {
   ComponentType,
+  CustomExposedProp,
   Condition,
   ConditionNode,
+  FormAction,
   FormComponent,
   FormOutcome,
   FormTab,
@@ -11,6 +13,7 @@ import {
   isDisplayComponent, isPageOnlyComponent,
   Locale,
   LocalizedText,
+  resolveLabel,
 } from './schema';
 
 // Logic cây component thuần cho builder kéo-thả: không React, không fetch,
@@ -32,9 +35,9 @@ export const PALETTE: PaletteItem[] = [
   { type: 'textarea', label: { vi: 'Văn bản dài', en: 'Textarea' }, variableBase: 'textarea' },
   { type: 'number', label: { vi: 'Số', en: 'Number' }, variableBase: 'number' },
   { type: 'date', label: { vi: 'Ngày', en: 'Date' }, variableBase: 'date' },
-  { type: 'select', label: { vi: 'Chọn một', en: 'Select' }, variableBase: 'select' },
-  { type: 'radio', label: { vi: 'Nút chọn', en: 'Radio' }, variableBase: 'radio' },
-  { type: 'checkbox', label: { vi: 'Ô chọn', en: 'Checkbox' }, variableBase: 'checkbox' },
+  { type: 'select', label: { vi: 'Danh sách chọn', en: 'Select' }, variableBase: 'select' },
+  { type: 'radio', label: { vi: 'Radio', en: 'Radio' }, variableBase: 'radio' },
+  { type: 'checkbox', label: { vi: 'Hộp kiểm', en: 'Checkbox' }, variableBase: 'checkbox' },
   { type: 'switch', label: { vi: 'Công tắc', en: 'Switch' }, variableBase: 'switch' },
   { type: 'file', label: { vi: 'Tệp đính kèm', en: 'File' }, variableBase: 'file' },
   { type: 'userPicker', label: { vi: 'Chọn người/nhóm', en: 'User picker' }, variableBase: 'user' },
@@ -124,9 +127,13 @@ export const PALETTE: PaletteItem[] = [
   { type: 'mediaViewer', label: { vi: 'Xem phương tiện', en: 'Media viewer' }, variableBase: 'annotations' },
   { type: 'operationsPanel', label: { vi: 'Vận hành / duyệt', en: 'Operations / approval' }, variableBase: 'selectedOperations' },
   { type: 'ledgerHistory', label: { vi: 'Lịch sử sổ cái', en: 'Ledger history' } },
-  { type: 'commandBar', label: { vi: 'Thanh lệnh', en: 'Command bar' } },
+  { type: 'commandBar', label: { vi: 'Thanh công cụ', en: 'Toolbar' } },
   { type: 'sidePanel', label: { vi: 'Panel bên', en: 'Side panel' } },
   { type: 'allocationPanel', label: { vi: 'Phân bổ / giữ chỗ', en: 'Allocation / reservation' } },
+  { type: 'rating', label: { vi: 'Đánh giá sao', en: 'Rating' }, variableBase: 'rating' },
+  { type: 'dynamicPanel', label: { vi: 'Nhóm lặp lại', en: 'Dynamic panel' }, variableBase: 'items' },
+  { type: 'calculated', label: { vi: 'Tính toán', en: 'Calculated' }, variableBase: 'calculated' },
+  { type: 'matrix', label: { vi: 'Ma trận nhập liệu', en: 'Matrix input' }, variableBase: 'matrix' },
 ];
 
 /** Palette theo model type: Form 88, Page 90 (kanban/calendar/queryBuilder + P1 cả hai). Page trừ
@@ -146,34 +153,1515 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
-  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread'] },
+  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread','rating','matrix'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
-  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary'] },
-  { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel'] },
+  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary','calculated'] },
+  { id: 'container', label: { vi: 'Bố cục', en: 'Layout' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel','dynamicPanel'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel','allocationPanel','ledgerHistory'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action','commandBar'] },
 ];
+/**
+ * Chế độ palette Cơ bản/Nâng cao (UI loop v7.4, pilot slice 1):
+ * Cơ bản chỉ hiện nhóm Phổ biến + các nhóm thường; 8 thành phần
+ * nâng cao (biểu thức/dịch vụ/sự kiện/truy vấn/nhúng...) chỉ xuất
+ * hiện trong nhóm "Nâng cao" có tiêu đề khi bật chế độ Nâng cao,
+ * để bấm Nâng cao thấy thay đổi rõ ràng. Tìm kiếm luôn tra toàn bộ
+ * palette bất kể chế độ (không giấu kết quả người dùng đang tìm).
+ */
+/**
+ * R52 (Robert 10:29): bỏ tab Nghiệp vụ — palette còn Cơ bản |
+ * Nâng cao | Custom. Element nghiệp vụ nhu cầu cao thành Custom
+ * Làm sẵn (block declarative/plugin mẫu), còn lại user tự define
+ * trong Custom, biến thể control gốc về properties. Type nghiệp
+ * vụ cũ trong definition vẫn render/sửa được (không xoá type
+ * đang dùng); palette/tìm kiếm không tạo mới type nghiệp vụ nữa.
+ */
+export type PaletteMode = 'basic' | 'advanced' | 'custom';
+/**
+ * R44 (Robert 09:38): element nghiệp vụ/composite (Hồ sơ, danh
+ * sách việc/hồ sơ/quy trình, vận hành...) không lẫn vào Cơ bản
+ * gây rối — tab Nghiệp vụ riêng; Custom là chỗ cho plugin/tái
+ * sử dụng do user/AI đóng gói sau này (chưa có runtime plugin).
+ * Tìm kiếm vẫn tra toàn bộ palette. Đếm: Page 98 = Phổ biến 12
+ * + Nghiệp vụ 28 + Nâng cao 7 + nhóm thường 41; Form 96 = 12 +
+ * 27 + 8 + 49. Không mất element nào.
+ */
+export const PALETTE_BUSINESS_TYPES: ComponentType[] = [
+  'record', 'recordSummary', 'scopeDetail', 'caseList', 'taskList',
+  'processList', 'propertyGrid', 'documentGallery',
+  'pdfViewer', 'attachmentList', 'imageGallery', 'kanban',
+  'calendar', 'savedView', 'activityTimeline', 'approvalChecklist',
+  'importWizard', 'notificationCenter', 'navigationBar',
+  'mediaViewer', 'operationsPanel', 'allocationPanel',
+  'ledgerHistory', 'work-action',
+];
+export function isBusinessPaletteType(type: ComponentType): boolean {
+  return PALETTE_BUSINESS_TYPES.includes(type);
+}
+/**
+ * R52 kiểm kê 24 type tab Nghiệp vụ cũ (Page 24/Form 23, scopeDetail
+ * pageOnly) theo tiêu chí: tần suất dùng, tái sử dụng xuyên quy
+ * trình, độ phức tạp cấu hình, binding dữ liệu chuẩn.
+ * (a) prebuilt: nhu cầu/tái sử dụng cao -> Custom Làm sẵn.
+ * (b) user: chuyên biệt theo quy trình -> user tự define Custom,
+ *     không làm sẵn.
+ * (c) root: thực ra biến thể control gốc -> Cơ bản/properties.
+ */
+export type BusinessDisposition = 'prebuilt' | 'user' | 'root';
+export const BUSINESS_MIGRATION: Partial<Record<ComponentType, {
+  disposition: BusinessDisposition; target: string; keywords: string;
+}>> = {
+  record: { disposition: 'prebuilt', target: 'block:record-summary + plugin:record-summary', keywords: 'ho so ban ghi record chi tiet ho so' },
+  recordSummary: { disposition: 'prebuilt', target: 'block:record-summary + plugin:record-summary', keywords: 'tom tat ho so ho so tom tat trang thai chi nhanh' },
+  scopeDetail: { disposition: 'prebuilt', target: 'block:record-summary', keywords: 'chi tiet ho so ho so scope detail' },
+  taskList: { disposition: 'prebuilt', target: 'block:task-list-basic', keywords: 'danh sach viec viec can lam task list cong viec' },
+  approvalChecklist: { disposition: 'prebuilt', target: 'block:approval-record', keywords: 'phe duyet kiem tra phe duyet ho so duyet approval checklist' },
+  operationsPanel: { disposition: 'prebuilt', target: 'block:approval-record', keywords: 'van hanh duyet phe duyet operations approval' },
+  'work-action': { disposition: 'prebuilt', target: 'block:approval-record (nut hanh dong)', keywords: 'thao tac work phe duyet tu choi work action' },
+  activityTimeline: { disposition: 'prebuilt', target: 'block:progress-sla', keywords: 'dong hoat dong tien do sla timeline lich su xu ly' },
+  documentGallery: { disposition: 'prebuilt', target: 'block:documents-attachment', keywords: 'thu vien tai lieu tai lieu dinh kem document gallery' },
+  attachmentList: { disposition: 'prebuilt', target: 'block:documents-attachment', keywords: 'danh sach dinh kem dinh kem tep attachment' },
+  pdfViewer: { disposition: 'prebuilt', target: 'block:documents-attachment', keywords: 'xem pdf tai lieu pdf viewer' },
+  imageGallery: { disposition: 'root', target: 'documentGallery variant / block:documents-attachment', keywords: 'thu vien anh anh dinh kem image gallery' },
+  caseList: { disposition: 'user', target: 'Custom user define (bang + loc)', keywords: 'danh sach ho so case list' },
+  processList: { disposition: 'user', target: 'Custom user define (bang + loc)', keywords: 'danh sach quy trinh process list' },
+  propertyGrid: { disposition: 'user', target: 'Custom user define (nhom truong)', keywords: 'luoi thuoc tinh property grid' },
+  kanban: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'bang giai doan kanban' },
+  calendar: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'lich calendar' },
+  savedView: { disposition: 'user', target: 'Custom user define (loc + bang)', keywords: 'goc nhin da luu saved view loc' },
+  importWizard: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'nhap du lieu import wizard' },
+  notificationCenter: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'thong bao notification center' },
+  navigationBar: { disposition: 'user', target: 'Custom user define (tabs + nut loc)', keywords: 'dieu huong loc navigation bar' },
+  mediaViewer: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'xem phuong tien media viewer' },
+  allocationPanel: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'phan bo giu cho allocation' },
+  ledgerHistory: { disposition: 'user', target: 'Custom/plugin user define', keywords: 'lich su so cai ledger history' },
+};
+/** Từ khoá nghiệp vụ cũ -> block Làm sẵn (tìm kiếm palette R52). */
+const BLOCK_SEARCH_KEYWORDS: Record<string, string> = {
+  'borrower-info': 'thong tin nguoi vay nguoi vay ho ten cccd so tien vay',
+  'record-summary': 'ho so tom tat ho so ban ghi chi tiet ho so trang thai chi nhanh ma ho so',
+  'task-list-basic': 'danh sach viec viec can lam task list cong viec',
+  'approval-record': 'phe duyet duyet ho so approval checklist van hanh thao tac work tu choi',
+  'progress-sla': 'tien do sla dong hoat dong timeline han xu ly tien do xu ly',
+  'documents-attachment': 'tai lieu dinh kem tep pdf thu vien tai lieu thu vien anh attachment document',
+};
+/**
+ * Tìm block Làm sẵn theo tên/mô tả/từ khoá nghiệp vụ cũ: gõ "hồ sơ",
+ * "phê duyệt", "danh sách việc" ra Custom Làm sẵn thay vì tile type
+ * nghiệp vụ cũ. Khớp nguyên cụm > chứa.
+ */
+export function searchPrebuiltBlocks(query: string): CustomBlock[] {
+  const q = foldText(query.trim());
+  if (!q) return [];
+  const scored = STARTER_BLOCKS.map((block) => {
+    const hay = foldText(`${block.name.vi} ${block.name.en} `
+      + `${block.description?.vi ?? ''} ${block.id} `
+      + `${BLOCK_SEARCH_KEYWORDS[block.id] ?? ''}`);
+    const score = hay === q ? 3 : hay.includes(q) ? 2
+      : q.split(' ').every((word) => hay.includes(word)) ? 1 : 0;
+    return { block, score };
+  }).filter((entry) => entry.score > 0);
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((entry) => entry.block);
+}
+export const PALETTE_ADVANCED_TYPES: ComponentType[] = [
+  'codeEditor', 'queryBuilder', 'iframe', 'validationPanel',
+  'auditDiff',
+  // R47: type nâng cao thật chưa thay bằng property được chuyển
+  // khỏi Cơ bản sang Nâng cao (SurveyJS/Appsmith không có ở toolbox
+  // cơ bản): soạn giàu, trao đổi, thanh trợ năng.
+  'richText', 'chatThread', 'a11yToolbar',
+  // R49: layout/composite chuyên biệt không nằm toolbox cơ bản
+  // SurveyJS/Appsmith; vẫn tạo được ở Nâng cao + tìm kiếm.
+  'wizard', 'accordion', 'splitter', 'masterDetail', 'cardList',
+  'orgChart', 'blankSpace', 'subform',
+];
+export const PALETTE_POPULAR_TYPES: Record<'form' | 'page', ComponentType[]> = {
+  form: ['text', 'number', 'date', 'select', 'radio', 'rating',
+    'checkbox', 'switch', 'file', 'heading', 'panel', 'button'],
+  page: ['heading', 'commandBar', 'textDisplay', 'badge', 'datatable',
+    'kpi', 'chart', 'list', 'link', 'panel', 'tabs', 'image', 'button'],
+};
+export function isAdvancedPaletteType(type: ComponentType): boolean {
+  return PALETTE_ADVANCED_TYPES.includes(type);
+}
+export function popularPaletteItems(
+  modelType: 'form' | 'page' = 'form',
+): PaletteItem[] {
+  const byType = new Map(paletteFor(modelType).map((item) => [item.type, item]));
+  return PALETTE_POPULAR_TYPES[modelType]
+    .map((type) => byType.get(type))
+    .filter((item): item is PaletteItem => Boolean(item));
+}
+export function advancedPaletteItems(
+  modelType: 'form' | 'page' = 'form',
+): PaletteItem[] {
+  const byType = new Map(paletteFor(modelType).map((item) => [item.type, item]));
+  return PALETTE_ADVANCED_TYPES
+    .map((type) => byType.get(type))
+    .filter((item): item is PaletteItem => Boolean(item));
+}
+/**
+ * Tile tab Cơ bản (Phổ biến + nhóm thường, trừ Nghiệp vụ/Nâng
+ * cao/type ẩn) — đếm trước/sau mỗi vòng gọn palette.
+ */
+export function basicPaletteItems(
+  modelType: 'form' | 'page' = 'form',
+): PaletteItem[] {
+  return paletteFor(modelType).filter((item) =>
+    !isPaletteHiddenType(item.type)
+    && !isBusinessPaletteType(item.type)
+    && !isAdvancedPaletteType(item.type));
+}
+/**
+ * R45 (Robert 2027-01-01 10:06/10:07): phân loại element thành
+ * primitive thật / preset của primitive / composite-block nghiệp
+ * vụ / legacy trùng lặp. Element specific như họ tên người vay,
+ * số tiền vay, CCCD, số điện thoại KHÔNG cần type riêng — chỉ là
+ * textbox/numeric + cấu hình ở properties (nhãn, placeholder,
+ * mask/pattern, validation, format, min/max). Preset là lối tắt
+ * điền hộ cấu hình, không khoá, không tạo type mới; type cũ vẫn
+ * render/validate được (legacy alias), chỉ ẩn khỏi palette.
+ */
+export type ElementClass = 'primitive' | 'preset' | 'composite' | 'legacy';
+export const ELEMENT_CLASS: Record<string, ElementClass> = {
+  // (a) Primitive thật: hành vi/render riêng.
+  text: 'primitive', textarea: 'preset', number: 'primitive',
+  date: 'primitive', select: 'primitive', radio: 'primitive',
+  checkbox: 'primitive', switch: 'primitive', file: 'primitive',
+  userPicker: 'primitive', richText: 'preset',
+  signature: 'primitive', slider: 'preset', panel: 'primitive',
+  tabs: 'primitive', wizard: 'primitive', accordion: 'primitive',
+  modal: 'primitive', chart: 'primitive',
+  splitter: 'primitive', textDisplay: 'primitive',
+  blankSpace: 'legacy', iframe: 'primitive', image: 'primitive',
+  heading: 'primitive',
+  divider: 'primitive', button: 'primitive',
+  list: 'primitive', subform: 'primitive', treeSelect: 'primitive',
+  barcode: 'primitive', mapPicker: 'primitive',
+  codeEditor: 'primitive', rating: 'primitive',
+  dynamicPanel: 'primitive', calculated: 'primitive', matrix: 'primitive',
+  // (b) Preset của primitive: chỉ khác cấu hình mặc định.
+  password: 'preset', checkboxGroup: 'preset', multiSelect: 'preset',
+  groupOfPeople: 'preset', person: 'preset',
+  dataObjectSelect: 'preset', serviceModelSelect: 'preset',
+  lookup: 'preset', tagbox: 'preset', masked: 'preset',
+  currency: 'preset', dateRange: 'preset', smartInput: 'preset',
+  unitDuration: 'preset', miniChart: 'preset',
+  actionButton: 'preset', createInstanceButton: 'preset',
+  userEventListenerButton: 'preset', expressionButton: 'preset',
+  serviceButton: 'preset', queryTable: 'preset',
+  gridData: 'preset', dataObjectTable: 'preset',
+  serviceModelTable: 'preset', imageGallery: 'preset',
+  sidePanel: 'preset', alert: 'preset', badge: 'preset',
+  progress: 'preset', link: 'preset',
+  // (c) Composite/block nghiệp vụ: nhóm element + binding đóng gói.
+  queryBuilder: 'composite', validationPanel: 'composite',
+  taskList: 'composite', processList: 'composite',
+  caseList: 'composite', masterDetail: 'composite',
+  propertyGrid: 'composite', documentGallery: 'composite',
+  pdfViewer: 'composite', attachmentList: 'composite',
+  datatable: 'composite', kpi: 'composite',
+  scopeDetail: 'composite', 'work-action': 'composite',
+  record: 'composite', kanban: 'composite', calendar: 'composite',
+  savedView: 'composite', activityTimeline: 'composite',
+  approvalChecklist: 'composite', importWizard: 'composite',
+  auditDiff: 'composite', notificationCenter: 'composite',
+  cardList: 'composite', orgChart: 'composite',
+  chatThread: 'composite', a11yToolbar: 'composite',
+  navigationBar: 'composite', recordSummary: 'composite',
+  mediaViewer: 'composite', operationsPanel: 'composite',
+  ledgerHistory: 'composite', commandBar: 'primitive',
+  allocationPanel: 'composite',
+  // (d) Legacy/trùng lặp: ẩn khỏi palette, định nghĩa cũ vẫn chạy.
+  label: 'legacy', textList: 'legacy',
+};
+/** Preset type cũ -> primitive gốc (mapping legacy khi sửa/tạo mới). */
+export const PRESET_BASE_TYPE: Partial<Record<ComponentType, ComponentType>> = {
+  password: 'text', masked: 'text', smartInput: 'text',
+  currency: 'number', unitDuration: 'number', dateRange: 'date',
+  multiSelect: 'select', checkboxGroup: 'select', lookup: 'select',
+  tagbox: 'select', dataObjectSelect: 'select',
+  serviceModelSelect: 'select', person: 'userPicker',
+  groupOfPeople: 'userPicker', miniChart: 'chart',
+  actionButton: 'button', createInstanceButton: 'button',
+  userEventListenerButton: 'button', expressionButton: 'button',
+  serviceButton: 'button', queryTable: 'datatable',
+  gridData: 'datatable', dataObjectTable: 'datatable',
+  serviceModelTable: 'datatable', imageGallery: 'documentGallery',
+  sidePanel: 'panel', label: 'textDisplay', textList: 'list',
+  alert: 'textDisplay', badge: 'textDisplay',
+  progress: 'textDisplay', link: 'button',
+};
+/**
+ * Type preset/legacy ẩn khỏi palette từ R45 (R46: không còn mục
+ * "Mẫu nhanh" ở panel trái — định dạng nhanh nằm ở property
+ * "Loại" panel phải, như SurveyJS inputType / Appsmith Data type;
+ * tìm kiếm palette theo từ đồng nghĩa vẫn hiện control gốc kèm
+ * Loại sẽ áp). Định nghĩa đã lưu dùng các type này vẫn
+ * render/validate như cũ.
+ */
+export const PALETTE_HIDDEN_TYPES: ComponentType[] = [
+  'currency', 'masked', 'dateRange', 'multiSelect', 'password', 'textarea',
+  'smartInput', 'person', 'groupOfPeople', 'checkboxGroup',
+  'unitDuration', 'label', 'textList',
+  // R47: variant khác nguồn dữ liệu/hành động/kiểu hiển thị ẩn
+  // khỏi palette — cấu hình ở properties của control gốc
+  // (Nguồn dữ liệu/Hành động/Kiểu), như SurveyJS/Appsmith.
+  // Định nghĩa cũ dùng các type này vẫn render/validate.
+  'lookup', 'tagbox', 'treeSelect', 'dataObjectSelect',
+  'serviceModelSelect', 'actionButton', 'createInstanceButton',
+  'userEventListenerButton', 'expressionButton', 'serviceButton',
+  'queryTable', 'gridData', 'dataObjectTable', 'serviceModelTable',
+  'miniChart', 'sidePanel',
+  // R49: hiển thị/link là Kiểu của textDisplay/button ở properties.
+  'alert', 'badge', 'progress', 'link',
+];
+export function isPaletteHiddenType(type: ComponentType): boolean {
+  return PALETTE_HIDDEN_TYPES.includes(type);
+}
+
+export interface DataPreset {
+  id: string;
+  baseType: ComponentType;
+  label: { vi: string; en: string };
+  /** Patch cấu hình điền hộ; mọi giá trị sửa tiếp ở properties. */
+  patch: Partial<FormComponent>;
+  variableBase: string;
+}
+/**
+ * Preset dữ liệu cho primitive (R45, R46 đổi vị trí): chọn ở
+ * property "Loại" trên cùng tab Cơ bản của panel properties bên
+ * phải — panel trái chỉ còn control gốc kéo thả mượt. Áp preset
+ * chỉ điền nhãn gợi ý/placeholder/mask/validation/format/min-max;
+ * user sửa tiếp như cấu hình thường, không khoá, không đổi type
+ * gốc trong định nghĩa. Nhãn user đã tự sửa không bị ghi đè.
+ */
+export const DATA_PRESETS: DataPreset[] = [
+  { id: 'text', baseType: 'text', variableBase: 'text',
+    label: { vi: 'Cơ bản', en: 'Basic' },
+    patch: { masked: undefined, secret: undefined, validations: [] } },
+  { id: 'borrowerName', baseType: 'text', variableBase: 'borrowerName',
+    label: { vi: 'Họ tên người vay', en: 'Borrower name' },
+    patch: {
+      label: { vi: 'Họ tên người vay', en: 'Borrower name' },
+      placeholder: { vi: 'Nhập họ tên đầy đủ', en: 'Full name' },
+      required: true, masked: undefined, secret: undefined,
+      validations: [{ type: 'minLength', value: 3,
+        message: { vi: 'Họ tên tối thiểu 3 ký tự', en: 'At least 3 characters' } }],
+    } },
+  { id: 'cccd', baseType: 'text', variableBase: 'cccd',
+    label: { vi: 'CCCD', en: 'National ID' },
+    patch: {
+      label: { vi: 'Số CCCD', en: 'National ID number' },
+      placeholder: { vi: '12 chữ số', en: '12 digits' },
+      required: true, secret: undefined,
+      masked: { mask: '0000 0000 0000', sensitive: true },
+      validations: [{ type: 'pattern', pattern: '^\\d{12}$',
+        message: { vi: 'CCCD phải gồm đúng 12 chữ số', en: 'ID must be 12 digits' } }],
+    } },
+  { id: 'phone', baseType: 'text', variableBase: 'phone',
+    label: { vi: 'Số điện thoại', en: 'Phone number' },
+    patch: {
+      label: { vi: 'Số điện thoại', en: 'Phone number' },
+      placeholder: { vi: '09xx xxx xxx', en: 'Phone' },
+      required: true, masked: undefined, secret: undefined,
+      validations: [{ type: 'pattern', pattern: '^0\\d{9}$',
+        message: { vi: 'Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0', en: '10 digits starting with 0' } }],
+    } },
+  { id: 'email', baseType: 'text', variableBase: 'email',
+    label: { vi: 'Email', en: 'Email' },
+    patch: {
+      label: { vi: 'Email', en: 'Email' },
+      placeholder: { vi: 'ten@congty.vn', en: 'name@company.com' },
+      masked: undefined, secret: undefined,
+      validations: [{ type: 'email',
+        message: { vi: 'Email chưa đúng định dạng', en: 'Invalid email' } }],
+    } },
+  { id: 'password', baseType: 'text', variableBase: 'password',
+    label: { vi: 'Mật khẩu', en: 'Password' },
+    patch: {
+      label: { vi: 'Mật khẩu', en: 'Password' },
+      secret: true, masked: undefined,
+      validations: [{ type: 'minLength', value: 8,
+        message: { vi: 'Mật khẩu tối thiểu 8 ký tự', en: 'At least 8 characters' } }],
+    } },
+  { id: 'number', baseType: 'number', variableBase: 'number',
+    label: { vi: 'Số', en: 'Number' },
+    patch: { currency: undefined, percent: undefined, validations: [] } },
+  { id: 'loanAmount', baseType: 'number', variableBase: 'loanAmount',
+    label: { vi: 'Số tiền vay', en: 'Loan amount' },
+    patch: {
+      label: { vi: 'Số tiền vay', en: 'Loan amount' },
+      placeholder: { vi: 'Ví dụ: 250.000.000', en: 'e.g. 250,000,000' },
+      required: true, percent: undefined,
+      currency: { code: 'VND', decimals: 0, min: '1000000' },
+      validations: [{ type: 'min', value: 1000000,
+        message: { vi: 'Số tiền vay tối thiểu 1.000.000', en: 'Minimum 1,000,000' } }],
+    } },
+  { id: 'currency', baseType: 'number', variableBase: 'amount',
+    label: { vi: 'Tiền tệ', en: 'Currency' },
+    patch: {
+      label: { vi: 'Số tiền', en: 'Amount' },
+      percent: undefined, currency: { code: 'VND', decimals: 0 },
+      validations: [],
+    } },
+  { id: 'percent', baseType: 'number', variableBase: 'percent',
+    label: { vi: 'Phần trăm', en: 'Percent' },
+    patch: {
+      label: { vi: 'Tỷ lệ (%)', en: 'Rate (%)' },
+      currency: undefined, percent: true, min: 0, max: 100,
+      validations: [
+        { type: 'min', value: 0, message: { vi: 'Không nhỏ hơn 0%', en: 'At least 0%' } },
+        { type: 'max', value: 100, message: { vi: 'Không lớn hơn 100%', en: 'At most 100%' } },
+      ],
+    } },
+  { id: 'date', baseType: 'date', variableBase: 'date',
+    label: { vi: 'Ngày', en: 'Date' },
+    patch: { dateRange: undefined, validations: [] } },
+  { id: 'dateRange', baseType: 'date', variableBase: 'dateRange',
+    label: { vi: 'Khoảng ngày', en: 'Date range' },
+    patch: { label: { vi: 'Khoảng ngày', en: 'Date range' },
+      dateRange: {} } },
+  { id: 'singleSelect', baseType: 'select', variableBase: 'selection',
+    label: { vi: 'Chọn một', en: 'Single select' },
+    patch: { multiple: undefined } },
+  { id: 'multiSelect', baseType: 'select', variableBase: 'selection',
+    label: { vi: 'Chọn nhiều', en: 'Multi-select' },
+    patch: { label: { vi: 'Chọn nhiều', en: 'Multi-select' },
+      multiple: true } },
+];
+export function dataPresetsFor(type: ComponentType): DataPreset[] {
+  return DATA_PRESETS.filter((preset) => preset.baseType === type);
+}
+/** Loại mặc định của control gốc khi chưa chọn preset nào. */
+export function defaultDataPresetId(type: ComponentType): string {
+  return DATA_PRESETS.find((preset) => preset.baseType === type)?.id
+    ?? '';
+}
+/**
+ * Patch áp preset (đổi property "Loại") lên component hiện có
+ * (giữ id/biến/span/type gốc). Nhãn chỉ bị ghi đè khi còn là
+ * nhãn mặc định của control gốc hoặc nhãn của Loại trước đó —
+ * nhãn user đã tự sửa được giữ nguyên.
+ */
+export function applyDataPreset(
+  component: FormComponent,
+  presetId: string,
+): Partial<FormComponent> {
+  const preset = DATA_PRESETS.find((entry) => entry.id === presetId);
+  if (!preset) return {};
+  const patch: Partial<FormComponent> = {
+    ...preset.patch, dataPreset: preset.id,
+  };
+  if (patch.label) {
+    const norm = (label: FormComponent['label'] | undefined) => typeof label === 'string'
+      ? { vi: label, en: label } : label;
+    const baseLabel = PALETTE.find(
+      (item) => item.type === component.type)?.label;
+    const prevLabel = norm(DATA_PRESETS.find(
+      (entry) => entry.id === component.dataPreset)?.patch.label);
+    const current = norm(component.label);
+    const isDefaultLabel = !current
+      || (baseLabel && current.vi === baseLabel.vi
+        && current.en === baseLabel.en)
+      || (prevLabel && current.vi === prevLabel.vi
+        && current.en === prevLabel.en);
+    if (!isDefaultLabel) delete patch.label;
+  }
+  return patch;
+}
+/** Từ đồng nghĩa tìm kiếm cho từng Loại (không dấu khi so khớp). */
+const DATA_PRESET_SYNONYMS: Record<string, string> = {
+  text: 'van ban textbox o nhap text co ban',
+  borrowerName: 'ho ten nguoi vay ho ten ten nguoi vay',
+  cccd: 'cccd can cuoc chung minh nhan dan so dinh danh',
+  phone: 'so dien thoai dien thoai phone sdt di dong',
+  email: 'email thu dien tu',
+  password: 'mat khau password',
+  number: 'so numeric o so',
+  loanAmount: 'so tien vay tien vay khoan vay',
+  currency: 'tien te tien amount vnd dong',
+  percent: 'phan tram ty le percent %',
+  date: 'ngay date lich',
+  dateRange: 'khoang ngay tu ngay den ngay date range',
+  singleSelect: 'chon mot dropdown select',
+  multiSelect: 'chon nhieu multi select',
+};
+/**
+ * Tìm Loại theo từ đồng nghĩa cho tìm kiếm palette (R46): gõ
+ * "cccd"/"số điện thoại"/"email"/"tiền" hiện control gốc kèm
+ * Loại sẽ áp — không phải mục Mẫu nhanh thường trực. Xếp hạng:
+ * khớp nguyên cụm > bắt đầu bằng > chứa.
+ */
+export function searchDataPresets(query: string): DataPreset[] {
+  const q = foldText(query.trim());
+  if (!q) return [];
+  const scored = DATA_PRESETS.map((preset) => {
+    const hay = foldText(`${preset.label.vi} ${preset.label.en} `
+      + `${preset.id} ${DATA_PRESET_SYNONYMS[preset.id] ?? ''}`);
+    const score = hay === q ? 3
+      : hay.split(' ').some((word) => word === q) ? 2
+      : hay.startsWith(q) ? 2
+      : hay.includes(q) ? 1 : 0;
+    return { preset, score };
+  }).filter((entry) => entry.score > 0);
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((entry) => entry.preset);
+}
+/** Tạo primitive mới đã đặt Loại (kết quả tìm kiếm palette). */
+export function createPresetComponent(
+  presetId: string,
+  existing: FormComponent[] = [],
+): FormComponent {
+  const preset = DATA_PRESETS.find((entry) => entry.id === presetId)
+    ?? VARIANT_PRESETS.find((entry) => entry.id === presetId)
+    ?? DATA_PRESETS[0];
+  const component = createComponent(preset.baseType, existing);
+  Object.assign(component, preset.patch);
+  if (DATA_PRESETS.includes(preset)) {
+    component.dataPreset = preset.id;
+  }
+  component.variable = uniqueVariable(existing, preset.variableBase);
+  return component;
+}
+
+/**
+ * R47 variant preset: select/button/table/chart/panel khác nhau
+ * chỉ ở nguồn dữ liệu/hành động/kiểu hiển thị thì không cần type
+ * riêng — chọn ở property Nguồn dữ liệu/Hành động/Kiểu trong
+ * panel phải (SurveyJS choicesByUrl + triggers, Appsmith Source
+ * Data + Events). Áp preset điền cấu hình variant, xoá cấu hình
+ * variant khác, sửa tiếp được, không đổi type gốc, không ghi đè
+ * nhãn user tự sửa. Runtime suy type hiệu dụng từ cấu hình
+ * (schema.effectiveComponentType); type variant cũ vẫn render.
+ */
+const SAMPLE_OPTIONS = [
+  { label: { vi: 'Hà Nội', en: 'Hanoi' }, value: 'ha-noi' },
+  { label: { vi: 'Đà Nẵng', en: 'Da Nang' }, value: 'da-nang' },
+  { label: { vi: 'TP. Hồ Chí Minh', en: 'Ho Chi Minh City' },
+    value: 'tp-hcm' },
+  { label: { vi: 'Cần Thơ', en: 'Can Tho' }, value: 'can-tho' },
+];
+const TABLE_COLUMNS = [
+  { name: 'id', label: { vi: 'ID', en: 'ID' } },
+  { name: 'name', label: { vi: 'Tên', en: 'Name' } },
+];
+export const VARIANT_PRESETS: DataPreset[] = [
+  // text — Hiển thị một/nhiều dòng (R54 gộp Văn bản dài)
+  { id: 'textSingle', baseType: 'text', variableBase: 'text',
+    label: { vi: 'Một dòng', en: 'Single line' },
+    patch: { textConfig: undefined } },
+  { id: 'textMultiline', baseType: 'text', variableBase: 'note',
+    label: { vi: 'Nhiều dòng', en: 'Multiline' },
+    patch: { label: { vi: 'Văn bản dài', en: 'Long text' },
+      textConfig: { multiline: true, rows: 4, autoGrow: true,
+        showCount: true } } },
+  // select — Nguồn dữ liệu
+  { id: 'selectStatic', baseType: 'select', variableBase: 'selection',
+    label: { vi: 'Danh sách cố định', en: 'Static list' },
+    patch: { label: { vi: 'Chọn một', en: 'Select' },
+      lookup: undefined, tagbox: undefined, treeSelect: undefined,
+      definitionKey: undefined, serviceKey: undefined,
+      operationKey: undefined,
+      datasource: { type: 'static', options: SAMPLE_OPTIONS } } },
+  { id: 'selectLookup', baseType: 'select', variableBase: 'lookup',
+    label: { vi: 'Tra cứu (autocomplete)', en: 'Lookup' },
+    patch: { label: { vi: 'Tra cứu', en: 'Lookup' },
+      tagbox: undefined, treeSelect: undefined,
+      definitionKey: undefined, serviceKey: undefined,
+      operationKey: undefined,
+      lookup: { minChars: 1, serverSearch: true },
+      datasource: { type: 'static', options: SAMPLE_OPTIONS } } },
+  { id: 'selectDataObject', baseType: 'select',
+    variableBase: 'dataObject',
+    label: { vi: 'Data Object', en: 'Data object' },
+    patch: { label: { vi: 'Chọn đối tượng dữ liệu', en: 'Data object' },
+      lookup: undefined, tagbox: undefined, treeSelect: undefined,
+      serviceKey: undefined, operationKey: undefined,
+      definitionKey: '',
+      datasource: { type: 'dataObject', definitionKey: '' } } },
+  { id: 'selectService', baseType: 'select',
+    variableBase: 'serviceModel',
+    label: { vi: 'Service', en: 'Service' },
+    patch: { label: { vi: 'Chọn dịch vụ', en: 'Service' },
+      lookup: undefined, tagbox: undefined, treeSelect: undefined,
+      definitionKey: undefined, serviceKey: undefined,
+      operationKey: undefined,
+      datasource: { type: 'serviceRegistry', serviceKey: '',
+        operationKey: '' } } },
+  { id: 'selectTree', baseType: 'select', variableBase: 'treeNode',
+    label: { vi: 'Cây (tree)', en: 'Tree' },
+    patch: { label: { vi: 'Chọn cây', en: 'Tree select' },
+      lookup: undefined, tagbox: undefined,
+      definitionKey: undefined, serviceKey: undefined,
+      operationKey: undefined, datasource: undefined,
+      treeSelect: { treeOptions: [
+        { label: { vi: 'Nhóm 1', en: 'Group 1' }, value: 'group1',
+          children: [
+            { label: { vi: 'Mục 1.1', en: 'Item 1.1' },
+              value: 'item11' },
+            { label: { vi: 'Mục 1.2', en: 'Item 1.2' },
+              value: 'item12' },
+          ] },
+        { label: { vi: 'Nhóm 2', en: 'Group 2' }, value: 'group2',
+          children: [
+            { label: { vi: 'Mục 2.1', en: 'Item 2.1' },
+              value: 'item21' },
+          ] },
+      ] } } },
+  { id: 'selectTags', baseType: 'select', variableBase: 'tags',
+    label: { vi: 'Thẻ (tagbox)', en: 'Tags' },
+    patch: { label: { vi: 'Thẻ chọn', en: 'Tag box' },
+      lookup: undefined, treeSelect: undefined,
+      definitionKey: undefined, serviceKey: undefined,
+      operationKey: undefined, multiple: true,
+      tagbox: { allowCustom: true },
+      datasource: { type: 'static', options: SAMPLE_OPTIONS } } },
+  // button — Hành động
+  { id: 'buttonNormal', baseType: 'button', variableBase: 'button',
+    label: { vi: 'Thường', en: 'Normal' },
+    patch: { label: { vi: 'Nút', en: 'Button' },
+      action: undefined, actions: undefined, expression: undefined,
+      definitionKey: undefined, instanceKind: undefined,
+      planItemDefinitionId: undefined, datasource: undefined,
+      serviceKey: undefined, operationKey: undefined,
+      href: undefined } },
+  { id: 'buttonScript', baseType: 'button', variableBase: 'button',
+    label: { vi: 'Biểu thức / script', en: 'Expression / script' },
+    patch: { label: { vi: 'Nút hành động', en: 'Action button' },
+      actions: undefined, definitionKey: undefined,
+      instanceKind: undefined, planItemDefinitionId: undefined,
+      datasource: undefined, serviceKey: undefined,
+      operationKey: undefined,
+      expression: "status = 'done'",
+      action: { kind: 'script', script: "status = 'done'" } } },
+  { id: 'buttonCreateInstance', baseType: 'button',
+    variableBase: 'button',
+    label: { vi: 'Tạo hồ sơ / quy trình', en: 'Create instance' },
+    patch: { label: { vi: 'Nút tạo hồ sơ', en: 'Create instance' },
+      action: undefined, actions: undefined, expression: undefined,
+      planItemDefinitionId: undefined, datasource: undefined,
+      serviceKey: undefined, operationKey: undefined,
+      instanceKind: 'process', definitionKey: '' } },
+  { id: 'buttonService', baseType: 'button', variableBase: 'button',
+    label: { vi: 'Gọi service', en: 'Call service' },
+    patch: { label: { vi: 'Nút gọi dịch vụ', en: 'Service button' },
+      action: undefined, actions: undefined, expression: undefined,
+      definitionKey: undefined, instanceKind: undefined,
+      planItemDefinitionId: undefined,
+      datasource: { type: 'serviceRegistry', serviceKey: '',
+        operationKey: '' } } },
+  { id: 'buttonUserEvent', baseType: 'button',
+    variableBase: 'button',
+    label: { vi: 'Sự kiện người dùng', en: 'User event' },
+    patch: { label: { vi: 'Nút sự kiện', en: 'User event button' },
+      action: undefined, actions: undefined, expression: undefined,
+      definitionKey: undefined, instanceKind: undefined,
+      datasource: undefined, serviceKey: undefined,
+      operationKey: undefined, planItemDefinitionId: '',
+      caseInstanceIdVariable: 'caseInstanceId' } },
+  { id: 'buttonLink', baseType: 'button', variableBase: 'button',
+    label: { vi: 'Liên kết', en: 'Link' },
+    patch: { label: { vi: 'Liên kết', en: 'Link' },
+      action: undefined, actions: undefined, expression: undefined,
+      definitionKey: undefined, instanceKind: undefined,
+      planItemDefinitionId: undefined, datasource: undefined,
+      serviceKey: undefined, operationKey: undefined,
+      href: 'https://example.com', variant: 'link' } },
+  // datatable — Nguồn dữ liệu
+  { id: 'tablePage', baseType: 'datatable', variableBase: 'table',
+    label: { vi: 'Dữ liệu trang', en: 'Page data' },
+    patch: { label: { vi: 'Bảng dữ liệu', en: 'Data table' },
+      query: undefined, gridData: undefined,
+      definitionKey: undefined, datasource: undefined,
+      serviceKey: undefined, operationKey: undefined,
+      pageDatasource: { type: 'tasks' }, columns: TABLE_COLUMNS } },
+  { id: 'tableQuery', baseType: 'datatable', variableBase: 'table',
+    label: { vi: 'Truy vấn', en: 'Query' },
+    patch: { label: { vi: 'Bảng truy vấn', en: 'Query table' },
+      gridData: undefined, definitionKey: undefined,
+      datasource: undefined, serviceKey: undefined,
+      operationKey: undefined, pageDatasource: undefined,
+      query: { source: 'dataObject', definitionKey: '',
+        filters: [] },
+      columns: TABLE_COLUMNS, maxRows: 10 } },
+  { id: 'tableServer', baseType: 'datatable',
+    variableBase: 'selectedId',
+    label: { vi: 'Máy chủ (server grid)', en: 'Server grid' },
+    patch: { label: { vi: 'Bảng dữ liệu máy chủ', en: 'Server grid' },
+      query: undefined, definitionKey: undefined,
+      datasource: undefined, serviceKey: undefined,
+      operationKey: undefined, pageDatasource: undefined,
+      gridData: {}, columns: TABLE_COLUMNS } },
+  { id: 'tableDataObject', baseType: 'datatable',
+    variableBase: 'table',
+    label: { vi: 'Data Object', en: 'Data object' },
+    patch: { label: { vi: 'Bảng đối tượng dữ liệu', en: 'Data object table' },
+      gridData: undefined, datasource: undefined,
+      serviceKey: undefined, operationKey: undefined,
+      pageDatasource: undefined, definitionKey: '',
+      query: { source: 'dataObject', definitionKey: '',
+        filters: [] },
+      columns: TABLE_COLUMNS, maxRows: 10 } },
+  { id: 'tableService', baseType: 'datatable',
+    variableBase: 'table',
+    label: { vi: 'Service', en: 'Service' },
+    patch: { label: { vi: 'Bảng dịch vụ', en: 'Service table' },
+      query: undefined, gridData: undefined,
+      definitionKey: undefined, pageDatasource: undefined,
+      datasource: { type: 'serviceRegistry', serviceKey: '',
+        operationKey: '' },
+      columns: [
+        { name: 'label', label: { vi: 'Tên', en: 'Label' } },
+        { name: 'value', label: { vi: 'Giá trị', en: 'Value' } },
+      ], maxRows: 10 } },
+  // chart — Kiểu hiển thị
+  { id: 'chartFull', baseType: 'chart', variableBase: 'chart',
+    label: { vi: 'Đầy đủ', en: 'Full' },
+    patch: { label: { vi: 'Biểu đồ', en: 'Chart' },
+      miniChart: undefined, chartType: 'bar',
+      data: [
+        { label: { vi: 'Mục A', en: 'A' }, value: 10 },
+        { label: { vi: 'Mục B', en: 'B' }, value: 25 },
+        { label: { vi: 'Mục C', en: 'C' }, value: 15 },
+      ] } },
+  { id: 'chartMini', baseType: 'chart', variableBase: 'chart',
+    label: { vi: 'Gọn (mini)', en: 'Compact (mini)' },
+    patch: { label: { vi: 'Biểu đồ nhỏ', en: 'Mini chart' },
+      miniChart: { kind: 'gauge', min: 0, max: 100, unit: '%',
+        showValues: true,
+        points: [{ label: { vi: 'Đạt', en: 'Met' }, value: 72 }] } } },
+  // panel — Kiểu
+  { id: 'panelNormal', baseType: 'panel', variableBase: 'panel',
+    label: { vi: 'Thường', en: 'Normal' },
+    patch: { label: { vi: 'Khung nhóm', en: 'Panel' },
+      sidePanel: undefined } },
+  { id: 'panelSide', baseType: 'panel', variableBase: 'panel',
+    label: { vi: 'Bên (side)', en: 'Side' },
+    patch: { label: { vi: 'Panel bên', en: 'Side panel' },
+      span: 3,
+      sidePanel: { side: 'left', width: 280, collapsible: true,
+        defaultOpen: true, sticky: true } } },
+  { id: 'panelDynamic', baseType: 'panel', variableBase: 'items',
+    label: { vi: 'Nhóm lặp lại', en: 'Dynamic / repeat' },
+    patch: { label: { vi: 'Nhóm lặp lại', en: 'Dynamic panel' },
+      type: 'dynamicPanel', sidePanel: undefined, repeat: true,
+      repeatConfig: { minRows: 1, maxRows: 5 } } },
+  // textDisplay — Kiểu hiển thị (alert/badge/progress/calculated cũ)
+  { id: 'displayText', baseType: 'textDisplay', variableBase: 'display',
+    label: { vi: 'Chữ', en: 'Text' },
+    patch: { label: { vi: 'Hiển thị chữ', en: 'Text display' },
+      displayKind: 'text', level: undefined, value: undefined,
+      computed: undefined, readonly: undefined,
+      text: { vi: 'Nội dung hiển thị', en: 'Display text' } } },
+  { id: 'displayAlert', baseType: 'textDisplay', variableBase: 'display',
+    label: { vi: 'Cảnh báo', en: 'Alert' },
+    patch: { label: { vi: 'Cảnh báo', en: 'Alert' },
+      displayKind: 'alert', level: 'info', value: undefined,
+      computed: undefined,
+      text: { vi: 'Nội dung cảnh báo', en: 'Alert message' } } },
+  { id: 'displayBadge', baseType: 'textDisplay', variableBase: 'display',
+    label: { vi: 'Nhãn trạng thái', en: 'Badge' },
+    patch: { label: { vi: 'Nhãn trạng thái', en: 'Badge' },
+      displayKind: 'badge', level: 'info', value: undefined,
+      computed: undefined,
+      text: { vi: 'Nhãn', en: 'Badge' } } },
+  { id: 'displayProgress', baseType: 'textDisplay',
+    variableBase: 'progress',
+    label: { vi: 'Tiến độ', en: 'Progress' },
+    patch: { label: { vi: 'Tiến độ', en: 'Progress' },
+      displayKind: 'progress', level: undefined, value: 50,
+      computed: undefined } },
+  { id: 'displayCalculated', baseType: 'textDisplay',
+    variableBase: 'calculated',
+    label: { vi: 'Tính toán', en: 'Calculated' },
+    patch: { label: { vi: 'Tính toán', en: 'Calculated' },
+      type: 'calculated', displayKind: 'calculated',
+      level: undefined, value: undefined, readonly: true,
+      computed: 'amount * qty' } },
+];
+export function variantPresetsFor(type: ComponentType): DataPreset[] {
+  const base = type === 'dynamicPanel' ? 'panel'
+    : type === 'calculated' ? 'textDisplay' : type;
+  return VARIANT_PRESETS.filter((preset) => preset.baseType === base);
+}
+/** Variant hiện tại suy từ cấu hình (không cần marker riêng). */
+export function currentVariantId(component: FormComponent): string {
+  const legacy = LEGACY_VARIANT_TYPES[component.type];
+  if (legacy?.presetId) return legacy.presetId;
+  const ds = component.datasource;
+  const dsType = ds && 'type' in ds ? ds.type : undefined;
+  switch (component.type) {
+    case 'text':
+      return component.textConfig?.multiline
+        ? 'textMultiline' : 'textSingle';
+    case 'select':
+      if (component.treeSelect) return 'selectTree';
+      if (component.tagbox) return 'selectTags';
+      if (component.lookup) return 'selectLookup';
+      if (dsType === 'dataObject'
+        || component.definitionKey?.trim()) return 'selectDataObject';
+      if (dsType === 'serviceRegistry'
+        || (component.serviceKey?.trim()
+          && component.operationKey?.trim())) return 'selectService';
+      return 'selectStatic';
+    case 'button':
+      if (component.href) return 'buttonLink';
+      if (component.planItemDefinitionId !== undefined) {
+        return 'buttonUserEvent';
+      }
+      if (component.actions?.[0]?.kind === 'createInstance'
+        || component.definitionKey !== undefined) {
+        return 'buttonCreateInstance';
+      }
+      if (component.actions?.[0]?.kind === 'service'
+        || dsType === 'serviceRegistry'
+        || (component.serviceKey?.trim()
+          && component.operationKey?.trim())) return 'buttonService';
+      if (component.actions?.length || component.action
+        || component.expression) return 'buttonScript';
+      return 'buttonNormal';
+    case 'datatable':
+      if (component.gridData) return 'tableServer';
+      if (dsType === 'serviceRegistry'
+        || (component.serviceKey?.trim()
+          && component.operationKey?.trim())) return 'tableService';
+      if (component.definitionKey !== undefined) {
+        return 'tableDataObject';
+      }
+      if (component.query) return 'tableQuery';
+      return 'tablePage';
+    case 'chart':
+      return component.miniChart ? 'chartMini' : 'chartFull';
+    case 'panel':
+      return component.sidePanel ? 'panelSide' : 'panelNormal';
+    case 'dynamicPanel':
+      return 'panelDynamic';
+    case 'textDisplay':
+      return component.displayKind === 'alert' ? 'displayAlert'
+        : component.displayKind === 'badge' ? 'displayBadge'
+          : component.displayKind === 'progress' ? 'displayProgress'
+            : 'displayText';
+    case 'calculated':
+      return 'displayCalculated';
+    default:
+      return '';
+  }
+}
+/**
+ * Patch áp variant preset lên component hiện có: điền cấu hình
+ * variant, giữ id/biến/type gốc, nhãn user tự sửa không ghi đè
+ * (cùng quy tắc property Loại).
+ */
+export function applyVariantPreset(
+  component: FormComponent,
+  presetId: string,
+): Partial<FormComponent> {
+  const preset = VARIANT_PRESETS.find((entry) => entry.id === presetId);
+  if (!preset) return {};
+  const patch: Partial<FormComponent> = { ...preset.patch };
+  if (patch.label) {
+    const norm = (label: FormComponent['label'] | undefined) =>
+      typeof label === 'string' ? { vi: label, en: label } : label;
+    const baseLabel = PALETTE.find(
+      (item) => item.type === component.type)?.label;
+    const prevLabel = norm(VARIANT_PRESETS.find(
+      (entry) => entry.id === currentVariantId(component))?.patch.label);
+    const current = norm(component.label);
+    const isDefaultLabel = !current
+      || (baseLabel && current.vi === baseLabel.vi
+        && current.en === baseLabel.en)
+      || (prevLabel && current.vi === prevLabel.vi
+        && current.en === prevLabel.en);
+    if (!isDefaultLabel) delete patch.label;
+  }
+  return patch;
+}
+/**
+ * R48 type variant cũ (lookup/tagbox/button-action/table-datasource
+ * ...) không còn tile/tạo mới từ R47; chức năng sống tiếp dạng
+ * control gốc + property Nguồn dữ liệu/Hành động/Kiểu. Definition
+ * cũ chứa type này vẫn render (effectiveComponentType); mở
+ * inspector hiện đúng control gốc + variant tương ứng, sửa/lưu
+ * lại chuyển thành type gốc + cấu hình (migrateLegacyPatch),
+ * giữ nguyên cấu hình/nhãn/biến đã có. Chỉ bỏ type cũ khỏi code
+ * sau giai đoạn chuyển đổi khi definition đang dùng đã migrate
+ * hết — không xoá đột ngột làm vỡ definition cũ.
+ */
+export const LEGACY_VARIANT_TYPES: Partial<Record<ComponentType,
+  { baseType: ComponentType; presetId?: string;
+    dataPresetId?: string }>> = {
+  textarea: { baseType: 'text', presetId: 'textMultiline' },
+  lookup: { baseType: 'select', presetId: 'selectLookup' },
+  tagbox: { baseType: 'select', presetId: 'selectTags' },
+  treeSelect: { baseType: 'select', presetId: 'selectTree' },
+  dataObjectSelect: { baseType: 'select', presetId: 'selectDataObject' },
+  serviceModelSelect: { baseType: 'select', presetId: 'selectService' },
+  multiSelect: { baseType: 'select', presetId: 'selectStatic' },
+  actionButton: { baseType: 'button', presetId: 'buttonScript' },
+  expressionButton: { baseType: 'button', presetId: 'buttonScript' },
+  createInstanceButton: { baseType: 'button',
+    presetId: 'buttonCreateInstance' },
+  serviceButton: { baseType: 'button', presetId: 'buttonService' },
+  userEventListenerButton: { baseType: 'button',
+    presetId: 'buttonUserEvent' },
+  queryTable: { baseType: 'datatable', presetId: 'tableQuery' },
+  gridData: { baseType: 'datatable', presetId: 'tableServer' },
+  dataObjectTable: { baseType: 'datatable', presetId: 'tableDataObject' },
+  serviceModelTable: { baseType: 'datatable', presetId: 'tableService' },
+  miniChart: { baseType: 'chart', presetId: 'chartMini' },
+  sidePanel: { baseType: 'panel', presetId: 'panelSide' },
+  // R49 preset cũ: mở inspector hiện control gốc + Loại, sửa/lưu
+  // chuyển type gốc + cấu hình (masked/currency/... không còn type).
+  masked: { baseType: 'text' },
+  currency: { baseType: 'number', dataPresetId: 'currency' },
+  password: { baseType: 'text', dataPresetId: 'password' },
+  smartInput: { baseType: 'text' },
+  dateRange: { baseType: 'date', dataPresetId: 'dateRange' },
+  checkboxGroup: { baseType: 'select', dataPresetId: 'multiSelect' },
+  person: { baseType: 'userPicker' },
+  groupOfPeople: { baseType: 'userPicker' },
+  unitDuration: { baseType: 'number' },
+  label: { baseType: 'textDisplay', presetId: 'displayText' },
+  textList: { baseType: 'list' },
+  alert: { baseType: 'textDisplay', presetId: 'displayAlert' },
+  badge: { baseType: 'textDisplay', presetId: 'displayBadge' },
+  progress: { baseType: 'textDisplay', presetId: 'displayProgress' },
+  link: { baseType: 'button', presetId: 'buttonLink' },
+};
+export function legacyVariantOf(component: FormComponent) {
+  return LEGACY_VARIANT_TYPES[component.type];
+}
+/** Patch chuyển type cũ -> gốc, chỉ điền cấu hình còn thiếu. */
+export function migrateLegacyPatch(
+  component: FormComponent,
+): Partial<FormComponent> {
+  const legacy = legacyVariantOf(component);
+  if (!legacy) return {};
+  const patch: Record<string, unknown> = { type: legacy.baseType };
+  if (component.type === 'multiSelect'
+    || component.type === 'checkboxGroup') patch.multiple = true;
+  if (component.type === 'password') patch.secret = true;
+  if (component.type === 'person') patch.pickerKind = 'user';
+  if (component.type === 'groupOfPeople') patch.pickerKind = 'group';
+  if (!component.dataPreset) {
+    // masked generic không nhất thiết CCCD: chỉ gắn preset khi mask
+    // khớp CCCD, còn lại giữ mask cấu hình tự do trên text gốc.
+    if (component.type === 'masked'
+      && component.masked?.mask === '0000 0000 0000') {
+      patch.dataPreset = 'cccd';
+    } else if (legacy.dataPresetId) {
+      patch.dataPreset = legacy.dataPresetId;
+    }
+  }
+  const preset = VARIANT_PRESETS.find(
+    (entry) => entry.id === legacy.presetId);
+  // R93: nút cũ mang actionKey/recordBinding (template seed) đã có
+  // hành động thật — không gắn thêm script mẫu của preset.
+  const hasRealAction = Boolean(
+    (component as { actionKey?: string }).actionKey
+    || component.recordBinding || component.action
+    || component.actions?.length || component.expression);
+  for (const [key, value] of Object.entries(preset?.patch ?? {})) {
+    if (hasRealAction && (key === 'action' || key === 'expression')) {
+      continue;
+    }
+    if (key === 'label' || key === 'type') continue;
+    if ((component as unknown as Record<string, unknown>)[key] === undefined
+      && value !== undefined) {
+      patch[key] = value;
+    }
+  }
+  return patch as Partial<FormComponent>;
+}
+const VARIANT_SYNONYMS: Record<string, string> = {
+  textMultiline: 'van ban dai textarea doan dai ghi chu nhieu dong multiline',
+  selectLookup: 'tra cuu lookup autocomplete tim kiem goi y',
+  selectTree: 'cay tree chon cay phan cap',
+  selectTags: 'the tag tagbox chon nhieu the',
+  selectDataObject: 'doi tuong du lieu data object chon',
+  selectService: 'dich vu service chon',
+  buttonCreateInstance: 'tao ho so tao quy trinh create instance',
+  buttonService: 'goi dich vu service button',
+  buttonScript: 'bieu thuc script hanh dong expression',
+  buttonUserEvent: 'su kien user event listener',
+  tableQuery: 'bang truy van query table',
+  tableServer: 'bang du lieu may chu server grid',
+  tableDataObject: 'bang doi tuong du lieu data object table',
+  tableService: 'bang dich vu service table',
+  chartMini: 'bieu do nho mini chart gauge',
+  panelSide: 'panel ben side panel thanh ben',
+  panelDynamic: 'nhom lap dynamic panel repeat them dong xoa dong',
+  buttonLink: 'lien ket link url',
+  displayAlert: 'canh bao alert thong bao',
+  displayBadge: 'nhan trang thai badge status',
+  displayProgress: 'tien do progress phan tram hoan thanh',
+  displayCalculated: 'tinh toan calculated expression bieu thuc cong thuc',
+};
+/** Tìm variant theo đồng nghĩa: ra control gốc + cấu hình đặt sẵn. */
+export function searchVariantPresets(query: string): DataPreset[] {
+  const q = foldText(query.trim());
+  if (!q) return [];
+  const scored = VARIANT_PRESETS
+    .filter((preset) => VARIANT_SYNONYMS[preset.id])
+    .map((preset) => {
+      const hay = foldText(`${preset.label.vi} ${preset.label.en} `
+        + `${preset.id} ${VARIANT_SYNONYMS[preset.id]}`);
+      const score = hay === q ? 3
+        : hay.split(' ').some((word) => word === q) ? 2
+        : hay.startsWith(q) ? 2
+        : hay.includes(q) ? 1 : 0;
+      return { preset, score };
+    }).filter((entry) => entry.score > 0);
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((entry) => entry.preset);
+}
+
+/**
+ * R45 Custom = nhóm element (block), không phải element đơn lẻ:
+ * user cấu hình element đơn lẻ khá dễ, giá trị tái sử dụng nằm ở
+ * nhóm. Block declarative: cây component đóng gói, kéo vào canvas
+ * ra đúng nhóm (panel chứa các element con, id/biến cấp mới).
+ * Plugin code React đơn lẻ là ngoại lệ cho UI thật sự thiếu.
+ */
+export type CustomBlockCategory = 'mine' | 'workspace' | 'prebuilt';
+export type CustomBlockAccess = 'view' | 'use' | 'edit';
+/**
+ * R50 contract đề xuất cho backend Custom (Olivia khớp phía server):
+ * {id, name, description, category mine|workspace|prebuilt, version,
+ * definition {elements[]}, exposedProps[{key,label,type,default,
+ * target}], thumbnail, updatedAt, owner, permissions{scope,access}}.
+ * Frontend giữ thêm root (panel bọc elements) để render/instantiate;
+ * adapter customBlocks.ts là chỗ duy nhất dịch root <-> definition.
+ */
+export interface CustomBlock {
+  id: string;
+  name: { vi: string; en: string };
+  description?: { vi: string; en: string };
+  category: CustomBlockCategory;
+  version: number;
+  /** Element gốc của nhóm (panel chứa definition.elements). */
+  root: FormComponent;
+  exposedProps: CustomExposedProp[];
+  thumbnail?: string | null;
+  updatedAt: string;
+  owner: string;
+  permissions: { scope: 'private' | 'workspace' | 'prebuilt';
+    access: CustomBlockAccess };
+  builtin?: boolean;
+}
+const prebuiltMeta = {
+  category: 'prebuilt' as const, version: 1, builtin: true,
+  updatedAt: '2027-01-01T00:00:00.000Z', owner: 'prebuilt',
+  permissions: { scope: 'prebuilt' as const, access: 'use' as const },
+};
+export const STARTER_BLOCKS: CustomBlock[] = [
+  {
+    ...prebuiltMeta,
+    id: 'borrower-info',
+    name: { vi: 'Thông tin người vay', en: 'Borrower information' },
+    description: { vi: 'Họ tên, CCCD, điện thoại, số tiền vay — mẫu Làm sẵn',
+      en: 'Name, national ID, phone, loan amount — prebuilt sample' },
+    exposedProps: [
+      { key: 'amountLabel', label: { vi: 'Nhãn số tiền', en: 'Amount label' },
+        type: 'text', default: 'Số tiền vay', target: 'loanAmount.label' },
+      { key: 'amountRequired',
+        label: { vi: 'Số tiền bắt buộc', en: 'Amount required' },
+        type: 'boolean', default: true, target: 'loanAmount.required' },
+    ],
+    root: {
+      id: 'block-borrower', type: 'panel',
+      label: { vi: 'Thông tin người vay', en: 'Borrower information' },
+      components: [
+        { id: 'bb-name', type: 'text', dataPreset: 'borrowerName',
+          label: { vi: 'Họ tên người vay', en: 'Borrower name' },
+          variable: 'borrowerName', required: true, span: 6,
+          placeholder: { vi: 'Nhập họ tên đầy đủ', en: 'Full name' },
+          validations: [{ type: 'minLength', value: 3 }] },
+        { id: 'bb-cccd', type: 'text', dataPreset: 'cccd',
+          label: { vi: 'Số CCCD', en: 'National ID number' },
+          variable: 'cccd', required: true, span: 6,
+          masked: { mask: '0000 0000 0000', sensitive: true },
+          validations: [{ type: 'pattern', pattern: '^\\d{12}$' }] },
+        { id: 'bb-phone', type: 'text', dataPreset: 'phone',
+          label: { vi: 'Số điện thoại', en: 'Phone number' },
+          variable: 'phone', required: true, span: 6,
+          validations: [{ type: 'pattern', pattern: '^0\\d{9}$' }] },
+        { id: 'bb-amount', type: 'number', dataPreset: 'loanAmount',
+          label: { vi: 'Số tiền vay', en: 'Loan amount' },
+          variable: 'loanAmount', required: true, span: 6,
+          currency: { code: 'VND', decimals: 0, min: '1000000' },
+          validations: [{ type: 'min', value: 1000000 }] },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'record-summary',
+    name: { vi: 'Hồ sơ tóm tắt', en: 'Record summary' },
+    description: { vi: 'Mã hồ sơ, trạng thái, chi nhánh, số tiền — mẫu Làm sẵn',
+      en: 'Record code, status, branch, amount — prebuilt sample' },
+    exposedProps: [
+      { key: 'statusLabel', label: { vi: 'Nhãn trạng thái', en: 'Status label' },
+        type: 'text', default: 'Trạng thái', target: 'status.label' },
+    ],
+    root: {
+      id: 'block-record', type: 'panel',
+      label: { vi: 'Hồ sơ tóm tắt', en: 'Record summary' },
+      components: [
+        { id: 'br-code', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Mã hồ sơ', en: 'Record code' },
+          variable: 'applicationCode' },
+        { id: 'br-status', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Trạng thái', en: 'Status' }, variable: 'status' },
+        { id: 'br-branch', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Chi nhánh', en: 'Branch' }, variable: 'branch' },
+        { id: 'br-amount', type: 'number', disabled: true, span: 6,
+          label: { vi: 'Số tiền', en: 'Amount' }, variable: 'amount',
+          currency: { code: 'VND', decimals: 0 } },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'task-list-basic',
+    name: { vi: 'Danh sách việc', en: 'Task list' },
+    description: { vi: 'Lọc trạng thái + danh sách việc — mẫu Làm sẵn',
+      en: 'Status filter + task list — prebuilt sample' },
+    exposedProps: [
+      { key: 'filterLabel', label: { vi: 'Nhãn lọc', en: 'Filter label' },
+        type: 'text', default: 'Trạng thái việc', target: 'taskStatus.label' },
+    ],
+    root: {
+      id: 'block-tasks', type: 'panel',
+      label: { vi: 'Danh sách việc', en: 'Task list' },
+      components: [
+        { id: 'bt-filter', type: 'select', span: 6,
+          label: { vi: 'Trạng thái việc', en: 'Task status' },
+          variable: 'taskStatus',
+          datasource: { type: 'static', options: [
+            { label: { vi: 'Tất cả', en: 'All' }, value: 'all' },
+            { label: { vi: 'Đang xử lý', en: 'In progress' },
+              value: 'inProgress' },
+            { label: { vi: 'Hoàn thành', en: 'Done' }, value: 'done' },
+          ] } },
+        { id: 'bt-list', type: 'list', span: 12,
+          label: { vi: 'Việc cần làm', en: 'Tasks' }, variable: 'tasks',
+          items: [
+            { vi: 'Kiểm tra hồ sơ vay', en: 'Review loan record' },
+            { vi: 'Gọi xác minh khách hàng', en: 'Call customer to verify' },
+            { vi: 'Phê duyệt hạn mức', en: 'Approve credit limit' },
+          ] },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'approval-record',
+    name: { vi: 'Phê duyệt hồ sơ', en: 'Record approval' },
+    description: { vi: 'Checklist kiểm tra, ghi chú, nút Duyệt/Từ chối — mẫu Làm sẵn',
+      en: 'Checklist, note, Approve/Reject buttons — prebuilt sample' },
+    exposedProps: [
+      { key: 'noteLabel', label: { vi: 'Nhãn ghi chú', en: 'Note label' },
+        type: 'text', default: 'Ghi chú phê duyệt', target: 'approvalNote.label' },
+      { key: 'noteRequired',
+        label: { vi: 'Ghi chú bắt buộc', en: 'Note required' },
+        type: 'boolean', default: false, target: 'approvalNote.required' },
+    ],
+    root: {
+      id: 'block-approval', type: 'panel',
+      label: { vi: 'Phê duyệt hồ sơ', en: 'Record approval' },
+      components: [
+        { id: 'ba-check-docs', type: 'checkbox', span: 12,
+          label: { vi: 'Đã kiểm tra đủ giấy tờ', en: 'Documents checked' },
+          variable: 'approvalDocsChecked' },
+        { id: 'ba-check-credit', type: 'checkbox', span: 12,
+          label: { vi: 'Đã thẩm định khả năng trả nợ',
+            en: 'Creditworthiness assessed' },
+          variable: 'approvalCreditChecked' },
+        { id: 'ba-note', type: 'textarea', span: 12,
+          label: { vi: 'Ghi chú phê duyệt', en: 'Approval note' },
+          variable: 'approvalNote',
+          placeholder: { vi: 'Lý do duyệt / từ chối…',
+            en: 'Reason to approve / reject…' } },
+        { id: 'ba-approve', type: 'button', span: 6,
+          label: { vi: 'Duyệt', en: 'Approve' },
+          actions: [{ kind: 'assign', targetVariable: 'approvalStatus',
+            expression: "'approved'" }] },
+        { id: 'ba-reject', type: 'button', span: 6,
+          label: { vi: 'Từ chối', en: 'Reject' },
+          actions: [{ kind: 'assign', targetVariable: 'approvalStatus',
+            expression: "'rejected'" }] },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'progress-sla',
+    name: { vi: 'Tiến độ xử lý / SLA', en: 'Processing progress / SLA' },
+    description: { vi: 'Thanh tiến độ, hạn xử lý, các mốc đã qua — mẫu Làm sẵn',
+      en: 'Progress bar, deadline, milestones — prebuilt sample' },
+    exposedProps: [
+      { key: 'progressLabel',
+        label: { vi: 'Nhãn tiến độ', en: 'Progress label' },
+        type: 'text', default: 'Tiến độ xử lý', target: 'slaProgress.label' },
+      { key: 'progressValue',
+        label: { vi: 'Phần trăm tiến độ', en: 'Progress percent' },
+        type: 'number', default: 65, target: 'slaProgress.value' },
+    ],
+    root: {
+      id: 'block-sla', type: 'panel',
+      label: { vi: 'Tiến độ xử lý / SLA', en: 'Processing progress / SLA' },
+      components: [
+        { id: 'bs-progress', type: 'textDisplay', span: 12,
+          displayKind: 'progress', value: 65,
+          label: { vi: 'Tiến độ xử lý', en: 'Processing progress' },
+          variable: 'slaProgress' },
+        { id: 'bs-deadline', type: 'date', disabled: true, span: 6,
+          label: { vi: 'Hạn xử lý (SLA)', en: 'SLA deadline' },
+          variable: 'slaDeadline' },
+        { id: 'bs-status', type: 'text', disabled: true, span: 6,
+          label: { vi: 'Trạng thái SLA', en: 'SLA status' },
+          variable: 'slaStatus' },
+        { id: 'bs-milestones', type: 'list', span: 12,
+          label: { vi: 'Mốc đã qua', en: 'Milestones' },
+          variable: 'slaMilestones',
+          items: [
+            { vi: 'Tiếp nhận hồ sơ', en: 'Record received' },
+            { vi: 'Thẩm định', en: 'Assessment' },
+            { vi: 'Chờ phê duyệt', en: 'Awaiting approval' },
+          ] },
+      ],
+    },
+  },
+  {
+    ...prebuiltMeta,
+    id: 'documents-attachment',
+    name: { vi: 'Tài liệu đính kèm', en: 'Attached documents' },
+    description: { vi: 'Tải tệp lên + danh sách tài liệu — mẫu Làm sẵn',
+      en: 'File upload + document list — prebuilt sample' },
+    exposedProps: [
+      { key: 'uploadLabel', label: { vi: 'Nhãn tải lên', en: 'Upload label' },
+        type: 'text', default: 'Tệp đính kèm', target: 'attachments.label' },
+      { key: 'uploadRequired',
+        label: { vi: 'Bắt buộc đính kèm', en: 'Attachment required' },
+        type: 'boolean', default: true, target: 'attachments.required' },
+    ],
+    root: {
+      id: 'block-documents', type: 'panel',
+      label: { vi: 'Tài liệu đính kèm', en: 'Attached documents' },
+      components: [
+        { id: 'bd-upload', type: 'file', span: 12, required: true,
+          label: { vi: 'Tệp đính kèm', en: 'Attachments' },
+          variable: 'attachments' },
+        { id: 'bd-list', type: 'list', span: 12,
+          label: { vi: 'Tài liệu đã nộp', en: 'Submitted documents' },
+          variable: 'submittedDocuments',
+          items: [
+            { vi: 'CCCD (bản chụp)', en: 'National ID (copy)' },
+            { vi: 'Sao kê lương 3 tháng', en: '3-month payslips' },
+          ] },
+      ],
+    },
+  }
+];
+/** Chuẩn hoá block cũ (localStorage R45, thiếu field contract). */
+export function normalizeCustomBlock(raw: Partial<CustomBlock>
+  & { root: FormComponent }): CustomBlock {
+  return {
+    id: raw.id ?? `block-${Date.now().toString(36)}`,
+    name: raw.name ?? { vi: 'Block', en: 'Block' },
+    description: raw.description,
+    category: raw.category ?? (raw.builtin ? 'prebuilt' : 'mine'),
+    version: raw.version ?? 1,
+    root: raw.root,
+    exposedProps: raw.exposedProps ?? [],
+    thumbnail: raw.thumbnail ?? null,
+    updatedAt: raw.updatedAt ?? new Date().toISOString(),
+    owner: raw.owner ?? 'me',
+    permissions: raw.permissions ?? { scope: 'private', access: 'edit' },
+    builtin: raw.builtin,
+  };
+}
+export function countBlockElements(block: CustomBlock): number {
+  let count = 0;
+  const walk = (node: FormComponent) => {
+    count += 1;
+    for (const list of childLists(node)) list.forEach(walk);
+  };
+  (block.root.components ?? []).forEach(walk);
+  return count;
+}
+/** Gợi ý exposed props từ element con: nhãn/biến/mặc định/bắt buộc. */
+export function suggestExposedProps(root: FormComponent): Array<{
+  prop: CustomExposedProp; childLabel: string;
+}> {
+  const out: Array<{ prop: CustomExposedProp; childLabel: string }> = [];
+  const walk = (node: FormComponent) => {
+    if (node.variable) {
+      const label = typeof node.label === 'string' ? node.label
+        : node.label?.vi ?? node.variable;
+      out.push({ childLabel: label, prop: {
+        key: `${node.variable}Label`,
+        label: { vi: `Nhãn ${label}`, en: `${label} label` },
+        type: 'text', default: label, target: `${node.variable}.label` } });
+      out.push({ childLabel: label, prop: {
+        key: `${node.variable}Required`,
+        label: { vi: `${label} bắt buộc`, en: `${label} required` },
+        type: 'boolean', default: Boolean(node.required),
+        target: `${node.variable}.required` } });
+      if (node.defaultValue !== undefined) {
+        out.push({ childLabel: label, prop: {
+          key: `${node.variable}Default`,
+          label: { vi: `Mặc định ${label}`, en: `${label} default` },
+          type: typeof node.defaultValue === 'number' ? 'number' : 'text',
+          default: node.defaultValue,
+          target: `${node.variable}.defaultValue` } });
+      }
+    }
+    for (const list of childLists(node)) list.forEach(walk);
+  };
+  (root.components ?? [root]).forEach(walk);
+  return out;
+}
+/** Áp giá trị exposed prop vào element con đích (trả cây mới). */
+export function applyExposedProp(instance: FormComponent,
+  prop: CustomExposedProp, value: unknown): FormComponent {
+  const clone = JSON.parse(JSON.stringify(instance)) as FormComponent;
+  const dot = prop.target.lastIndexOf('.');
+  const variable = prop.target.slice(0, dot);
+  const property = prop.target.slice(dot + 1);
+  const walk = (node: FormComponent) => {
+    // Biến con có thể bị đổi tên khi instantiate (trùng) — khớp cả
+    // dạng variable, variable2... qua values key gốc lưu ở ref.
+    if (node.variable === variable
+      || node.variable?.startsWith(`${variable}`)) {
+      if (property === 'label') {
+        node.label = { vi: String(value ?? ''), en: String(value ?? '') };
+      } else if (property === 'required') {
+        node.required = Boolean(value);
+      } else if (property === 'defaultValue') {
+        node.defaultValue = value as FormComponent['defaultValue'];
+      } else if (property === 'placeholder') {
+        node.placeholder = { vi: String(value ?? ''),
+          en: String(value ?? '') };
+      } else if (property === 'value') {
+        // R52: exposed số (vd % tiến độ block SLA) ghi thẳng value.
+        node.value = Number(value ?? 0);
+      } else if (property === 'variable') {
+        node.variable = String(value ?? node.variable);
+      }
+    }
+    for (const list of childLists(node)) list.forEach(walk);
+  };
+  walk(clone);
+  clone.customBlockRef = {
+    ...(clone.customBlockRef ?? { blockId: '', version: 1 }),
+    values: { ...(clone.customBlockRef?.values ?? {}),
+      [prop.key]: value },
+  };
+  return clone;
+}
+/** Tách block thành element thường: bỏ pin/boundary, giữ cấu hình. */
+export function detachBlock(instance: FormComponent): FormComponent {
+  const clone = JSON.parse(JSON.stringify(instance)) as FormComponent;
+  delete clone.customBlock;
+  delete clone.customBlockRef;
+  return clone;
+}
+/** Đóng gói component đang chọn thành block tái sử dụng. */
+export function makeCustomBlock(
+  component: FormComponent,
+  name: string,
+  options: { description?: string; exposedProps?: CustomExposedProp[];
+    owner?: string } = {},
+): CustomBlock {
+  return {
+    id: `block-${Date.now().toString(36)}`,
+    name: { vi: name, en: name },
+    description: options.description
+      ? { vi: options.description, en: options.description } : undefined,
+    category: 'mine', version: 1,
+    root: JSON.parse(JSON.stringify(component)) as FormComponent,
+    exposedProps: options.exposedProps ?? [],
+    thumbnail: null, updatedAt: new Date().toISOString(),
+    owner: options.owner ?? 'me',
+    permissions: { scope: 'private', access: 'edit' },
+  };
+}
+/** Nhân bản block vào canvas: id mới, biến không trùng cây hiện có. */
+export function instantiateBlock(
+  block: CustomBlock,
+  existing: FormComponent[] = [],
+): FormComponent {
+  const clone = JSON.parse(JSON.stringify(block.root)) as FormComponent;
+  const takenIds = collectIds(existing);
+  const takenVars = new Set<string>();
+  const collectVars = (list: FormComponent[]) => {
+    for (const entry of list) {
+      if (entry.variable) takenVars.add(entry.variable);
+      for (const child of childLists(entry)) collectVars(child);
+    }
+  };
+  collectVars(existing);
+  const reassign = (node: FormComponent) => {
+    let n = 1;
+    while (takenIds.has(`c${n}`)) n += 1;
+    node.id = `c${n}`;
+    takenIds.add(node.id);
+    if (node.variable) {
+      let variable = node.variable;
+      let k = 2;
+      while (takenVars.has(variable)) {
+        variable = `${node.variable}${k}`;
+        k += 1;
+      }
+      node.variable = variable;
+      takenVars.add(variable);
+    }
+    for (const list of childLists(node)) list.forEach(reassign);
+  };
+  reassign(clone);
+  clone.customBlock = true;
+  clone.customBlockRef = {
+    blockId: block.id, version: block.version, category: block.category,
+    exposedProps: JSON.parse(JSON.stringify(block.exposedProps ?? [])),
+    values: Object.fromEntries((block.exposedProps ?? [])
+      .map((prop) => [prop.key, prop.default])),
+  };
+  return clone;
+}
+/**
+ * Tab inspector đã có cấu hình hay chưa (UI loop R17): chấm nhỏ
+ * trên nhãn tab để người dùng thấy ngay tab nào đang chứa thiết
+ * lập, không phải mở từng tab kiểm tra. Chỉ tính giá trị người
+ * dùng thật sự đặt; tab Cơ bản không chấm vì luôn có nội dung.
+ */
+export type InspectorTabId = 'basic' | 'advanced' | 'condition'
+  | 'datasource' | 'style' | 'validation' | 'event';
+export function inspectorTabConfigured(
+  component: FormComponent,
+  tab: InspectorTabId,
+): boolean {
+  switch (tab) {
+    case 'condition':
+      return Boolean(component.visibleWhen || component.enabledWhen
+        || component.requiredWhen);
+    case 'validation':
+      return Boolean(component.required
+        || component.validations?.length);
+    case 'datasource':
+      return Boolean(component.datasource || component.recordBinding
+        || component.assignmentTarget);
+    case 'event':
+      return Boolean(component.onChange?.length || component.onBlur?.length
+        || component.onFocus?.length || component.onClick?.length
+        || component.confirm
+        || component.navigationUrl || component.actions?.length
+        || component.events?.onRowSelect?.length
+        || component.events?.onActionDone?.length
+        || component.events?.onRecordSaved?.length
+        || (component.responseMapping
+          && Object.keys(component.responseMapping).length > 0));
+    case 'style':
+      return Boolean(component.style
+        && Object.values(component.style).some(
+          (value) => value !== undefined && value !== ''));
+    case 'advanced':
+      return Boolean(component.tooltip || component.description
+        || component.labelPosition || component.tabIndex !== undefined
+        || component.disabled || component.ignored);
+    default:
+      return false;
+  }
+}
+/**
+ * Diff thành phần cho modal Thay đổi (UI loop R12/R18): theo id,
+ * đệ quy container/tab/bước. So sánh bỏ danh sách con để sửa một
+ * trường con không đếm trùng cả container cha là "~Sửa"; nhãn tab/
+ * bước vẫn tính vì giữ metadata section không kèm components.
+ */
+export interface ComponentDiff {
+  added: FormComponent[];
+  changed: { before: FormComponent; after: FormComponent }[];
+  removed: FormComponent[];
+}
+function flattenForDiff(
+  list: FormComponent[],
+  into: Map<string, FormComponent>,
+): Map<string, FormComponent> {
+  for (const component of list) {
+    into.set(component.id, component);
+    if (component.components) flattenForDiff(component.components, into);
+    if (component.detailComponents) {
+      flattenForDiff(component.detailComponents, into);
+    }
+    for (const section of component.tabs ?? component.steps
+      ?? component.sections ?? []) {
+      flattenForDiff(section.components, into);
+    }
+  }
+  return into;
+}
+function ownPropsKey(component: FormComponent): string {
+  const rest: Record<string, unknown> = { ...component };
+  delete rest.components;
+  delete rest.detailComponents;
+  delete rest.tabs;
+  delete rest.steps;
+  delete rest.sections;
+  const sections = component.tabs ?? component.steps
+    ?? component.sections ?? [];
+  const sectionMeta = sections.map((section) => {
+    const meta: Record<string, unknown> = { ...section };
+    delete meta.components;
+    return meta;
+  });
+  return JSON.stringify({ ...rest, sectionMeta });
+}
+export function diffComponents(
+  beforeList: FormComponent[],
+  afterList: FormComponent[],
+): ComponentDiff {
+  const before = flattenForDiff(beforeList, new Map());
+  const after = flattenForDiff(afterList, new Map());
+  const added: FormComponent[] = [];
+  const changed: ComponentDiff['changed'] = [];
+  const removed: FormComponent[] = [];
+  for (const [id, component] of after) {
+    const old = before.get(id);
+    if (!old) added.push(component);
+    else if (ownPropsKey(old) !== ownPropsKey(component)) {
+      changed.push({ before: old, after: component });
+    }
+  }
+  for (const [id, component] of before) {
+    if (!after.has(id)) removed.push(component);
+  }
+  return { added, changed, removed };
+}
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
-  text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Đoạn dài', en: 'Textarea' },
+  text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Văn bản dài', en: 'Textarea' },
   number: { vi: 'Số', en: 'Number' }, date: { vi: 'Ngày', en: 'Date' },
   password: { vi: 'Mật khẩu', en: 'Password' }, richText: { vi: 'Định dạng', en: 'Rich text' },
   signature: { vi: 'Chữ ký', en: 'Signature' }, slider: { vi: 'Thanh trượt', en: 'Slider' },
   file: { vi: 'Tệp', en: 'File' }, userPicker: { vi: 'Chọn người', en: 'User picker' },
   person: { vi: 'Người', en: 'Person' }, groupOfPeople: { vi: 'Nhóm', en: 'People group' },
-  select: { vi: 'Chọn một', en: 'Select' }, radio: { vi: 'Nút chọn', en: 'Radio' },
-  checkbox: { vi: 'Ô chọn', en: 'Checkbox' }, switch: { vi: 'Công tắc', en: 'Switch' },
+  select: { vi: 'Danh sách chọn', en: 'Select' }, radio: { vi: 'Radio', en: 'Radio' },
+  checkbox: { vi: 'Hộp kiểm', en: 'Checkbox' }, switch: { vi: 'Công tắc', en: 'Switch' },
   checkboxGroup: { vi: 'Nhóm chọn', en: 'Checkbox grp' },
   multiSelect: { vi: 'Chọn nhiều', en: 'Multi-select' },
   dataObjectSelect: { vi: 'Đối tượng', en: 'Data object' },
   serviceModelSelect: { vi: 'Dịch vụ', en: 'Service' },
   heading: { vi: 'Tiêu đề', en: 'Heading' }, label: { vi: 'Nhãn', en: 'Label' },
-  divider: { vi: 'Đường kẻ', en: 'Divider' }, blankSpace: { vi: 'Khoảng trống', en: 'Blank space' },
+  divider: { vi: 'Đường kẻ', en: 'Divider' }, blankSpace: { vi: 'Trống', en: 'Blank' },
   image: { vi: 'Ảnh', en: 'Image' }, badge: { vi: 'Trạng thái', en: 'Badge' },
   progress: { vi: 'Tiến độ', en: 'Progress' }, alert: { vi: 'Cảnh báo', en: 'Alert' },
   textDisplay: { vi: 'Hiển thị', en: 'Text' }, textList: { vi: 'Danh sách chữ', en: 'Text list' },
   list: { vi: 'Danh sách', en: 'List' }, chart: { vi: 'Biểu đồ', en: 'Chart' },
-  validationPanel: { vi: 'Lỗi kiểm tra', en: 'Validation' }, iframe: { vi: 'Nhúng trang', en: 'Iframe' },
+  validationPanel: { vi: 'Kiểm tra', en: 'Validation' }, iframe: { vi: 'Nhúng', en: 'Iframe' },
   panel: { vi: 'Khung', en: 'Panel' }, tabs: { vi: 'Thẻ', en: 'Tabs' },
   wizard: { vi: 'Các bước', en: 'Wizard' }, accordion: { vi: 'Gập/mở', en: 'Accordion' },
   modal: { vi: 'Hộp thoại', en: 'Modal' }, subform: { vi: 'Mẫu phụ', en: 'Subform' },
@@ -223,12 +1711,16 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   chatThread: { vi: 'Trao đổi', en: 'Chat' },
   a11yToolbar: { vi: 'Trợ năng', en: 'Accessibility' },
   navigationBar: { vi: 'Điều hướng', en: 'Navigation' },
-  commandBar: { vi: 'Thanh lệnh', en: 'Command bar' },
+  commandBar: { vi: 'Thanh công cụ', en: 'Toolbar' },
   sidePanel: { vi: 'Panel bên', en: 'Side panel' },
   recordSummary: { vi: 'Tóm tắt', en: 'Summary' },
   mediaViewer: { vi: 'Phương tiện', en: 'Media' },
   operationsPanel: { vi: 'Vận hành', en: 'Operations' },
   allocationPanel: { vi: 'Phân bổ', en: 'Allocation' },
+  rating: { vi: 'Đánh giá', en: 'Rating' },
+  dynamicPanel: { vi: 'Nhóm lặp lại', en: 'Dynamic panel' },
+  calculated: { vi: 'Tính toán', en: 'Calculated' },
+  matrix: { vi: 'Ma trận', en: 'Matrix' },
   kanban: { vi: 'Giai đoạn', en: 'Kanban' },
   calendar: { vi: 'Lịch', en: 'Calendar' },
 };
@@ -264,15 +1756,53 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
-  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
+  rating:'★', dynamicPanel:'⊞+', calculated:'ƒx=', matrix:'▞', kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
-/** Tìm palette theo tên vi/en/type, không phân biệt dấu. */
+/** Từ người dùng hay gõ khác tên chính thức (dropdown, upload...). */
+const PALETTE_SYNONYMS: Partial<Record<ComponentType,string>> = {
+  select:'dropdown combobox o chon danh sach chon chon mot',
+  multiSelect:'dropdown combobox chon nhieu',
+  text:'textbox input o nhap chu',
+  textarea:'textbox o nhap dai ghi chu',
+  number:'input so',
+  currency:'tien vnd money',
+  date:'lich ngay thang calendar',
+  file:'upload tai len dinh kem attachment',
+  attachmentList:'upload tai len dinh kem attachment',
+  checkbox:'o tich tick o chon hop kiem',
+  switch:'cong tac bat tat toggle',
+  radio:'chon mot nut chon radio',
+  datatable:'bang table luoi grid datagrid data grid bang du lieu',
+  gridData:'bang table luoi grid',
+  queryTable:'bang table truy van',
+  chart:'bieu do do thi',
+  kpi:'chi so thong ke',
+  heading:'tieu de title',
+  button:'nut bam',
+  image:'anh hinh picture',
+  signature:'ky ten chu ky',
+  panel:'khung nhom group card the',
+  tabs:'tab the',
+  subform:'bang con danh sach con',
+  person:'nguoi dung nhan vien user',
+  userPicker:'nguoi dung nhan vien user',
+  rating:'danh gia sao rating diem hai long',
+  dynamicPanel:'nhom lap lai nhom lap dynamic panel repeat them dong container lap',
+  calculated:'tinh toan calculated bieu thuc cong thuc expression',
+  matrix:'ma tran matrix bang nhap lieu hang cot danh gia muc do',
+  alert:'canh bao alert', badge:'nhan trang thai badge',
+  progress:'tien do progress', link:'lien ket link',
+  commandBar:'toolbar thanh cong cu thanh lenh command bar menu nut hanh dong search tim kiem',
+};
+/** Tìm palette theo tên vi/en/type + từ đồng nghĩa, không dấu. */
 export function searchPalette(query:string, modelType:'form'|'page'='form'): PaletteItem[] {
   const items=paletteFor(modelType);
   const q=foldText(query.trim()); if(!q) return items;
-  return items.filter(i=>foldText(`${i.label.vi} ${i.label.en} ${i.type}`).includes(q));
+  return items.filter(i=>foldText(
+    `${i.label.vi} ${i.label.en} ${i.type} ${PALETTE_SYNONYMS[i.type] ?? ''}`,
+  ).includes(q));
 }
 export function paletteGroupOf(type:ComponentType):PaletteGroupId{
   return PALETTE_GROUPS.find(g=>g.types.includes(type))?.id ?? 'display';
@@ -427,7 +1957,7 @@ export function canInsertInto(
   parentType: ComponentType | null,
   childType: ComponentType,
 ): boolean {
-  if (parentType === 'subform') {
+  if (parentType === 'subform' || parentType === 'dynamicPanel') {
     return !isContainerComponent(childType);
   }
   if (parentType === 'masterDetail') {
@@ -1124,6 +2654,50 @@ export function createComponent(
         ],
       };
       break;
+    case 'rating':
+      component.rating = { max: 5, allowHalf: false, showValue: true };
+      component.defaultValue = 0;
+      break;
+    case 'dynamicPanel':
+      component.repeat = true;
+      component.repeatConfig = { minRows: 1, maxRows: 5 };
+      component.components = [
+        { id: uniqueId([...existing, component], 'c'), type: 'text',
+          label: { vi: 'Tên', en: 'Name' }, variable: 'name',
+          required: true, span: 6 },
+        { id: uniqueId([...existing, component], 'd'), type: 'number',
+          label: { vi: 'Số lượng', en: 'Quantity' },
+          variable: 'quantity', span: 6 },
+      ];
+      break;
+    case 'matrix':
+      component.repeat = true;
+      component.matrixConfig = {
+        requireEachRow: true,
+        rows: [
+          { key: 'speed', label: { vi: 'Tốc độ xử lý', en: 'Speed' } },
+          { key: 'quality', label: { vi: 'Chất lượng', en: 'Quality' } },
+          { key: 'support', label: { vi: 'Hỗ trợ', en: 'Support' } },
+        ],
+        columns: [
+          { key: 'score', label: { vi: 'Mức đánh giá', en: 'Rating' },
+            cellType: 'radio', required: true,
+            options: [
+              { label: { vi: 'Kém', en: 'Poor' }, value: 'poor' },
+              { label: { vi: 'Khá', en: 'Fair' }, value: 'fair' },
+              { label: { vi: 'Tốt', en: 'Good' }, value: 'good' },
+              { label: { vi: 'Rất tốt', en: 'Excellent' }, value: 'excellent' },
+            ] },
+          { key: 'note', label: { vi: 'Ghi chú', en: 'Note' },
+            cellType: 'text' },
+        ],
+      };
+      break;
+    case 'calculated':
+      component.displayKind = 'calculated';
+      component.computed = 'amount * qty';
+      component.readonly = true;
+      break;
     case 'subform':
       component.repeat = true;
       component.components = [{
@@ -1176,6 +2750,112 @@ export function moveComponent(
   const [moved] = next.splice(from, 1);
   next.splice(target, 0, moved);
   return next;
+}
+
+export interface DeployConfigIssue {
+  componentId: string;
+  label: string;
+  message: string;
+}
+
+/**
+ * R54: chặn deploy khi nguồn dữ liệu/hành động thiếu cấu hình bắt
+ * buộc, lỗi tiếng Việt nêu đúng trường + chỗ sửa (trước đây deploy
+ * vẫn qua hoặc backend trả 400 tiếng Anh thô). Quét đệ quy mọi cấp.
+ */
+export function deployConfigIssues(
+  components: FormComponent[],
+): DeployConfigIssue[] {
+  const issues: DeployConfigIssue[] = [];
+  const blank = (v: unknown) => typeof v !== 'string' || v.trim() === '';
+  const walk = (list: FormComponent[]) => {
+    for (const c of list) {
+      const label = resolveLabel(c.label, 'vi') || c.variable || c.type;
+      const ds = c.datasource as Record<string, unknown> | undefined;
+      if (ds && typeof ds.type === 'string') {
+        if (ds.type === 'dataObject' && blank(ds.definitionKey)
+          && blank(c.definitionKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn đối tượng dữ liệu `
+              + '(Nguồn dữ liệu → Đối tượng dữ liệu).' });
+        }
+        if (ds.type === 'serviceRegistry'
+          && (blank(ds.serviceKey) || blank(ds.operationKey))) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn dịch vụ/thao tác `
+              + '(Nguồn dữ liệu → Service).' });
+        }
+        if (ds.type === 'masterData' && blank(ds.collectionKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn bộ dữ liệu gốc `
+              + '(Nguồn dữ liệu → Dữ liệu gốc).' });
+        }
+        if (ds.type === 'record' && blank(ds.typeKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn loại bản ghi `
+              + '(Nguồn dữ liệu → Bản ghi).' });
+        }
+        if (ds.type === 'dictionary'
+          && (blank(ds.dictionaryKey) || blank(ds.typeName))) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn từ điển/loại mục `
+              + '(Nguồn dữ liệu → Từ điển).' });
+        }
+        if (ds.type === 'registry' && blank(ds.sourceId)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn nguồn đăng ký `
+              + '(Nguồn dữ liệu → Nguồn đăng ký).' });
+        }
+      }
+      // R59: type cũ typed select/table không có datasource vẫn phải
+      // có key trần, nếu không deploy qua mà runtime trống lặng lẽ.
+      const dsType = ds && typeof ds.type === 'string' ? ds.type : '';
+      if ((c.type === 'dataObjectSelect' || c.type === 'dataObjectTable')
+        && dsType !== 'dataObject' && blank(c.definitionKey)) {
+        issues.push({ componentId: c.id, label,
+          message: `“${label}”: chưa chọn đối tượng dữ liệu `
+            + '(Nguồn dữ liệu → Đối tượng dữ liệu).' });
+      }
+      if ((c.type === 'serviceModelSelect'
+          || c.type === 'serviceModelTable')
+        && dsType !== 'serviceRegistry'
+        && (blank(c.serviceKey) || blank(c.operationKey))) {
+        issues.push({ componentId: c.id, label,
+          message: `“${label}”: chưa chọn dịch vụ/thao tác `
+            + '(Nguồn dữ liệu → Service).' });
+      }
+      // Select gốc khai key trần một nửa (serviceKey không operationKey
+      // hoặc ngược lại) là cấu hình dở dang, chặn rõ thay vì im lặng.
+      if (c.type === 'select' && dsType !== 'serviceRegistry'
+        && blank(c.serviceKey) !== blank(c.operationKey)) {
+        issues.push({ componentId: c.id, label,
+          message: `“${label}”: chưa chọn đủ dịch vụ/thao tác `
+            + '(Nguồn dữ liệu → Service).' });
+      }
+      const checkAction = (a: FormAction | undefined) => {
+        if (!a) return;
+        if (a.kind === 'service'
+          && (blank(a.serviceKey) || blank(a.operationKey))) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: hành động gọi service chưa chọn `
+              + 'dịch vụ/thao tác (Sự kiện).' });
+        }
+        if (a.kind === 'createInstance' && blank(a.definitionKey)
+          && blank(c.definitionKey)) {
+          issues.push({ componentId: c.id, label,
+            message: `“${label}”: chưa chọn định nghĩa tạo hồ sơ `
+              + '(Sự kiện).' });
+        }
+        a.onSuccess?.forEach(checkAction);
+        a.onFailure?.forEach(checkAction);
+      };
+      checkAction(c.action);
+      c.onChange?.forEach(checkAction);
+      for (const list2 of childLists(c)) walk(list2);
+    }
+  };
+  walk(components);
+  return issues;
 }
 
 /** Tìm component theo id ở mọi cấp (subform/panel/tabs). */

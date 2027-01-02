@@ -9,20 +9,17 @@ import {
 import { ApiError, type Identity } from '../../../api/types';
 import type { RecordListConfig } from '../../../formspike/recordBinding';
 import { resolveLabel } from '../../../formspike/schema';
-import { Btn, Chip, IconBtn, SelectField, TextField } from '../../../ui';
+import { Btn, Chip, SelectField } from '../../../ui';
 import { CanonicalIcon } from '../../../icons';
+import { GridControl, type GridControlColumn }
+  from '../../elements/GridControl';
 import { useRecordReportStrings } from '../strings';
 import {
   Notice,
   PanelTitle,
   StateBox,
   StatusChip,
-  StickyPager,
   panelStyle,
-  tableStyle,
-  tableWrapStyle,
-  tdStyle,
-  thStyle,
   toolbarStyle,
 } from '../shared';
 import {
@@ -69,7 +66,7 @@ function filterInputType(typeRef?: string | null): string {
  */
 export function RecordListPanel({ identity, initialTypeKey,
   onOpenRecord, config, selectedIds, onSelectionChange, reloadKey,
-  fixedType }: {
+  fixedType, onChanged, externalKeyword }: {
   identity: Identity;
   initialTypeKey?: string;
   onOpenRecord?: (typeKey: string, recordId: string) => void;
@@ -81,6 +78,10 @@ export function RecordListPanel({ identity, initialTypeKey,
   reloadKey?: number;
   /** Loại cố định theo binding: ẩn ô chọn loại. */
   fixedType?: boolean;
+  /** R112: tạo/sửa/xoá xong — Page cha refresh element kề bên. */
+  onChanged?: () => void;
+  /** R119: từ khoá do Toolbar Page sở hữu (searchVariable). */
+  externalKeyword?: string;
 }) {
   const s = useRecordReportStrings();
   const locale = useLocale();
@@ -97,6 +98,9 @@ export function RecordListPanel({ identity, initialTypeKey,
   const [columnFilters, setColumnFilters] = useState<
     Record<string, string>>({});
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<RecordView | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [referenceLabels, setReferenceLabels] = useState<
@@ -111,6 +115,7 @@ export function RecordListPanel({ identity, initialTypeKey,
     return () => { cancelled = true; };
   }, [identity, typeKey]);
 
+  const embedded = config?.chrome === 'embedded';
   const pageSize = Math.max(1, Math.min(200,
     config?.pageSize ?? DEFAULT_PAGE_SIZE));
   const selectable = config?.selectable ?? 'none';
@@ -227,6 +232,13 @@ export function RecordListPanel({ identity, initialTypeKey,
 
   useEffect(() => { void load(); }, [load, reloadKey]);
 
+  // R119: Toolbar Page gõ search -> grid lọc theo, về trang 1.
+  useEffect(() => {
+    if (externalKeyword === undefined) return;
+    setAppliedKeyword(externalKeyword);
+    setPage(1);
+  }, [externalKeyword]);
+
   const statuses = useMemo(() => {
     if (!definition) return [];
     const values = new Set<string>();
@@ -244,13 +256,71 @@ export function RecordListPanel({ identity, initialTypeKey,
         record={null}
         onSaved={(saved) => {
           setCreating(false);
+          setNotice(s('saved'));
           if (selecting) onSelectionChange?.([saved.id]);
-          else if (onOpenRecord) onOpenRecord(typeKey, saved.id);
-          else void load();
+          // R112: luôn tải lại để dòng mới hiện ngay (trước đây khi
+          // selecting chỉ chọn id, bảng không refresh).
+          void load();
+          onChanged?.();
         }}
         onCancel={() => setCreating(false)} />
     );
   }
+
+  if (editing && definition) {
+    return (
+      <RecordFormPanel identity={identity} definition={definition}
+        record={editing}
+        onSaved={() => {
+          setEditing(null);
+          setNotice(s('saved'));
+          void load();
+          onChanged?.();
+        }}
+        onCancel={() => setEditing(null)} />
+    );
+  }
+
+  const canEdit = operations.includes('UPDATE');
+  const canDelete = operations.includes('DELETE');
+  const showRowActions = !config?.hideRowActions && (canEdit || canDelete);
+  const deleteRow = async (row: RecordView) => {
+    if (!window.confirm(s('confirmDelete'))) return;
+    setDeletingId(row.id);
+    setError(null);
+    try {
+      await recordReportsApi.remove(
+        identity, typeKey, row.id, row.rowVersion);
+      setNotice(s('deleted'));
+      if (selected.has(row.id)) {
+        onSelectionChange?.(
+          [...selected].filter((id) => id !== row.id));
+      }
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : s('loadFailed'));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+  const rowActions = (row: RecordView) => (
+      <span style={{ display: 'inline-flex', gap: 4 }}>
+        {canEdit && (
+          <Btn variant="ghost" dataIcon="edit"
+            aria-label={`${s('edit')} ${recordLabel(row)}`}
+            icon={<CanonicalIcon action="edit" />}
+            onClick={() => setEditing(row)}>{embedded ? '' : s('edit')}</Btn>
+        )}
+        {canDelete && (
+          <Btn variant="ghost" dataIcon="trash"
+            aria-label={`${s('delete')} ${recordLabel(row)}`}
+            disabled={deletingId === row.id}
+            icon={<CanonicalIcon action="trash" />}
+            onClick={() => void deleteRow(row)}>{embedded ? '' : s('delete')}</Btn>
+        )}
+      </span>
+  );
 
   const configuredColumns = definition
     ? visibleConfiguredColumns(definition, config?.columns) : [];
@@ -297,23 +367,109 @@ export function RecordListPanel({ identity, initialTypeKey,
     resolveLabel(column.label, locale)
     || localizedLabel(fieldOf(column.name)?.labels, locale, column.name);
 
-  const sortBy = (column: ConfiguredListColumn) => {
-    if (!column.sortable || column.name === 'status') return;
-    if (sortField === column.name) setAscending((value) => !value);
-    else {
-      setSortField(column.name);
+  // R119: master/detail dùng GridControl thật (header phễu lọc +
+  // sort asc/desc kiểu DevExpress), không còn <table> HTML trần +
+  // hàng ô lọc. Sort/filter/search/pager vẫn server-side qua query.
+  const sortBy = (key: string) => {
+    if (key === 'status') return;
+    if (sortField !== key) {
+      setSortField(key);
+      setAscending(true);
+    } else if (ascending) {
+      setAscending(false);
+    } else {
+      setSortField('');
       setAscending(true);
     }
     setPage(1);
   };
 
+  const filterBy = (key: string, value: string) => {
+    if (key === 'status') {
+      setStatus(value);
+    } else {
+      setColumnFilters((prev) => ({ ...prev, [key]: value }));
+    }
+    setPage(1);
+  };
+
+  const numericAlign = (name: string) => {
+    const ref = (fieldOf(name)?.typeRef ?? '').toLowerCase();
+    return ['decimal', 'integer', 'long', 'double', 'float',
+      'number', 'money', 'quantity'].includes(ref)
+      ? 'right' as const : 'left' as const;
+  };
+
+  const statusFilterOptions = statuses.map((value) => ({
+    value, label: statusLabel(value) ?? value,
+  }));
+
+  const gridColumns: GridControlColumn<RecordView>[] =
+    configuredColumns.length > 0
+      ? configuredColumns.map((column) => ({
+        key: column.name,
+        label: headerLabel(column),
+        labelText: headerLabel(column),
+        sortable: Boolean(column.sortable) && column.name !== 'status',
+        filterable: Boolean(column.filterable),
+        filterInputType: filterInputType(fieldOf(column.name)?.typeRef),
+        filterOptions: column.name === 'status'
+          ? statusFilterOptions : undefined,
+        align: column.cellType === 'currency'
+          ? 'right' as const : numericAlign(column.name),
+        render: (row: RecordView) => cellValue(row, column),
+      }))
+      : [
+        {
+          key: 'businessKey', label: s('businessKey'),
+          labelText: s('businessKey'),
+          render: (row: RecordView) => row.businessKey
+            ?? recordLabel(row),
+        },
+        ...columns.map((field) => ({
+          key: field.name,
+          label: localizedLabel(field.labels, locale, field.name),
+          labelText: localizedLabel(field.labels, locale, field.name),
+          sortable: definition
+            ? sortableFields(definition).some(
+              (candidate) => candidate.name === field.name)
+            : false,
+          filterable: !field.sensitive
+            && field.kind !== 'CHILD_COLLECTION'
+            && field.kind !== 'RELATION',
+          filterInputType: filterInputType(field.typeRef),
+          align: numericAlign(field.name),
+          render: (row: RecordView) => displayValue(
+            row.data[field.name], locale,
+            field.kind === 'REFERENCE'
+              ? referenceLabels[String(row.data[field.name] ?? '')]
+              : undefined),
+        })),
+        {
+          key: 'status', label: s('status'), labelText: s('status'),
+          filterable: statuses.length > 0,
+          filterOptions: statusFilterOptions,
+          render: (row: RecordView) => (
+            <StatusChip status={statusLabel(row.status)} />),
+        },
+        {
+          key: 'updatedAt', label: s('updatedAt'),
+          labelText: s('updatedAt'),
+          render: (row: RecordView) => formatDateTime(row.updatedAt),
+        },
+      ];
+
+  const hasStatusColumn = gridColumns.some(
+    (column) => column.key === 'status');
+  const gridFilters = { ...columnFilters, status };
+
   return (
-    <div style={panelStyle}>
+    <div style={embedded
+      ? { ...panelStyle, gap: 8, padding: 0 }
+      : panelStyle} data-record-list-chrome={embedded ? 'embedded' : 'full'}>
+      {!embedded && (
       <PanelTitle actions={(
         <span style={toolbarStyle}>
-          <IconBtn label={s('refresh')} dataIcon="refresh"
-            icon={<CanonicalIcon action="refresh" />}
-            onClick={() => void load()} />
           {operations.includes('CREATE') && (
           <Btn variant="primary" dataIcon="plus" disabled={!definition}
             icon={<CanonicalIcon action="plus" context="primary" />}
@@ -321,63 +477,11 @@ export function RecordListPanel({ identity, initialTypeKey,
           )}
         </span>
       )}>{s('records')}</PanelTitle>
+      )}
 
-      <div style={toolbarStyle}>
-        {!fixedType && (
-          <div style={{ minWidth: 200, flex: '1 1 200px' }}>
-            <SelectField label={s('sourceType')} value={typeKey}
-              placeholder={s('selectType')}
-              options={types.map((type) => ({
-                value: type.typeKey,
-                label: localizedLabel(type.labels, locale, type.typeKey),
-              }))}
-              onChange={(e) => {
-                setTypeKey(e.target.value);
-                setPage(1); setStatus(''); setSortField('');
-                setKeyword(''); setAppliedKeyword('');
-                setColumnFilters({});
-              }} />
-          </div>
-        )}
-        <form style={{ display: 'flex', gap: 6, alignItems: 'end',
-          flex: '2 1 260px' }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setAppliedKeyword(keyword);
-            setPage(1);
-          }}>
-          <div style={{ flex: 1 }}>
-            <TextField label={s('search')} type="search"
-              placeholder={s('searchPlaceholder')} value={keyword}
-              onChange={(e) => setKeyword(e.target.value)} />
-          </div>
-          <IconBtn label={s('search')} dataIcon="search" type="submit"
-            icon={<CanonicalIcon action="search" />} />
-        </form>
-        {definition && configuredColumns.length === 0
-          && sortableFields(definition).length > 0 && (
-          <>
-            <div style={{ minWidth: 160 }}>
-              <SelectField label={s('sort')} value={sortField}
-                placeholder={s('updatedAt')}
-                options={sortableFields(definition).map((field) => ({
-                  value: field.name,
-                  label: localizedLabel(field.labels, locale, field.name),
-                }))}
-                onChange={(e) => {
-                  setSortField(e.target.value);
-                  setPage(1);
-                }} />
-            </div>
-            <Btn variant="secondary" aria-pressed={ascending}
-              onClick={() => setAscending((value) => !value)}>
-              {ascending ? s('ascending') : s('descending')}
-            </Btn>
-          </>
-        )}
-      </div>
-
-      {statuses.length > 0 && (
+      {/* Chip trạng thái chỉ khi grid không có cột trạng thái để
+          gắn phễu lọc — tránh hai chỗ lọc cùng một thứ. */}
+      {!hasStatusColumn && statuses.length > 1 && (
         <div style={toolbarStyle} role="group" aria-label={s('status')}>
           <Chip active={status === ''}
             onClick={() => { setStatus(''); setPage(1); }}>
@@ -392,198 +496,86 @@ export function RecordListPanel({ identity, initialTypeKey,
         </div>
       )}
 
-      {error && <Notice kind="error">{error}</Notice>}
-      {loading && <StateBox kind="loading" />}
+      {notice && !error && <Notice kind="ok">{notice}</Notice>}
+      {error && (
+        <div style={toolbarStyle}>
+          <Notice kind="error">{error}</Notice>
+          <Btn variant="secondary" onClick={() => void load()}>
+            {s('retry')}
+          </Btn>
+        </div>
+      )}
+      {loading && !definition && <StateBox kind="loading" />}
       {!loading && types.length === 0 && (
         <StateBox kind="empty" message={s('noTypes')} />
       )}
-      {!loading && definition && rows.length === 0 && !error && (
-        <StateBox kind="empty" message={appliedKeyword || status
-          ? s('noResults') : s('empty')} />
-      )}
 
-      {!loading && rows.length > 0 && definition && (
-        <>
-          <div style={tableWrapStyle}>
-            <table style={tableStyle}>
-              {configuredColumns.length > 0 ? (
-                <>
-                  <thead>
-                    <tr>
-                      {selectable === 'multiple' && (
-                        <th style={thStyle} aria-label={s('select')} />
-                      )}
-                      {configuredColumns.map((column) => (
-                        <th key={column.name} style={thStyle}
-                          aria-sort={sortField === column.name
-                            ? (ascending ? 'ascending' : 'descending')
-                            : undefined}>
-                          {column.sortable && column.name !== 'status' ? (
-                            <button type="button"
-                              onClick={() => sortBy(column)}
-                              style={{
-                                background: 'none', border: 'none',
-                                padding: 0, font: 'inherit',
-                                fontWeight: 600, cursor: 'pointer',
-                                color: 'inherit',
-                                textTransform: 'inherit',
-                                letterSpacing: 'inherit',
-                              }}>
-                              {headerLabel(column)}
-                              {sortField === column.name
-                                ? (ascending ? ' ↑' : ' ↓') : ''}
-                            </button>
-                          ) : headerLabel(column)}
-                        </th>
-                      ))}
-                    </tr>
-                    {configuredColumns.some(
-                      (column) => column.filterable) && (
-                      <tr>
-                        {selectable === 'multiple' && <th style={thStyle} />}
-                        {configuredColumns.map((column) => (
-                          <th key={column.name} style={thStyle}>
-                            {column.filterable && column.name === 'status' && (
-                              <select aria-label={`${s('filter')} ${headerLabel(column)}`}
-                                value={status}
-                                onChange={(e) => {
-                                  setStatus(e.target.value);
-                                  setPage(1);
-                                }}
-                                style={{
-                                  width: '100%', minWidth: 96,
-                                  font: 'inherit', fontWeight: 400,
-                                }}>
-                                <option value="">{s('all')}</option>
-                                {statuses.map((value) => (
-                                  <option key={value} value={value}>
-                                    {statusLabel(value)}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                            {column.filterable && column.name !== 'status' && (
-                              <input
-                                type={filterInputType(
-                                  fieldOf(column.name)?.typeRef)}
-                                placeholder={s('filter')}
-                                aria-label={`${s('filter')} ${headerLabel(column)}`}
-                                defaultValue={columnFilters[column.name] ?? ''}
-                                onKeyDown={(e) => {
-                                  if (e.key !== 'Enter') return;
-                                  const value = e.currentTarget.value;
-                                  setColumnFilters((prev) => ({
-                                    ...prev, [column.name]: value,
-                                  }));
-                                  setPage(1);
-                                }}
-                                onBlur={(e) => {
-                                  const value = e.currentTarget.value;
-                                  if ((columnFilters[column.name] ?? '')
-                                    === value) return;
-                                  setColumnFilters((prev) => ({
-                                    ...prev, [column.name]: value,
-                                  }));
-                                  setPage(1);
-                                }}
-                                style={{
-                                  width: '100%', minWidth: 72,
-                                  font: 'inherit', fontWeight: 400,
-                                }} />
-                            )}
-                          </th>
-                        ))}
-                      </tr>
-                    )}
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.id}
-                        data-selected={selected.has(row.id) || undefined}
-                        aria-selected={selecting
-                          ? selected.has(row.id) : undefined}
-                        onClick={() => toggleRow(row)}
-                        style={{
-                          cursor: selecting || onOpenRecord
-                            ? 'pointer' : 'default',
-                          background: selected.has(row.id)
-                            ? 'var(--ds-selected-bg, #e6f4f1)'
-                            : undefined,
-                        }}>
-                        {selectable === 'multiple' && (
-                          <td style={tdStyle}>
-                            <input type="checkbox"
-                              aria-label={recordLabel(row)}
-                              checked={selected.has(row.id)}
-                              onChange={() => toggleRow(row)}
-                              onClick={(e) => e.stopPropagation()} />
-                          </td>
-                        )}
-                        {configuredColumns.map((column, index) => (
-                          <td key={column.name} style={{
-                            ...tdStyle,
-                            fontWeight: index === 0 ? 600 : undefined,
-                          }}>
-                            {cellValue(row, column)}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </>
-              ) : (
-                <>
-                  <thead><tr>
-                    <th style={thStyle}>{s('businessKey')}</th>
-                    {columns.map((field) => (
-                      <th key={field.name} style={thStyle}>
-                        {localizedLabel(field.labels, locale, field.name)}
-                      </th>
-                    ))}
-                    <th style={thStyle}>{s('status')}</th>
-                    <th style={thStyle}>{s('updatedAt')}</th>
-                  </tr></thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.id}
-                        data-selected={selected.has(row.id) || undefined}
-                        aria-selected={selecting
-                          ? selected.has(row.id) : undefined}
-                        onClick={() => toggleRow(row)}
-                        style={{
-                          cursor: selecting || onOpenRecord
-                            ? 'pointer' : 'default',
-                          background: selected.has(row.id)
-                            ? 'var(--ds-selected-bg, #e6f4f1)'
-                            : undefined,
-                        }}>
-                        <td style={{ ...tdStyle, fontWeight: 600 }}>
-                          {row.businessKey ?? recordLabel(row)}
-                        </td>
-                        {columns.map((field) => (
-                          <td key={field.name} style={tdStyle}>
-                            {displayValue(row.data[field.name], locale,
-                              field.kind === 'REFERENCE'
-                                ? referenceLabels[
-                                  String(row.data[field.name] ?? '')]
-                                : undefined)}
-                          </td>
-                        ))}
-                        <td style={tdStyle}>
-                          <StatusChip status={statusLabel(row.status)} /></td>
-                        <td style={tdStyle}>
-                          {formatDateTime(row.updatedAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </>
-              )}
-            </table>
-          </div>
-          <StickyPager total={total} page={page} pageSize={pageSize}
-            showTotal={config?.showTotal !== false}
-            onPage={setPage} />
-        </>
+      {definition && !error && (
+        <GridControl
+          columns={gridColumns}
+          rows={rows}
+          rowKey={(row) => row.id}
+          rowLabel={(row) => recordLabel(row)}
+          labels={{
+            search: s('search'),
+            searchPlaceholder: s('searchPlaceholder'),
+            filter: s('filter'),
+            clearFilter: s('clearFilter'),
+            clearAllFilters: s('clearAllFilters'),
+            activeFilters: s('activeFilters'),
+            all: s('all'),
+            select: s('select'),
+            actions: s('actions'),
+            total: s('total'),
+            page: s('page'),
+            previousPage: s('previousPage'),
+            nextPage: s('nextPage'),
+            loading: s('loading'),
+          }}
+          selectable={selecting ? selectable : 'none'}
+          selectedKeys={selected}
+          onRowClick={toggleRow}
+          sort={sortField
+            ? { key: sortField, ascending } : null}
+          onSortChange={sortBy}
+          filters={gridFilters}
+          onFilterChange={filterBy}
+          search={config?.hideSearch || externalKeyword !== undefined
+            ? undefined : {
+              value: keyword,
+              onChange: setKeyword,
+              onSubmit: () => {
+                setAppliedKeyword(keyword);
+                setPage(1);
+              },
+            }}
+          pager={{
+            total, page, pageSize,
+            showTotal: config?.showTotal !== false,
+            onPage: setPage,
+          }}
+          renderRowActions={showRowActions ? rowActions : undefined}
+          loading={loading}
+          emptyMessage={appliedKeyword || status
+            || Object.values(columnFilters).some((value) => value.trim())
+            ? s('noResults') : s('empty')}
+          toolbarStart={!fixedType ? (
+            <div style={{ minWidth: 200, flex: '0 1 240px' }}>
+              <SelectField label={s('sourceType')} value={typeKey}
+                placeholder={s('selectType')}
+                options={types.map((type) => ({
+                  value: type.typeKey,
+                  label: localizedLabel(type.labels, locale, type.typeKey),
+                }))}
+                onChange={(e) => {
+                  setTypeKey(e.target.value);
+                  setPage(1); setStatus(''); setSortField('');
+                  setKeyword(''); setAppliedKeyword('');
+                  setColumnFilters({});
+                }} />
+            </div>
+          ) : undefined}
+        />
       )}
     </div>
   );

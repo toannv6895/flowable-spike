@@ -225,3 +225,66 @@ describe('filter + active của navigation shell', () => {
       .toBe(true);
   });
 });
+
+describe('R108 runtime appearance + logo', () => {
+  it('parses appearance + logoUrl, defaults/bad color fail-safe', () => {
+    const shell = parseWorkspaceShell({ shell: {
+      version: 1,
+      appearance: { appbarSticky: false, accentColor: '#0F766E',
+        sidebarShowIcons: false, sidebarGrouped: false },
+      header: [{ type: 'logo', logoUrl: 'https://x.test/l.png' },
+        { type: 'logo', logoUrl: 'javascript:alert(1)' }],
+      navigation: [{ type: 'item', label: 'A', targetKind: 'page',
+        targetKey: 'a', path: 'a' }],
+    } });
+    expect(shell?.appearance.appbarSticky).toBe(false);
+    expect(shell?.appearance.accentColor).toBe('#0f766e');
+    expect(shell?.appearance.sidebarShowIcons).toBe(false);
+    expect(shell?.appearance.sidebarCollapsible).toBe(true);
+    expect(shell?.header[0].logoUrl).toBe('https://x.test/l.png');
+    expect(shell?.header[1].logoUrl).toBeUndefined();
+    const legacy = parseWorkspaceShell({ shell: { version: 1,
+      header: [{ type: 'title', label: 'A' }], navigation: [] } });
+    expect(legacy?.appearance.appbarSticky).toBe(true);
+    expect(legacy?.appearance.accentColor).toBeNull();
+  });
+});
+
+describe('R109 permission menu/header + logo backend', () => {
+  it('prune xét cả accessGroups lẫn accessPermissions (AND như backend)', () => {
+    const nav = [
+      { type: 'item' as const, label: 'Mở', targetKind: 'page', path: 'a' },
+      { type: 'item' as const, label: 'Nhóm', targetKind: 'page', path: 'b',
+        accessGroups: ['sales'] },
+      { type: 'item' as const, label: 'Quyền', targetKind: 'page', path: 'c',
+        accessPermissions: ['report:export'] },
+      { type: 'item' as const, label: 'Cả hai', targetKind: 'page', path: 'd',
+        accessGroups: ['sales'], accessPermissions: ['report:export'] },
+      { type: 'submenu' as const, label: 'Ẩn cha', hidden: true,
+        children: [{ type: 'item' as const, label: 'Con', path: 'e' }] },
+    ];
+    expect(pruneShellNavigation(nav, ['sales'])
+      .map((n) => n.label)).toEqual(['Mở', 'Nhóm']);
+    expect(pruneShellNavigation(nav, ['sales', 'report:export'])
+      .map((n) => n.label)).toEqual(['Mở', 'Nhóm', 'Quyền', 'Cả hai']);
+    expect(pruneShellNavigation(nav, [])
+      .map((n) => n.label)).toEqual(['Mở']);
+  });
+
+  it('header item lọc theo quyền; logoUrl backend tương đối qua parser', () => {
+    const shell = parseWorkspaceShell({ shell: { version: 1,
+      header: [
+        { type: 'logo', logoUrl: '/api/workspace-apps/duc-dung/logo' },
+        { type: 'button', label: 'Xuất', accessPermissions: ['x'] },
+        { type: 'logo', logoUrl: '/api/evil/logo' },
+      ],
+      navigation: [{ type: 'item', label: 'A', path: 'a' }] } });
+    expect(shell?.header[0].logoUrl)
+      .toBe('/api/workspace-apps/duc-dung/logo');
+    expect(shell?.header[2].logoUrl).toBeUndefined();
+    expect(visibleShellHeaderItems(shell?.header ?? [], [])
+      .map((i) => i.type)).toEqual(['logo', 'logo']);
+    expect(visibleShellHeaderItems(shell?.header ?? [], ['x']))
+      .toHaveLength(3);
+  });
+});

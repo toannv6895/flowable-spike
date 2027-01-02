@@ -402,14 +402,22 @@ public final class WorkspaceAppValidator {
     static final Set<String> SHELL_FIELDS = Set.of(
             WorkspaceAppFields.VERSION_FIELD, WorkspaceAppFields.HEADER,
             WorkspaceAppFields.NAVIGATION,
-            WorkspaceAppFields.NAVIGATION_MODE);
+            WorkspaceAppFields.NAVIGATION_MODE,
+            WorkspaceAppFields.APPEARANCE);
+    static final Set<String> APPEARANCE_FIELDS = Set.of(
+            WorkspaceAppFields.APPBAR_STICKY,
+            WorkspaceAppFields.ACCENT_COLOR,
+            WorkspaceAppFields.SIDEBAR_COLLAPSIBLE,
+            WorkspaceAppFields.SIDEBAR_SHOW_ICONS,
+            WorkspaceAppFields.SIDEBAR_SHOW_BADGES,
+            WorkspaceAppFields.SIDEBAR_GROUPED);
     static final Set<String> SHELL_ITEM_FIELDS = Set.of(
             WorkspaceAppFields.ID, WorkspaceAppFields.TYPE,
             WorkspaceAppFields.LABEL, WorkspaceAppFields.ICON,
             WorkspaceAppFields.ACTION, WorkspaceAppFields.BADGE,
             WorkspaceAppFields.ACCESS_GROUPS,
             WorkspaceAppFields.ACCESS_PERMISSIONS,
-            WorkspaceAppFields.VARIANT);
+            WorkspaceAppFields.VARIANT, WorkspaceAppFields.LOGO_URL);
     static final Set<String> SHELL_ACTION_FIELDS = Set.of(
             WorkspaceAppFields.KIND, WorkspaceAppFields.PATH,
             WorkspaceAppFields.TARGET_KEY);
@@ -541,7 +549,39 @@ public final class WorkspaceAppValidator {
         }
         return new WorkspaceAppShell(
                 WorkspaceAppShell.VERSION,
-                header, navigation, navigationMode);
+                header, navigation, navigationMode,
+                parseAppearance(node.get(WorkspaceAppFields.APPEARANCE)));
+    }
+
+    private static WorkspaceAppShell.Appearance parseAppearance(
+            JsonNode node) {
+        if (node == null || node.isNull()) {
+            return WorkspaceAppShell.Appearance.DEFAULT;
+        }
+        if (!node.isObject()) {
+            throw invalid("layout.shell.appearance must be an object");
+        }
+        requireOnlyFields(node, APPEARANCE_FIELDS,
+                "layout.shell.appearance");
+        String accent = textField(node, WorkspaceAppFields.ACCENT_COLOR,
+                "layout.shell.appearance");
+        if (accent != null && !accent.matches("#[0-9a-fA-F]{6}")) {
+            throw invalid("layout.shell.appearance.accentColor"
+                    + " must be #rrggbb");
+        }
+        var d = WorkspaceAppShell.Appearance.DEFAULT;
+        return new WorkspaceAppShell.Appearance(
+                boolField(node, WorkspaceAppFields.APPBAR_STICKY,
+                        d.appbarSticky(), "layout.shell.appearance"),
+                accent,
+                boolField(node, WorkspaceAppFields.SIDEBAR_COLLAPSIBLE,
+                        d.sidebarCollapsible(), "layout.shell.appearance"),
+                boolField(node, WorkspaceAppFields.SIDEBAR_SHOW_ICONS,
+                        d.sidebarShowIcons(), "layout.shell.appearance"),
+                boolField(node, WorkspaceAppFields.SIDEBAR_SHOW_BADGES,
+                        d.sidebarShowBadges(), "layout.shell.appearance"),
+                boolField(node, WorkspaceAppFields.SIDEBAR_GROUPED,
+                        d.sidebarGrouped(), "layout.shell.appearance"));
     }
 
     private static WorkspaceAppShell.ShellItem parseShellItem(JsonNode item, String at,
@@ -580,6 +620,18 @@ public final class WorkspaceAppValidator {
                 && !VARIANT_PATTERN.matcher(variant).matches()) {
             throw invalid(at + ".variant has an unsupported form");
         }
+        String logoUrl = textField(item, WorkspaceAppFields.LOGO_URL, at);
+        if (logoUrl != null && (!"logo".equals(type)
+                || logoUrl.length() > 700_000
+                || !(logoUrl.startsWith("data:image/png;base64,")
+                || logoUrl.startsWith("data:image/jpeg;base64,")
+                || logoUrl.startsWith("data:image/gif;base64,")
+                || logoUrl.startsWith("https://")
+                || logoUrl.matches(
+                        "/api/workspace-apps/[A-Za-z0-9._~-]+/logo")))) {
+            throw invalid(at + ".logoUrl must be a logo image data URI"
+                    + " or https URL up to 700000 chars");
+        }
         return new WorkspaceAppShell.ShellItem(id, type, label, icon, action,
                         badge,
                         parseAccess(item, WorkspaceAppFields.ACCESS_GROUPS,
@@ -587,7 +639,7 @@ public final class WorkspaceAppValidator {
                         parseAccess(item,
                                 WorkspaceAppFields.ACCESS_PERMISSIONS,
                                 at, PERMISSION_PATTERN),
-                        variant);
+                        variant, logoUrl);
     }
 
     private static WorkspaceAppShell.Action parseShellAction(JsonNode node, String at) {

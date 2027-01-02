@@ -17,7 +17,27 @@ import java.util.Set;
  */
 public record WorkspaceAppShell(int version, List<ShellItem> header,
                                 List<NavNode> navigation,
-                                String navigationMode) {
+                                String navigationMode,
+                                Appearance appearance) {
+
+    /** R108: appbar/sidebar props không suy được từ header/nav. */
+    public record Appearance(boolean appbarSticky, String accentColor,
+                             boolean sidebarCollapsible,
+                             boolean sidebarShowIcons,
+                             boolean sidebarShowBadges,
+                             boolean sidebarGrouped) {
+        public static final Appearance DEFAULT = new Appearance(
+                true, null, true, true, true, true);
+        public Appearance {
+            if (accentColor != null
+                    && !accentColor.matches("#[0-9a-fA-F]{6}")) {
+                accentColor = null;
+            } else if (accentColor != null) {
+                accentColor = accentColor.toLowerCase(
+                        java.util.Locale.ROOT);
+            }
+        }
+    }
 
     public static final int VERSION = 1;
     public static final int MAX_HEADER_ITEMS = 12;
@@ -56,6 +76,15 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
         navigation = navigation == null ? List.of() : List.copyOf(navigation);
         navigationMode = NAVIGATION_TREE_BUTTONS.equals(navigationMode)
                 ? NAVIGATION_TREE_BUTTONS : NAVIGATION_MENU;
+        appearance = appearance == null ? Appearance.DEFAULT : appearance;
+    }
+
+    /** Constructor trước appearance (dữ liệu/test cũ). */
+    public WorkspaceAppShell(int version, List<ShellItem> header,
+                             List<NavNode> navigation,
+                             String navigationMode) {
+        this(version, header, navigation, navigationMode,
+                Appearance.DEFAULT);
     }
 
     /** Constructor trước navigationMode (dữ liệu/test cũ). */
@@ -71,7 +100,7 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
     public WorkspaceAppShell withNavigation(
             List<NavNode> newNavigation) {
         return new WorkspaceAppShell(version, header, newNavigation,
-                navigationMode);
+                navigationMode, appearance);
     }
 
     /** Nhãn hai ngôn ngữ; en thiếu thì lấy vi (như page mount cũ). */
@@ -97,7 +126,8 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
     public record ShellItem(String id, String type, Label label, String icon,
                             Action action, String badge,
                             List<String> accessGroups,
-                            List<String> accessPermissions, String variant) {
+                            List<String> accessPermissions, String variant,
+                            String logoUrl) {
         public ShellItem {
             label = label == null ? new Label(null, null) : label;
             badge = badge == null ? BADGE_NONE : badge;
@@ -105,6 +135,14 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
                     ? List.of() : List.copyOf(accessGroups);
             accessPermissions = accessPermissions == null
                     ? List.of() : List.copyOf(accessPermissions);
+        }
+
+        public ShellItem(String id, String type, Label label, String icon,
+                         Action action, String badge,
+                         List<String> accessGroups,
+                         List<String> accessPermissions, String variant) {
+            this(id, type, label, icon, action, badge, accessGroups,
+                    accessPermissions, variant, null);
         }
     }
 

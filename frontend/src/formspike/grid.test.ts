@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridRowCountError, gridTotals, nextGridCellIndex, parseGridImport, resolveGridColumns, resolveGridToolbar } from './grid';
+import { autoGridColumnWidth, gridRowCountError, gridTotals, nextGridCellIndex, parseGridImport, resolveDirtyIndicatorStyle, resolveGridColumns, resolveGridToolbar } from './grid';
 import type { FormComponent } from './schema';
 
 const component: FormComponent = {
@@ -29,6 +29,21 @@ describe('grid master-detail', () => {
     expect(columns[0]).toMatchObject({ label: 'Mã hàng', required: true });
     expect(columns[1]).toMatchObject({ width: 90, total: true, align: 'right' });
     expect(columns[3].label).toBe('Thành tiền');
+  });
+
+  it('R126 widthMode/pin/resizable + auto width kẹp min/max', () => {
+    const configured: FormComponent = { ...component, grid: { ...component.grid,
+      editing: { bulkEdit: false, fillHandle: false, dirtyIndicator: false },
+      columns: [{ variable: 'itemCode', widthMode: 'auto', minWidth: 100,
+        maxWidth: 180, pinned: 'left', resizable: false }] } };
+    const [col] = resolveGridColumns(configured, 'vi');
+    expect(col).toMatchObject({ widthMode: 'auto', pinned: 'left', resizable: false });
+    expect(autoGridColumnWidth(col, [{ itemCode: 'x'.repeat(80) }])).toBe(180);
+    expect(configured.grid?.editing?.dirtyIndicator).toBe(false);
+    expect(resolveDirtyIndicatorStyle(configured.grid?.editing)).toBe('none');
+    expect(resolveDirtyIndicatorStyle({ dirtyIndicatorStyle: 'dot' })).toBe('dot');
+    expect(resolveDirtyIndicatorStyle({ dirtyIndicator: true })).toBe('triangle');
+    expect(resolveDirtyIndicatorStyle(undefined)).toBe('triangle');
   });
 
   it('tổng chân bảng chỉ cột total, bỏ giá trị không phải số', () => {

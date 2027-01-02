@@ -6,6 +6,7 @@ import {
 import {
   ExpressionOptions, conditionVariables, evaluateCondition,
   evaluateExpression, expressionVariables, isEmptyValue,
+  resolveTemplateValue,
 } from './expression';
 import { validateAttachmentValue } from './attachment';
 import {
@@ -241,6 +242,41 @@ export function validateValue(
       && validateChatValue(value, component.chatThread) !== null)) {
     errors.push(MESSAGES[locale].pattern(label));
   }
+  if (component.type === 'rating') {
+    const num = Number(value);
+    const max = component.rating?.max ?? 5;
+    if (!Number.isFinite(num) || num < 0 || num > max
+      || (!component.rating?.allowHalf && !Number.isInteger(num))) {
+      errors.push(MESSAGES[locale].pattern(label));
+    }
+  }
+  if ((component.type === 'matrix' || component.matrixConfig)
+      && component.matrixConfig) {
+    const cfg = component.matrixConfig;
+    const rows = Array.isArray(value) ? value as Record<string, unknown>[] : [];
+    const byKey = new Map(rows.map((r) => [String(r?.row ?? ''), r]));
+    let bad = rows.length > cfg.rows.length;
+    for (const row of cfg.rows) {
+      const cells = byKey.get(row.key) ?? {};
+      const filled = cfg.columns.some((col) => {
+        const v = cells[col.key];
+        return v !== undefined && v !== null && v !== '' && v !== false;
+      });
+      if (cfg.requireEachRow && !filled) bad = true;
+      for (const col of cfg.columns) {
+        const v = cells[col.key];
+        if (col.required && (v === undefined || v === null || v === '')) bad = true;
+        if (col.cellType === 'number' && v !== undefined && v !== ''
+            && !Number.isFinite(Number(v))) bad = true;
+        if ((col.cellType === 'radio' || col.cellType === 'select')
+            && v !== undefined && v !== '' && col.options?.length
+            && !col.options.some((o) => o.value === String(v))) bad = true;
+      }
+    }
+    if (bad) errors.push(locale === 'vi'
+      ? `${label}: điền đủ các hàng/cột bắt buộc trong ma trận.`
+      : `${label}: complete the required matrix rows/columns.`);
+  }
   if (component.type === 'tagbox'
     && component.tagbox?.maxTags
     && Array.isArray(value) && value.length > component.tagbox.maxTags) {
@@ -260,8 +296,17 @@ export function validateValue(
       : `${label} exceeds ${max} characters.`);
   }
   for (const rule of component.validations ?? []) {
-    if (!checkValidationRule(rule, value, values, options.expressionOptions)) {
-      errors.push(ruleMessage(rule, label, locale));
+    // R48 fx min/max: biểu thức property thắng giá trị tĩnh của rule.
+    const fxExpr = (rule.type === 'min' || rule.type === 'max')
+      ? component.propertyExpressions?.[rule.type]?.trim() : undefined;
+    const fxValue = fxExpr
+      ? resolveTemplateValue(`{{${fxExpr}}}`, values,
+        options.expressionOptions) : undefined;
+    const effective = typeof fxValue === 'number'
+      && Number.isFinite(fxValue) ? { ...rule, value: fxValue } : rule;
+    if (!checkValidationRule(effective, value, values,
+      options.expressionOptions)) {
+      errors.push(ruleMessage(effective, label, locale));
     }
   }
   return errors;
@@ -308,6 +353,7 @@ export function validateComponents(
   const errors: FieldValidationError[] = [];
   const walk = (
     list: FormComponent[], scope: Record<string, unknown>, prefix: string,
+    path = '',
   ): void => {
     for (const component of list) {
       if (component.ignored) continue;
@@ -326,14 +372,17 @@ export function validateComponents(
           if (!evaluateCondition(section.visibleWhen, scope, true, options)) continue;
           if (section.disabled
             || !evaluateCondition(section.enabledWhen, scope, true, options)) continue;
-          walk(section.components, scope, prefix);
+          walk(section.components, scope, prefix, path);
         }
         continue;
       }
       if ((component.type === 'panel' || component.type === 'modal'
         || component.type === 'sidePanel')
-        && component.components) {
-        walk(component.components, scope, prefix);
+        && component.components
+        // R53: panel+repeat là dynamicPanel đã serialize, validate
+        // theo dòng ở nhánh subform bên dưới, không đi phẳng.
+        && !(component.repeat && component.repeatConfig)) {
+        walk(component.components, scope, prefix, path);
         continue;
       }
       if (isDisplayComponent(component.type) || !component.variable
@@ -341,10 +390,22 @@ export function validateComponents(
       const label = prefix + (resolveLabel(component.label, locale)
         || component.variable);
       const value = scope[component.variable];
-      if (component.type === 'subform') {
+      if (component.type === 'matrix' || component.matrixConfig) {
+        for (const message of validateValue(component, value, scope, locale,
+          { required: Boolean(component.required), expressionOptions: options })) {
+          errors.push({ variable: path + component.variable,
+            componentId: component.id, label, message });
+        }
+        continue;
+      }
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel'
+        || (component.type === 'panel' && component.repeat
+          && component.repeatConfig)) {
         const subRequired = Boolean(component.required)
           || evaluateCondition(component.requiredWhen, scope, false, options);
         const rows = component.repeat
+          || component.type === 'dynamicPanel'
           ? (Array.isArray(value) ? value : [])
           : [value];
         const subEmpty = component.repeat
@@ -354,7 +415,7 @@ export function validateComponents(
         if (component.repeat && component.grid?.minRows !== undefined
           && rows.length < component.grid.minRows) {
           errors.push({
-            variable: component.variable,
+            variable: path + component.variable,
             componentId: component.id,
             label,
             message: tr('form.gridMinRows',
@@ -364,16 +425,28 @@ export function validateComponents(
         if (component.repeat && component.grid?.maxRows !== undefined
           && rows.length > component.grid.maxRows) {
           errors.push({
-            variable: component.variable,
+            variable: path + component.variable,
             componentId: component.id,
             label,
             message: tr('form.gridMaxRows',
               [String(component.grid.maxRows)]),
           });
         }
+        const minRows = component.repeatConfig?.minRows;
+        const maxRows = component.repeatConfig?.maxRows;
+        if (minRows !== undefined && rows.length < minRows) {
+          errors.push({ variable: path + component.variable,
+            componentId: component.id, label,
+            message: tr('form.gridMinRows', [String(minRows)]) });
+        }
+        if (maxRows !== undefined && rows.length > maxRows) {
+          errors.push({ variable: path + component.variable,
+            componentId: component.id, label,
+            message: tr('form.gridMaxRows', [String(maxRows)]) });
+        }
         if (subRequired && subEmpty) {
           errors.push({
-            variable: component.variable,
+            variable: path + component.variable,
             componentId: component.id,
             label,
             message: MESSAGES[locale].required(label),
@@ -384,7 +457,10 @@ export function validateComponents(
           if (row && typeof row === 'object' && !Array.isArray(row)) {
             walk(component.components ?? [],
               { ...scope, ...(row as Record<string, unknown>) },
-              `${label} · ${tr('common.row')} ${index + 1}: `);
+              `${label} · ${tr('common.row')} ${index + 1}: `,
+              component.repeat || component.type === 'dynamicPanel'
+                ? `${path}${component.variable}[${index}].`
+                : `${path}${component.variable}.`);
           }
         });
         continue;
@@ -394,12 +470,13 @@ export function validateComponents(
       if (!required && !hasValidations(component)
         && component.type !== 'file'
         && component.type !== 'propertyGrid'
-        && component.type !== 'chatThread') continue;
+        && component.type !== 'chatThread'
+        && component.type !== 'rating') continue;
       for (const message of validateValue(
         component, value, scope, locale,
         { required, expressionOptions: options })) {
         errors.push({
-          variable: component.variable,
+          variable: path + component.variable,
           componentId: component.id,
           label,
           message,

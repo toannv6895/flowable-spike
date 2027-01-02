@@ -189,7 +189,7 @@
           },
           {
             "id": "partnerPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Công nợ đầu kỳ",
               "en": "Opening balance"
@@ -1452,7 +1452,7 @@
           },
           {
             "id": "stockPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Điều chỉnh tồn",
               "en": "Adjust stock"
@@ -1736,7 +1736,7 @@
           },
           {
             "id": "purchaseOrderPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận đơn mua",
               "en": "Confirm"
@@ -1777,7 +1777,7 @@
           },
           {
             "id": "purchaseOrderPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo phiếu nhập kho",
               "en": "Create goods receipt"
@@ -1818,7 +1818,7 @@
           },
           {
             "id": "purchaseOrderPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ đơn mua",
               "en": "Cancel"
@@ -2058,7 +2058,7 @@
           },
           {
             "id": "goodsReceiptPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt nhập kho",
               "en": "Approve receipt"
@@ -2099,7 +2099,7 @@
           },
           {
             "id": "goodsReceiptPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo hoá đơn mua",
               "en": "Create purchase invoice"
@@ -2140,7 +2140,7 @@
           },
           {
             "id": "goodsReceiptPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ phiếu nhập",
               "en": "Cancel receipt"
@@ -2435,7 +2435,7 @@
           },
           {
             "id": "purchaseInvoicePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi nhận phải trả",
               "en": "Post payable"
@@ -2476,7 +2476,7 @@
           },
           {
             "id": "purchaseInvoicePageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ hoá đơn mua",
               "en": "Cancel invoice"
@@ -2731,7 +2731,7 @@
           },
           {
             "id": "quotationPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo đơn bán hàng",
               "en": "Create sales order"
@@ -2998,7 +2998,7 @@
           },
           {
             "id": "salesOrderPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận đơn bán",
               "en": "Confirm"
@@ -3039,7 +3039,7 @@
           },
           {
             "id": "salesOrderPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo phiếu xuất kho",
               "en": "Create goods issue"
@@ -3080,7 +3080,7 @@
           },
           {
             "id": "salesOrderPageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ đơn bán",
               "en": "Cancel"
@@ -3320,7 +3320,7 @@
           },
           {
             "id": "goodsIssuePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt xuất kho",
               "en": "Approve issue"
@@ -3361,7 +3361,7 @@
           },
           {
             "id": "goodsIssuePageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo hoá đơn bán",
               "en": "Create sales invoice"
@@ -3402,7 +3402,7 @@
           },
           {
             "id": "goodsIssuePageAction2",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ phiếu xuất",
               "en": "Cancel issue"
@@ -3696,7 +3696,7 @@
           },
           {
             "id": "salesInvoicePageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi nhận phải thu",
               "en": "Post receivable"
@@ -3737,7 +3737,7 @@
           },
           {
             "id": "salesInvoicePageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ hoá đơn bán",
               "en": "Cancel invoice"
@@ -3983,7 +3983,7 @@
           },
           {
             "id": "stockTransferPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt chuyển kho",
               "en": "Approve transfer"
@@ -4024,7 +4024,7 @@
           },
           {
             "id": "stockTransferPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ chuyển kho",
               "en": "Cancel transfer"
@@ -4227,7 +4227,7 @@
           },
           {
             "id": "stockCountPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt kiểm kê",
               "en": "Approve count"
@@ -4268,7 +4268,7 @@
           },
           {
             "id": "stockCountPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ kiểm kê",
               "en": "Cancel count"
@@ -4471,7 +4471,7 @@
           },
           {
             "id": "cashAccountPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Số dư đầu kỳ",
               "en": "Opening balance"
@@ -4737,7 +4737,7 @@
           },
           {
             "id": "receiptVoucherPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ phiếu thu",
               "en": "Post receipt"
@@ -4778,7 +4778,7 @@
           },
           {
             "id": "receiptVoucherPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ phiếu thu",
               "en": "Cancel receipt"
@@ -5024,7 +5024,7 @@
           },
           {
             "id": "paymentVoucherPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ phiếu chi",
               "en": "Post payment"
@@ -5065,7 +5065,7 @@
           },
           {
             "id": "paymentVoucherPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ phiếu chi",
               "en": "Cancel payment"
@@ -5305,7 +5305,7 @@
           },
           {
             "id": "fundTransferPageAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ chuyển quỹ",
               "en": "Post transfer"
@@ -5346,7 +5346,7 @@
           },
           {
             "id": "fundTransferPageAction1",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Huỷ chuyển quỹ",
               "en": "Cancel transfer"
@@ -6103,7 +6103,7 @@
           },
           {
             "id": "purchaseOrderFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng gồm VAT",
               "en": "Total incl. VAT"
@@ -6120,7 +6120,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "purchaseOrderFormLines",
@@ -6214,7 +6215,7 @@
           },
           {
             "id": "purchaseOrderFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận đơn mua",
               "en": "Confirm"
@@ -6352,7 +6353,7 @@
           },
           {
             "id": "goodsReceiptFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng gồm VAT",
               "en": "Total incl. VAT"
@@ -6369,7 +6370,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "goodsReceiptFormLines",
@@ -6463,7 +6465,7 @@
           },
           {
             "id": "goodsReceiptFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt nhập kho",
               "en": "Approve receipt"
@@ -6664,7 +6666,7 @@
           },
           {
             "id": "purchaseInvoiceFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng gồm VAT",
               "en": "Total incl. VAT"
@@ -6681,7 +6683,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "purchaseInvoiceFormLines",
@@ -6775,7 +6778,7 @@
           },
           {
             "id": "purchaseInvoiceFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi nhận phải trả",
               "en": "Post payable"
@@ -6934,7 +6937,7 @@
           },
           {
             "id": "quotationFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng gồm VAT",
               "en": "Total incl. VAT"
@@ -6951,7 +6954,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "quotationFormLines",
@@ -7045,7 +7049,7 @@
           },
           {
             "id": "quotationFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Tạo đơn bán hàng",
               "en": "Create sales order"
@@ -7204,7 +7208,7 @@
           },
           {
             "id": "salesOrderFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng gồm VAT",
               "en": "Total incl. VAT"
@@ -7221,7 +7225,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "salesOrderFormLines",
@@ -7315,7 +7320,7 @@
           },
           {
             "id": "salesOrderFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Xác nhận đơn bán",
               "en": "Confirm"
@@ -7453,7 +7458,7 @@
           },
           {
             "id": "goodsIssueFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng gồm VAT",
               "en": "Total incl. VAT"
@@ -7470,7 +7475,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "goodsIssueFormLines",
@@ -7564,7 +7570,7 @@
           },
           {
             "id": "goodsIssueFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Duyệt xuất kho",
               "en": "Approve issue"
@@ -7765,7 +7771,7 @@
           },
           {
             "id": "salesInvoiceFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Tổng gồm VAT",
               "en": "Total incl. VAT"
@@ -7782,7 +7788,8 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "salesInvoiceFormLines",
@@ -7876,7 +7883,7 @@
           },
           {
             "id": "salesInvoiceFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi nhận phải thu",
               "en": "Post receivable"
@@ -8056,7 +8063,7 @@
           },
           {
             "id": "receiptVoucherFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Số tiền",
               "en": "Amount"
@@ -8073,11 +8080,12 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "receiptVoucherFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ phiếu thu",
               "en": "Post receipt"
@@ -8257,7 +8265,7 @@
           },
           {
             "id": "paymentVoucherFormCurrencyTotal",
-            "type": "currency",
+            "type": "number",
             "label": {
               "vi": "Số tiền",
               "en": "Amount"
@@ -8274,11 +8282,12 @@
                 "recordSaved",
                 "actionDone"
               ]
-            }
+            },
+            "dataPreset": "currency"
           },
           {
             "id": "paymentVoucherFormFormAction0",
-            "type": "actionButton",
+            "type": "button",
             "label": {
               "vi": "Ghi sổ phiếu chi",
               "en": "Post payment"

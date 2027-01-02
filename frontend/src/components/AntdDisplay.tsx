@@ -59,8 +59,12 @@ import {
 } from './documents/logic';
 import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
 import {
+  defaultTableSort, formatChartValue, fxPageSize, resolveFxText,
+} from '../formspike/tableChart';
+import {
   headingLevelOf, resolveFieldWrapper, statusToneOf,
 } from '../formspike/fieldWrapper';
+import { gridContainerStyle } from '../formspike/gridContainer';
 import { Heading, StatusText } from '../ui';
 import { modelTypesApi } from './modeltypes/api';
 
@@ -393,6 +397,7 @@ export function QueryTableView(props: {
   const c = props.component;
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState('');
+  const keywordTimer = useRef<number | undefined>(undefined);
   const perPage = clampMaxRows(c.maxRows, 10);
   // dataObjectTable: query-table cố định source dataObject, definitionKey
   // lấy từ config chính, query hoặc datasource dataObject.
@@ -439,7 +444,12 @@ export function QueryTableView(props: {
               style={{ maxWidth: 280 }}
               onSearch={(value) => { setKeyword(value); setPage(1); }}
               onChange={(event) => {
-                if (!event.target.value) { setKeyword(''); setPage(1); }
+                // R87: gõ là lọc luôn, không bắt Enter.
+                const value = event.target.value;
+                window.clearTimeout(keywordTimer.current);
+                keywordTimer.current = window.setTimeout(() => {
+                  setKeyword(value); setPage(1);
+                }, 300);
               }}
             />
             <ProTable<Row>
@@ -1075,8 +1085,14 @@ export function PdfViewerView(props: {
   );
 }
 
-export function ChartView(props: { component: FormComponent; locale: Locale }) {
+export function ChartView(props: {
+  component: FormComponent; locale: Locale;
+  values?: Record<string, unknown>;
+}) {
   const c = props.component;
+  const cfg = c.chartConfig;
+  const seriesColor = cfg?.color && /^#[0-9a-fA-F]{6}$/.test(cfg.color)
+    ? cfg.color : DS_TOKENS.color.primary;
   const points = (c.data ?? []).map((point) => ({
     label: resolveLabel(point.label, props.locale),
     value: Number.isFinite(point.value) ? point.value : 0,
@@ -1124,13 +1140,13 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
             ))}
           {c.chartType === 'line' ? (<>
             <polyline
-              fill="none" stroke={DS_TOKENS.color.primary} strokeWidth={2}
+              fill="none" stroke={seriesColor} strokeWidth={2}
               points={points.map((point, i) => `${xCenter(i)},${y(point.value)}`)
                 .join(' ')}
             />
             {points.map((point, i) => (
               <circle key={i} cx={xCenter(i)} cy={y(point.value)} r={4}
-                fill={DS_TOKENS.color.primary}>
+                fill={seriesColor}>
                 <title>{`${point.label}: ${point.value}`}</title>
               </circle>
             ))}
@@ -1143,9 +1159,9 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
                 key={i}
                 x={xCenter(i) - barWidth / 2}
                 width={barWidth}
-                y={top} height={Math.max(1, bottom - top)} fill={DS_TOKENS.color.primary}
+                y={top} height={Math.max(1, bottom - top)} fill={seriesColor}
               >
-                <title>{`${point.label}: ${point.value}`}</title>
+                <title>{`${point.label}: ${formatChartValue(point.value, cfg)}`}</title>
               </rect>
             );
           })}
@@ -1156,13 +1172,36 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
               {truncate(point.label)}
             </text>
           ))}
-          {points.map((point, i) => (
+          {cfg?.showValues !== false && points.map((point, i) => (
             <text key={`value-${i}`} x={xCenter(i)} y={height - 8}
               textAnchor="middle" fontSize={11} fill="currentColor">
-              {point.value}
+              {formatChartValue(point.value, cfg)}
             </text>
           ))}
+          {cfg?.xLabel && (
+            <text x={(plotLeft + plotRight) / 2} y={height - 30}
+              textAnchor="middle" fontSize={11} fill="currentColor">
+              {resolveFxText(cfg.xLabel, props.values)}</text>)}
+          {cfg?.yLabel && (
+            <text x={12} y={(plotTop + plotBottom) / 2}
+              textAnchor="middle" fontSize={11} fill="currentColor"
+              transform={`rotate(-90 12 ${(plotTop + plotBottom) / 2})`}>
+              {resolveFxText(cfg.yLabel, props.values)}</text>)}
         </svg>
+      )}
+      {cfg?.legend && points.length > 0 && (
+        <div data-chart-legend="true" style={{ display: 'flex', gap: 12,
+          flexWrap: 'wrap', fontSize: 12,
+          justifyContent: cfg.legendPosition === 'right'
+            ? 'flex-end' : 'center' }}>
+          <span><i style={{ display: 'inline-block', width: 10, height: 10,
+            borderRadius: 2, background: seriesColor, marginRight: 5 }} />
+            {resolveFxText(cfg.seriesName, props.values)
+              || resolveLabel(c.label, props.locale)}</span>
+          {points.map((point) => (
+            <span key={point.label}>{point.label}:
+              {' '}{formatChartValue(point.value, cfg)}</span>))}
+        </div>
       )}
     </Card>
     </AntdLocale>
@@ -1184,6 +1223,7 @@ export function AntdPageView(props: {
   const actionRef = useRef<ActionType>(null);
   const [keyword, setKeyword] = useState('');
   const keywordRef = useRef('');
+  const keywordTimer = useRef<number | undefined>(undefined);
   const sorts = pageSortsParam(page.sorts);
 
   useEffect(() => {
@@ -1229,10 +1269,21 @@ export function AntdPageView(props: {
           placeholder={tr('form.search')}
           className="datatable-toolbar-search"
           style={{ width: 220 }}
+          allowClear
           onSearch={(value) => {
             keywordRef.current = value;
             setKeyword(value);
             actionRef.current?.reload(true);
+          }}
+          onChange={(event) => {
+            // R87: gõ là lọc luôn (Appsmith/Retool), không
+            // bắt Enter/nút kính lúp mới search.
+            const value = event.target.value;
+            keywordRef.current = value;
+            setKeyword(value);
+            window.clearTimeout(keywordTimer.current);
+            keywordTimer.current = window.setTimeout(
+              () => actionRef.current?.reload(true), 300);
           }}
         />,
         ...(page.exportCsv ? [
@@ -2006,7 +2057,8 @@ export function UnifiedPageDataView(props: {
     };
     return error
       ? <Alert type="error" message={error} />
-      : <ChartView component={chartComponent} locale={props.locale} />;
+      : <ChartView component={chartComponent} locale={props.locale}
+          values={props.parameters} />;
   }
   if (c.type === 'list' && c.pageDatasource) {
     return (
@@ -2055,13 +2107,20 @@ function RichDataTable(props: {
   const [preference, setPreference] = useState<TablePreference>({});
   const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
   const [keyword, setKeyword] = useState('');
-  const [sort, setSort] = useState<{ field: string; dir: 'asc' | 'desc' } | null>(null);
+  const [sort, setSort] = useState<{ field: string; dir: 'asc' | 'desc' } | null>(
+    () => defaultTableSort(c.tableConfig, c.columns ?? []));
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(clampMaxRows(c.pageSize, 5));
+  const [pageSize, setPageSize] = useState(() => fxPageSize(c,
+    (() => { try {
+      const parsed = JSON.parse(props.parametersJson || '{}') as unknown;
+      return parsed && typeof parsed === 'object'
+        ? parsed as Record<string, unknown> : {};
+    } catch { return {}; } })(), clampMaxRows(c.pageSize, 5)));
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [serverGroups, setServerGroups] = useState<{ value: string; count: number }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
   const [favName, setFavName] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
@@ -2118,14 +2177,19 @@ function RichDataTable(props: {
     fetchRows
       .then((body) => {
         if (!alive) return;
+        setLoadError(null);
         const result = rowsFromPayload(body);
         setRows(result.rows);
         setTotal(result.total);
         setServerGroups(Array.isArray(body.groups)
           ? body.groups as { value: string; count: number }[] : []);
       })
-      .catch((e) => props.handlers?.onApiError?.(
-        displayError(e)))
+      .catch((e) => {
+        // R112: lỗi tải hiện inline kèm Thử lại, không chỉ toast
+        // rồi để bảng trống như không có dữ liệu.
+        if (alive) setLoadError(displayError(e));
+        props.handlers?.onApiError?.(displayError(e));
+      })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2277,16 +2341,49 @@ function RichDataTable(props: {
 
   return (
     <AntdLocale locale={locale}>
+      {loadError && !loading && (
+        <Alert type="error" showIcon style={{ marginBottom: 8 }}
+          message={loadError}
+          action={(
+            <Button size="small"
+              onClick={() => setReloadTick((tick) => tick + 1)}>
+              {locale === 'en' ? 'Retry' : 'Thử lại'}
+            </Button>
+          )} />
+      )}
+      <div data-grid-dock={c.tableConfig?.container?.dock ?? 'none'}
+        data-grid-height-mode={c.tableConfig?.container?.heightMode ?? 'auto'}
+        style={gridContainerStyle(c.tableConfig?.container)}>
       <ProTable<Row>
         headerTitle={resolveLabel(c.label, locale)}
         rowKey={tableRowKey(displayRows)}
-        columns={proColumns(visibleColumns, locale, {
-          users, rules: c.conditionalRules, columnFilters,
+        columns={[...proColumns(visibleColumns, locale, {
+          users, rules: c.conditionalRules,
+          columnFilters: c.tableConfig?.filterMode === 'none'
+            ? {} : columnFilters,
           onColumnFilter: (field, value) => {
             setColumnFilters((prev) => ({ ...prev, [field]: value }));
             setPage(1);
           },
-        })}
+        }), ...((c.tableConfig?.rowActions ?? []).length ? [{
+          title: '', key: '__rowActions', width: 140,
+          render: (_: unknown, row: Row) => (
+            <span data-row-actions="true" style={{ display: 'flex', gap: 6 }}>
+              {(c.tableConfig?.rowActions ?? []).map((action) => (
+                <Button key={action.label} size="small" type="link"
+                  onClick={() => {
+                    if (action.kind === 'navigation' && action.target) {
+                      const url = action.target.replace(/\{(\w+)\}/g,
+                        (_m, field: string) => String(row[field] ?? ''));
+                      window.location.hash = url.startsWith('#')
+                        ? url.slice(1) : url;
+                    } else if (action.kind === 'assign' && action.target) {
+                      props.onSelection?.([row]);
+                    }
+                  }}>{action.label}</Button>
+              ))}
+            </span>),
+        }] : [])]}
         dataSource={displayRows}
         loading={loading}
         search={false}
@@ -2297,7 +2394,9 @@ function RichDataTable(props: {
             ? resolveLabel(c.noDataMessage, locale)
             : tr('common.noData'),
         }}
-        pagination={c.infiniteScroll ? false : {
+        pagination={c.infiniteScroll
+          || c.tableConfig?.paginationMode === 'none'
+          || c.tableConfig?.paginationMode === 'infinite' ? false : {
           current: page, pageSize, total,
           showSizeChanger: true,
           pageSizeOptions: (c.pageSizeOptions ?? [5, 10, 20, 50]).map(String),
@@ -2356,7 +2455,9 @@ function RichDataTable(props: {
             } : undefined,
           };
         }}
+        size={c.tableConfig?.density === 'compact' ? 'small' : 'middle'}
         toolBarRender={() => [
+          ...(c.tableConfig?.searchEnabled === false ? [] : [
           <Input.Search
             key="keyword" aria-label={tr('form.searchInTable')}
             placeholder={tr('form.search')}
@@ -2365,7 +2466,7 @@ function RichDataTable(props: {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             onSearch={() => setPage(1)}
-          />,
+          />]),
           ...(c.showTotal ? [
             <Typography.Text key="total" type="secondary">
               {tr('form.total', [total])}
@@ -2396,6 +2497,7 @@ function RichDataTable(props: {
           ] : []),
         ]}
       />
+      </div>
       {c.infiniteScroll && rows.length < total ? (
         <Button block onClick={() => setPage(page + 1)}>
           {tr('form.loadMoredd5d', [rows.length, total])}

@@ -103,6 +103,7 @@ export interface ShellItem {
   accessGroups: string[];
   accessPermissions: string[];
   variant?: string | null;
+  logoUrl?: string | null;
 }
 
 export type NavTargetKind =
@@ -151,6 +152,20 @@ export interface NavNode {
   children: NavNode[];
 }
 
+/** R108: thuộc tính appbar/sidebar không suy được từ header/nav.
+ * Hiện/ẩn logo, tên app, tìm kiếm, menu người dùng, thông báo suy từ
+ * header items; vị trí sidebar suy từ layout.preset (left/top). */
+export interface ShellAppearance {
+  appbarSticky: boolean;
+  /** Màu nhấn appbar (#rrggbb) ghi đè theme; null = theo theme. */
+  accentColor: string | null;
+  sidebarCollapsible: boolean;
+  sidebarShowIcons: boolean;
+  sidebarShowBadges: boolean;
+  /** true: menu nhóm hiện tiêu đề nhóm; false: phẳng, ẩn tiêu đề. */
+  sidebarGrouped: boolean;
+}
+
 /** Cách trình bày cây điều hướng trong vỏ ứng dụng. */
 export type ShellNavigationMode = 'menu' | 'treeButtons';
 
@@ -165,6 +180,8 @@ export interface ShellLayout {
    * Vắng mặt ở dữ liệu cũ = menu.
    */
   navigationMode?: ShellNavigationMode;
+  /** R108; vắng mặt ở dữ liệu cũ = mặc định. */
+  appearance?: ShellAppearance;
 }
 
 /** Model đích designer gắn vào menu: page/form/report/dashboardComponent. */
@@ -247,6 +264,17 @@ export const workspaceAppApi = {
   getConfig: (identity: Identity, appKey: string) =>
     requestJson<WorkspaceAppConfig>(
       identity, `/api/design/apps/${encodeURIComponent(appKey)}/workspace-app`),
+  /**
+   * R109 logo backend: POST data URI -> server lưu riêng (cột logo)
+   * và trả logoUrl runtime `/api/workspace-apps/{appUrl}/logo`
+   * (GET có kiểm quyền thấy app). Lỗi/không có endpoint -> caller
+   * fallback data URI inline trong shell config, có nhãn rõ.
+   */
+  uploadLogo: (identity: Identity, appKey: string, dataUri: string) =>
+    requestJson<{ logoUrl: string }>(
+      identity,
+      `/api/design/apps/${encodeURIComponent(appKey)}/workspace-app/logo`,
+      { method: 'POST', body: JSON.stringify({ dataUri }) }),
   saveConfig: (identity: Identity, appKey: string, config: WorkspaceAppConfig) =>
     requestJson<WorkspaceAppConfig>(
       identity, `/api/design/apps/${encodeURIComponent(appKey)}/workspace-app`, {

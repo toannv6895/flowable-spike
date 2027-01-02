@@ -321,6 +321,19 @@ export type ConditionalStyle = {
   style: TableCellProps;
 };
 
+/** R87: DevExpress-style rules; additive list wins over the
+ * legacy single conditionalStyle. Last matching rule wins. */
+export function conditionalStylesOf(holder?: {
+  conditionalStyle?: ConditionalStyle;
+  conditionalStyles?: ConditionalStyle[];
+} | null): ConditionalStyle[] {
+  if (holder?.conditionalStyles?.length) {
+    return holder.conditionalStyles;
+  }
+  return holder?.conditionalStyle
+    ? [holder.conditionalStyle] : [];
+}
+
 /** PARITY28-B: cong chuyen trang (page carry-forward). */
 export type CarryForward = {
   pageTotal?: boolean;
@@ -349,6 +362,7 @@ export type TableColumn = {
   tokenPolicy?: TokenPolicy;
   /** PARITY28-B: style theo dieu kien dong (AST allowlist). */
   conditionalStyle?: ConditionalStyle;
+  conditionalStyles?: ConditionalStyle[];
   /** Detail-cell span (IR->native slice A: lowered natively as
    *  the table cell columnSpan/rowSpan; absent = 1). Header
    *  spans use columnGroups, footer spans use footerLabel. */
@@ -562,6 +576,10 @@ export type TableProps = {
   groupFooterLabel?: TableFooterLabel;
   /** Master-detail empty master row: HIDE (default) or SHOW. */
   emptyDetailRow?: "HIDE" | "SHOW";
+  /** Hide data rows whose displayed fields are all blank/zero
+   *  (e.g. a seeded blank invoice line). Default false: the row
+   *  prints as authored. */
+  hideEmptyRows?: boolean;
   overflowPolicy?: OverflowPolicy;
   columnGroups?: ColumnGroup[];
   style?: TableStyleProps;
@@ -601,6 +619,7 @@ export type ReportElement = {
   printWhen?: Expression;
   /** PARITY28-B: style theo dieu kien (dong dau / tham so). */
   conditionalStyle?: ConditionalStyle;
+  conditionalStyles?: ConditionalStyle[];
   table?: TableProps;
   chart?: ChartProps;
   image?: ImageProps;
@@ -993,4 +1012,22 @@ export function rotationCss(
 export const TENANT_FONT_REF = /^tenant:([a-z][a-z0-9-]{2,63})@v([1-9][0-9]*)$/;
 export function isTenantFontRef(family?: string): boolean {
   return !!family && TENANT_FONT_REF.test(family);
+}
+
+/** A table row is "empty" when every displayed field is null,
+ *  blank text, or numeric zero. A row with a name but qty 0 is
+ *  NOT empty. */
+export function isEmptyTableRow(
+  row: Record<string, unknown> | undefined,
+  fieldKeys: string[],
+): boolean {
+  if (!row || !fieldKeys.length) return false;
+  return fieldKeys.every((key) => {
+    const v = row[key];
+    if (v == null) return true;
+    if (typeof v === "number") return v === 0;
+    const text = String(v).trim();
+    return text === "" || text === "0" || text === "0.0"
+      || text === "0.00";
+  });
 }

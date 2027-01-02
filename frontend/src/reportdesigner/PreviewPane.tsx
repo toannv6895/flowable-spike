@@ -5,6 +5,7 @@ import {
   SearchOutlined, WarningOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from "@ant-design/icons";
 import { Document, Page, pdfjs } from "react-pdf";
+import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { t, useLocale } from "../i18n";
@@ -16,9 +17,7 @@ import { thumbWindow } from "./previewThumbs";
  * lazy-loaded by the designer so the PDF engine stays out of the
  * design-time bundle. Worker is self-hosted from the pinned package.
  */
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url,
-).toString();
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 type PdfDoc = {
   numPages: number;

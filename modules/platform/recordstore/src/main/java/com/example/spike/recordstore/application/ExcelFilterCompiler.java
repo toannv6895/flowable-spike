@@ -230,6 +230,10 @@ final class ExcelFilterCompiler {
                 params.add(escapeLike(textValue(cmp)) + "%");
                 yield expr + " ILIKE ? ESCAPE '\\'";
             }
+            case ENDS_WITH -> {
+                params.add("%" + escapeLike(textValue(cmp)));
+                yield expr + " ILIKE ? ESCAPE '\\'";
+            }
         };
     }
 

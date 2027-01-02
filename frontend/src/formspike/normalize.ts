@@ -182,6 +182,13 @@ export function normalizeFormDefinition(
       ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
     ...(typeof record.version === 'number'
       ? { version: record.version } : {}),
+    // R100 onLoad cấp form/page: giữ nguyên chuỗi hành động.
+    ...(Array.isArray(record.onLoad) && record.onLoad.length > 0
+      ? { onLoad: record.onLoad as FormSchema['onLoad'] } : {}),
+    ...(record.validationDisplay === 'toast'
+      || record.validationDisplay === 'inline'
+      || record.validationDisplay === 'both'
+      ? { validationDisplay: record.validationDisplay } : {}),
   };
 }
 
@@ -394,7 +401,7 @@ export function normalizePageDatasource(raw: unknown, dataUrl: string): PageData
       return {
         type: 'query',
         query: {
-          source: query.source === 'processVariables' ? 'processVariables' : 'dataObject',
+          source: query.source === 'processVariables' || query.source === 'record' ? query.source : 'dataObject',
           ...(asString(query.definitionKey)
             ? { definitionKey: asString(query.definitionKey) } : {}),
           filters: Array.isArray(query.filters) ? query.filters.filter(isRecord)
@@ -882,6 +889,9 @@ function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
           ...(Array.isArray(section.permissionGroups)
             ? { permissionGroups: section.permissionGroups } : {}),
           ...(section.closable === true ? { closable: true } : {}),
+          // R120 icon tab detail XAF.
+          ...(typeof section.icon === 'string'
+            ? { icon: section.icon } : {}),
           components: (Array.isArray(section.components) ? section.components : [])
             .map(normalizeUnifiedComponent)
             .filter((c): c is FormComponent => c !== null),
@@ -940,5 +950,12 @@ export function normalizeUnifiedPageDefinition(
       ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
     ...(typeof record.version === 'number'
       ? { version: record.version } : {}),
+    // R100 onLoad cấp form/page: giữ nguyên chuỗi hành động.
+    ...(Array.isArray(record.onLoad) && record.onLoad.length > 0
+      ? { onLoad: record.onLoad as FormSchema['onLoad'] } : {}),
+    ...(record.validationDisplay === 'toast'
+      || record.validationDisplay === 'inline'
+      || record.validationDisplay === 'both'
+      ? { validationDisplay: record.validationDisplay } : {}),
   };
 }

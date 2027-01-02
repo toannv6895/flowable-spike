@@ -1,5 +1,6 @@
 import {
-  FormAction, FormComponent, isDisplayComponent,
+  FormAction, FormComponent, FormOutcome, isDisplayComponent,
+  LocalizedText,
 } from './schema';
 import {
   effectiveComputed, effectiveDefaultValue,
@@ -59,6 +60,32 @@ export function componentActions(component: FormComponent): FormAction[] {
       }
       return [];
     }
+    case 'button':
+      // R47 nút gốc + Hành động ở properties: cấu hình cũ
+      // definitionKey/expression/datasource service vẫn chạy.
+      if (component.definitionKey !== undefined) {
+        return [{
+          kind: 'createInstance',
+          definitionKey: component.definitionKey,
+          instanceKind: component.instanceKind,
+          navigationUrl: component.navigationUrl,
+          responseMapping: component.responseMapping,
+        }];
+      }
+      if (component.expression) {
+        return [{ kind: 'script', script: component.expression }];
+      }
+      if (component.datasource && 'type' in component.datasource
+        && component.datasource.type === 'serviceRegistry') {
+        return [{
+          kind: 'service',
+          serviceKey: component.datasource.serviceKey,
+          operationKey: component.datasource.operationKey,
+          parameters: component.datasource.parameters,
+          responseMapping: component.responseMapping,
+        }];
+      }
+      return component.action ? [component.action] : [];
     default:
       return component.action ? [component.action] : [];
   }
@@ -69,6 +96,38 @@ export function componentActions(component: FormComponent): FormAction[] {
  * masterDetail (cùng tập nút ở cấp form thường). Component còn lại
  * trong detail render chỉ đọc theo dòng đang chọn.
  */
+function labelTexts(label: LocalizedText | undefined): string[] {
+  if (!label) return [];
+  const raw = typeof label === 'string' ? [label] : [label.vi, label.en];
+  return raw
+    .map((text) => text?.trim().toLocaleLowerCase())
+    .filter((text): text is string => Boolean(text));
+}
+
+/**
+ * R98: nút gốc trên canvas không gắn action nào mà nhãn trùng một
+ * outcome của form là nút gửi trùng — outcome ở footer mới là đường
+ * submit thật (validation + outcome value), nút canvas bấm không làm
+ * gì. Renderer ẩn nút canvas này để chỉ còn một nút gửi; nút có
+ * action/onClick/confirm/recordBinding riêng thì giữ nguyên.
+ */
+export function isDuplicateOutcomeButton(
+  component: FormComponent, outcomes: FormOutcome[] | undefined,
+): boolean {
+  if (component.type !== 'button' || !outcomes?.length) return false;
+  if (componentActions(component).length > 0
+    || component.onClick?.length
+    || component.confirm
+    || component.recordBinding
+    || component.planItemDefinitionId !== undefined) {
+    return false;
+  }
+  const own = new Set(labelTexts(component.label));
+  if (own.size === 0) return false;
+  return outcomes.some((outcome) => labelTexts(outcome.label)
+    .some((text) => own.has(text)));
+}
+
 export function isDetailActionComponent(component: FormComponent): boolean {
   return [
     'button', 'actionButton', 'serviceButton', 'expressionButton',
@@ -95,16 +154,36 @@ export interface ActionChainResult {
   results: unknown[];
 }
 
-/** Chạy actions tuần tự; lỗi ở đâu dừng ở đó. */
+/**
+ * Chạy actions tuần tự; lỗi ở đâu dừng ở đó. R54 chaining kiểu
+ * Appsmith: action có onSuccess chạy chuỗi con sau khi thành công;
+ * có onFailure thì chạy chuỗi con khi lỗi và lỗi coi như đã xử lý
+ * (chuỗi chính chạy tiếp), trừ khi chính onFailure cũng lỗi.
+ */
 export async function runActionChain(
   actions: FormAction[],
   execute: (action: FormAction, index: number) => Promise<unknown>,
+  depth = 0,
 ): Promise<ActionChainResult> {
   const results: unknown[] = [];
   for (let index = 0; index < actions.length; index += 1) {
+    const action = actions[index];
     try {
-      results.push(await execute(actions[index], index));
+      results.push(await execute(action, index));
+      if (action.onSuccess?.length && depth < 3) {
+        const sub = await runActionChain(action.onSuccess, execute, depth + 1);
+        results.push(...sub.results);
+        if (sub.error) {
+          return { completed: index, error: sub.error, results };
+        }
+      }
     } catch (error) {
+      if (action.onFailure?.length && depth < 3) {
+        const sub = await runActionChain(action.onFailure, execute, depth + 1);
+        results.push(...sub.results);
+        if (!sub.error) continue;
+        return { completed: index, error: sub.error, results };
+      }
       return {
         completed: index,
         error: error instanceof Error ? error.message : String(error),
@@ -224,6 +303,18 @@ function childListsOf(component: FormComponent): FormComponent[][] {
  * (biến ngoài + dòng hiện tại + $temp/$currentUser/$route). Không ghi
  * đè giá trị đã có, không mutate input.
  */
+/** R120: hôm nay (YYYY-MM-DD) theo timezone của user — không dùng
+ *  toISOString (UTC) vì lệch ngày gần nửa đêm. timeZone/now tiêm
+ *  được cho test. */
+export function todayInUserTimezone(
+  now: Date = new Date(),
+  timeZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+}
+
 export function applyDefaultValues(
   components: FormComponent[],
   values: Record<string, unknown>,
@@ -243,8 +334,13 @@ export function applyDefaultValues(
         flatLists.forEach((childList) => applyTo(childList, target, outer));
         continue;
       }
-      if (!component.variable || isDisplayComponent(component.type)) continue;
+      if (!component.variable
+        || (isDisplayComponent(component.type)
+          && component.displayKind !== 'calculated')) continue;
       if (target[component.variable] === undefined
+        && component.type === 'date' && component.defaultToday) {
+        target[component.variable] = todayInUserTimezone();
+      } else if (target[component.variable] === undefined
         && effectiveDefaultValue(component) !== undefined) {
         const scope = scopeForExpression({
           ...extraScope, ...outer, ...target, $temp: target,
@@ -257,7 +353,8 @@ export function applyDefaultValues(
           target[component.variable] = deepClone(resolved);
         }
       }
-      if (component.type === 'subform') {
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') {
         const raw = target[component.variable];
         const rowOuter = { ...outer, ...target };
         if (component.repeat && Array.isArray(raw)) {
@@ -294,14 +391,17 @@ function collectV2FieldTypes(components: FormComponent[]): V2FieldTypes {
   const walk = (list: FormComponent[]): void => {
     for (const component of list) {
       if (component.variable) types.set(component.variable, component.type);
-      if (component.type === 'subform' && component.variable) {
+      if ((component.type === 'subform'
+        || component.type === 'dynamicPanel') && component.variable) {
         subforms.set(component.variable, {
-          repeat: Boolean(component.repeat),
+          repeat: Boolean(component.repeat)
+            || component.type === 'dynamicPanel',
           children: component.components ?? [],
         });
       }
       childListsOf(component).forEach(walk);
-      if (component.type === 'subform') walk(component.components ?? []);
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') walk(component.components ?? []);
       if (component.detailComponents) walk(component.detailComponents);
     }
   };
@@ -404,9 +504,12 @@ export function computeComputedValues(
   const countComputed = (list: FormComponent[]): void => {
     for (const component of list) {
       if (component.variable && effectiveComputed(component)
-        && !isDisplayComponent(component.type)) computedCount += 1;
+        && (!isDisplayComponent(component.type)
+          // R53: calculated serialize thành textDisplay+displayKind.
+          || component.displayKind === 'calculated')) computedCount += 1;
       childListsOf(component).forEach(countComputed);
-      if (component.type === 'subform') {
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') {
         countComputed(component.components ?? []);
       }
     }
@@ -430,7 +533,9 @@ export function computeComputedValues(
         }
         continue;
       }
-      if (!component.variable || isDisplayComponent(component.type)) continue;
+      if (!component.variable
+        || (isDisplayComponent(component.type)
+          && component.displayKind !== 'calculated')) continue;
       const top = topVariable ?? component.variable;
       const computedExpr = effectiveComputed(component);
       if (computedExpr) {
@@ -450,7 +555,8 @@ export function computeComputedValues(
           changed = true;
         }
       }
-      if (component.type === 'subform') {
+      if (component.type === 'subform'
+        || component.type === 'dynamicPanel') {
         const raw = target[component.variable];
         const rowOuter = { ...outer, ...target };
         if (component.repeat && Array.isArray(raw)) {
@@ -479,4 +585,37 @@ export function computeComputedValues(
     }
   }
   return diff;
+}
+
+/**
+ * R107 context của openForm/exportReport: designer nhập dạng
+ * "recordId={{recordId}}, branch={{branch}}, status=APPROVED" —
+ * lưu vào parameters (executor resolve {{...}} theo biến Page/dòng).
+ * Giá trị chứa dấu phẩy trong {{...}} không hỗ trợ (dùng biến trung gian).
+ */
+export function parseContextParams(
+  text: string,
+): Record<string, unknown> | undefined {
+  const entries = text.split(',').map((part) => part.trim())
+    .filter(Boolean).flatMap((part) => {
+      const eq = part.indexOf('=');
+      if (eq <= 0) return [];
+      const key = part.slice(0, eq).trim();
+      const value = part.slice(eq + 1).trim();
+      return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) && value
+        ? [[key, value] as const] : [];
+    });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+export function formatContextParams(
+  parameters: Record<string, unknown> | undefined,
+): string {
+  return Object.entries(parameters ?? {})
+    .map(([key, value]) => `${key}=${String(value)}`).join(', ');
+}
+
+/** R107: Form/Report trong menu là legacy (menu chính là Page). */
+export function isLegacyMenuTargetKind(kind: string | null | undefined): boolean {
+  return kind === 'form' || kind === 'report';
 }

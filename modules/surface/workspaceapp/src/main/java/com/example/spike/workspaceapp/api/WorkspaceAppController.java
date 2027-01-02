@@ -104,6 +104,41 @@ public class WorkspaceAppController {
                 identity.groups());
     }
 
+    /** R109 upload logo: quyen edit nhu save config. */
+    @PostMapping(ApiPaths.CONFIG_LOGO)
+    public Map<String, Object> uploadLogo(
+            @PathVariable String appKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        var identity = write(user, tenant, groups);
+        requireConfigPermission(identity, appKey,
+                com.example.spike.governance.api.GovernanceAccess.EDIT);
+        String dataUri = body == null ? null
+                : body.path("dataUri").asText(null);
+        return configService.storeLogo(identity.effectiveTenant(),
+                appKey, dataUri);
+    }
+
+    /** R109 GET logo runtime: chi user thay duoc app. */
+    @GetMapping(ApiPaths.RUNTIME_BASE + ApiPaths.RUNTIME_LOGO)
+    public org.springframework.http.ResponseEntity<byte[]> logo(
+            @PathVariable String appUrl,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = runtimeIdentity(user, tenant, groups);
+        var logo = runtimeService.logo(identity.effectiveTenant(),
+                identity.effectiveUser(), identity.groups(), appUrl);
+        return org.springframework.http.ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE,
+                        logo.contentType())
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL,
+                        "private, max-age=300")
+                .body(logo.bytes());
+    }
+
     // --- Work runtime ---
 
     @GetMapping(ApiPaths.RUNTIME_BASE)

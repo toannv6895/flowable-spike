@@ -60,6 +60,7 @@ final class TemplateScreenConverter {
             // trạng, validator form/page kiểm hình dạng lúc publish.
             "tabs", "tabConfig", "sections", "steps", "components",
             "datasource", "lookup", "currency", "dateRange", "masked",
+            "textConfig", "dataPreset",
             "tagbox", "treeSelect", "accept", "maxSize", "multiple",
             "maxFiles", "minFiles", "previewType", "placeholder",
             "tooltip", "description", "visibleWhen",
@@ -424,6 +425,7 @@ final class TemplateScreenConverter {
         for (String field : List.of("variable", "required",
                 "disabled", "validations", "datasource", "lookup",
                 "currency", "dateRange", "masked", "tagbox",
+                "textConfig", "dataPreset",
                 "treeSelect", "accept", "maxSize", "multiple",
                 "maxFiles", "minFiles", "previewType", "src",
                 "fileIds", "height", "imageFit", "previewable")) {

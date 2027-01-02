@@ -17,6 +17,7 @@
   "dependencies": {
     "@ant-design/icons": "6.3.4",
     "@ant-design/pro-components": "3.1.16-2",
+    "@fontsource/be-vietnam-pro": "^6.0.2",
     "@fullcalendar/core": "6.1.22",
     "@fullcalendar/daygrid": "6.1.22",
     "@fullcalendar/interaction": "6.1.22",

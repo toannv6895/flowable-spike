@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { collectPayload, formVariables } from './antdAdapter';
 import {
+  advancedPaletteItems,
   boundComponents,
+  isBusinessPaletteType,
+  paletteFor,
   buildSimpleCondition,
   collectVariables,
   createComponent,
@@ -10,8 +13,12 @@ import {
   insertComponent,
   isComplexCondition,
   localizedValue,
+  diffComponents,
+  inspectorTabConfigured,
+  isAdvancedPaletteType,
   moveComponent,
   patchSection,
+  popularPaletteItems,
   PALETTE,
   parseSimpleCondition,
   removeComponent,
@@ -19,8 +26,33 @@ import {
   updateComponent,
   updateOutcome,
   withLocalizedValue,
+  ELEMENT_CLASS,
+  PALETTE_HIDDEN_TYPES,
+  DATA_PRESETS,
+  createPresetComponent,
+  applyDataPreset,
+  dataPresetsFor,
+  defaultDataPresetId,
+  searchDataPresets,
+  STARTER_BLOCKS,
+  BUSINESS_MIGRATION,
+  PALETTE_BUSINESS_TYPES,
+  searchPrebuiltBlocks,
+  basicPaletteItems,
+  variantPresetsFor,
+  currentVariantId,
+  applyVariantPreset,
+  migrateLegacyPatch,
+  searchVariantPresets,
+  instantiateBlock,
+  makeCustomBlock,
+  deployConfigIssues,
 } from './builder';
-import { FormComponent, FormSchema } from './schema';
+import {
+  effectiveComponentType, FormComponent, FormSchema,
+  serializeComponentsForBackend,
+} from './schema';
+import { validateValue } from './validation';
 
 const text = (id: string, variable: string): FormComponent => ({
   id, type: 'text', label: variable, variable,
@@ -53,8 +85,9 @@ describe('builder: createComponent', () => {
       'orgChart', 'chatThread', 'a11yToolbar', 'navigationBar',
       'recordSummary', 'mediaViewer', 'operationsPanel', 'ledgerHistory',
       'commandBar', 'sidePanel', 'allocationPanel',
+      'rating', 'dynamicPanel', 'calculated', 'matrix',
     ]);
-    expect(PALETTE).toHaveLength(99);  });
+    expect(PALETTE).toHaveLength(103);  });
 
   it('thuật ngữ VI: taskList là Danh sách việc (F6 terminology)', () => {
     const item = PALETTE.find((entry) => entry.type === 'taskList');
@@ -560,8 +593,10 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');
     expect(searchPalette('bảng').length).toBeGreaterThan(2);
     expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard', 'importWizard']);
-    expect(searchPalette('')).toHaveLength(96);
-    expect(searchPalette('', 'page')).toHaveLength(98);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
+    expect(searchPalette('dropdown').map((i) => i.type)).toContain('select');
+    expect(searchPalette('upload').map((i) => i.type)).toContain('file');
+    expect(searchPalette('')).toHaveLength(100); // R61 +matrix
+    expect(searchPalette('', 'page')).toHaveLength(102);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });
   it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {
     const a = createComponent('text', []);
@@ -602,7 +637,7 @@ describe('wave2 form-page: canvas binding + locale VI palette', () => {
   it('nhãn ngắn VI không còn tiếng Anh ngoài thuật ngữ chuẩn', () => {
     const english = ['Palette', 'Canvas', 'Rich text', 'Badge', 'Subform',
       'Tabs', 'Wizard', 'Query table', 'User event', 'Expression',
-      'Datasource', 'Validation', 'Checkbox', 'Radio', 'Panel', 'Modal',
+      'Datasource', 'Validation', 'Checkbox', 'Panel', 'Modal',
       'Accordion', 'Iframe', 'Master-detail', 'Work action'];
     for (const item of PALETTE) {
       expect(english).not.toContain(shortPaletteLabel(item, 'vi'));
@@ -659,5 +694,540 @@ describe('wave2 form-page ui-3: patchSection section condition editor', () => {
     expect(patchSection(text('x', 'v'), 0, { disabled: true })).toBeNull();
     expect(patchSection(tabs, 5, { disabled: true })).toBeNull();
     expect(patchSection(tabs, -1, { disabled: true })).toBeNull();
+  });
+});
+
+describe('builder: palette Cơ bản/Nâng cao (UI loop v7.4 pilot)', () => {
+  it('Phổ biến Form 12 / Page 13 (R119 +Toolbar), không trùng Nâng cao', () => {
+    for (const modelType of ['form', 'page'] as const) {
+      const popular = popularPaletteItems(modelType);
+      expect(popular).toHaveLength(modelType === 'page' ? 13 : 12);
+      expect(popular.some((item) => isAdvancedPaletteType(item.type))).toBe(false);
+    }
+  });
+
+  it('R119 Toolbar là root control: Cơ bản + Phổ biến Page + tìm toolbar', () => {
+    expect(basicPaletteItems('page').map((i) => i.type))
+      .toContain('commandBar');
+    expect(popularPaletteItems('page').map((i) => i.type))
+      .toContain('commandBar');
+    expect(isAdvancedPaletteType('commandBar')).toBe(false);
+    expect(searchPalette('toolbar', 'page').map((i) => i.type))
+      .toContain('commandBar');
+    expect(searchPalette('thanh cong cu', 'form').map((i) => i.type))
+      .toContain('commandBar');
+    const created = createComponent('commandBar', []);
+    expect(created.commandBar?.variant).toBe('toolbar');
+    expect(created.commandBar?.items?.some(
+      (item) => item.kind === 'search')).toBe(true);
+  });
+
+  it('nhóm Nâng cao Form/Page đủ 16 (R119 Toolbar về Cơ bản)', () => {
+    expect(advancedPaletteItems('form')).toHaveLength(16);
+    expect(advancedPaletteItems('page')).toHaveLength(16);
+    expect(advancedPaletteItems('form').map((item) => item.type))
+      .toContain('codeEditor');
+  });
+
+  it('R52 bỏ tab Nghiệp vụ: type cũ còn trong registry, không lẫn Cơ bản', () => {
+    expect(paletteFor('page')).toHaveLength(102);
+    expect(paletteFor('form')).toHaveLength(100);
+    expect(PALETTE_BUSINESS_TYPES).toHaveLength(24);
+    for (const modelType of ['form', 'page'] as const) {
+      expect(popularPaletteItems(modelType)
+        .some((item) => isBusinessPaletteType(item.type))).toBe(false);
+      expect(PALETTE_BUSINESS_TYPES).toContain('record');
+      expect(basicPaletteItems(modelType)
+        .some((item) => isBusinessPaletteType(item.type))).toBe(false);
+    }
+  });
+
+  it('R52 phân loại migrate đủ 24 type nghiệp vụ a/b/c', () => {
+    expect(PALETTE_BUSINESS_TYPES).toHaveLength(24);
+    for (const type of PALETTE_BUSINESS_TYPES) {
+      expect(BUSINESS_MIGRATION[type]?.target).toBeTruthy();
+      expect(BUSINESS_MIGRATION[type]?.keywords).toBeTruthy();
+    }
+    const counts = { prebuilt: 0, user: 0, root: 0 };
+    for (const type of PALETTE_BUSINESS_TYPES) {
+      counts[BUSINESS_MIGRATION[type]!.disposition] += 1;
+    }
+    expect(counts).toEqual({ prebuilt: 11, user: 12, root: 1 });
+    // Definition cũ vẫn tạo/render type nghiệp vụ (không xoá type).
+    expect(createComponent('taskList', []).type).toBe('taskList');
+    expect(createComponent('record', []).type).toBe('record');
+  });
+
+  it('R52 tìm từ khoá nghiệp vụ cũ ra block Làm sẵn', () => {
+    expect(searchPrebuiltBlocks('hồ sơ').map((b) => b.id))
+      .toContain('record-summary');
+    expect(searchPrebuiltBlocks('phê duyệt').map((b) => b.id))
+      .toContain('approval-record');
+    expect(searchPrebuiltBlocks('danh sách việc').map((b) => b.id))
+      .toContain('task-list-basic');
+    expect(searchPrebuiltBlocks('tien do sla').map((b) => b.id))
+      .toContain('progress-sla');
+    expect(searchPrebuiltBlocks('đính kèm').map((b) => b.id))
+      .toContain('documents-attachment');
+    expect(searchPrebuiltBlocks('')).toEqual([]);
+    expect(searchPrebuiltBlocks('xyzqq')).toEqual([]);
+  });
+});
+
+describe('builder: chấm tab inspector đã cấu hình (UI loop R17)', () => {
+  it('component trống không chấm tab nào', () => {
+    const c = text('a', 'a');
+    for (const tab of ['basic', 'condition', 'validation', 'datasource',
+      'event', 'style', 'advanced'] as const) {
+      expect(inspectorTabConfigured(c, tab)).toBe(false);
+    }
+  });
+  it('chấm đúng tab có cấu hình', () => {
+    const c: FormComponent = {
+      ...text('a', 'a'), required: true, disabled: true,
+      style: { align: 'center' },
+      visibleWhen: 'b == 1',
+    };
+    expect(inspectorTabConfigured(c, 'validation')).toBe(true);
+    expect(inspectorTabConfigured(c, 'advanced')).toBe(true);
+    expect(inspectorTabConfigured(c, 'style')).toBe(true);
+    expect(inspectorTabConfigured(c, 'condition')).toBe(true);
+    expect(inspectorTabConfigured(c, 'event')).toBe(false);
+    expect(inspectorTabConfigured(c, 'datasource')).toBe(false);
+  });
+});
+
+describe('builder: diff modal Thay đổi (UI loop R18)', () => {
+  it('sửa trường con không đếm trùng container cha', () => {
+    const before: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Nhóm',
+      components: [text('a', 'a')],
+    }];
+    const after: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Nhóm',
+      components: [{ ...text('a', 'a'), label: 'Họ tên' }, text('b', 'b')],
+    }];
+    const diff = diffComponents(before, after);
+    expect(diff.changed.map((c) => c.after.id)).toEqual(['a']);
+    expect(diff.added.map((c) => c.id)).toEqual(['b']);
+    expect(diff.removed).toEqual([]);
+  });
+  it('đổi nhãn panel và xoá trường đều thấy', () => {
+    const before: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Nhóm', components: [text('a', 'a')],
+    }];
+    const after: FormComponent[] = [{
+      id: 'p', type: 'panel', label: 'Thông tin', components: [],
+    }];
+    const diff = diffComponents(before, after);
+    expect(diff.changed.map((c) => c.after.id)).toEqual(['p']);
+    expect(diff.removed.map((c) => c.id)).toEqual(['a']);
+  });
+});
+
+
+describe('builder: R45 mô hình 4 lớp primitive/preset/block/plugin', () => {
+  it('phân loại đủ 103 type, primitive trong khoảng 25-35', () => {
+    const counts = { primitive: 0, preset: 0, composite: 0, legacy: 0 };
+    for (const item of PALETTE) {
+      const cls = ELEMENT_CLASS[item.type];
+      expect(cls, item.type).toBeDefined();
+      counts[cls] += 1;
+    }
+    expect(counts.primitive).toBeGreaterThanOrEqual(25);
+    expect(counts.primitive).toBeLessThanOrEqual(35);
+    expect(counts.preset + counts.composite + counts.legacy)
+      .toBe(103 - counts.primitive); // R61 +matrix
+  });
+  it('preset tạo primitive + cấu hình, không tạo type specific', () => {
+    const cccd = createPresetComponent('cccd', []);
+    expect(cccd.type).toBe('text');
+    expect(cccd.masked?.mask).toBe('0000 0000 0000');
+    expect(cccd.validations?.[0].pattern).toBe('^\\d{12}$');
+    expect(cccd.required).toBe(true);
+    const amount = createPresetComponent('loanAmount', []);
+    expect(amount.type).toBe('number');
+    expect(amount.currency?.code).toBe('VND');
+    expect(amount.validations?.[0]).toMatchObject(
+      { type: 'min', value: 1000000 });
+    const name = createPresetComponent('borrowerName', []);
+    expect(name.type).toBe('text');
+    expect(name.variable).toBe('borrowerName');
+  });
+  it('áp preset trong properties chỉ điền cấu hình, giữ id/biến', () => {
+    const base = createComponent('text', []);
+    const patch = applyDataPreset(base, 'phone');
+    expect(patch.dataPreset).toBe('phone');
+    expect(patch.validations?.[0].pattern).toBe('^0\\d{9}$');
+    expect(patch.id).toBeUndefined();
+    expect(patch.variable).toBeUndefined();
+  });
+  it('type preset/legacy ẩn khỏi palette nhưng vẫn tạo/render được', () => {
+    expect(PALETTE_HIDDEN_TYPES).toContain('currency');
+    expect(PALETTE_HIDDEN_TYPES).toContain('masked');
+    // Legacy alias: định nghĩa cũ type currency vẫn tạo được.
+    expect(createComponent('currency', []).type).toBe('currency');
+    expect(DATA_PRESETS.every((preset) =>
+      ['text', 'number', 'date', 'select'].includes(preset.baseType)))
+      .toBe(true);
+  });
+  it('R46 Loại ở properties: đủ lựa chọn từng control gốc', () => {
+    expect(dataPresetsFor('text').map((p) => p.label.vi)).toEqual(
+      ['Cơ bản', 'Họ tên người vay', 'CCCD', 'Số điện thoại',
+        'Email', 'Mật khẩu']);
+    expect(dataPresetsFor('number').map((p) => p.label.vi)).toEqual(
+      ['Số', 'Số tiền vay', 'Tiền tệ', 'Phần trăm']);
+    expect(dataPresetsFor('date').map((p) => p.label.vi)).toEqual(
+      ['Ngày', 'Khoảng ngày']);
+    expect(dataPresetsFor('select').map((p) => p.label.vi)).toEqual(
+      ['Chọn một', 'Chọn nhiều']);
+    expect(defaultDataPresetId('text')).toBe('text');
+    expect(defaultDataPresetId('date')).toBe('date');
+    expect(defaultDataPresetId('select')).toBe('singleSelect');
+    // Đổi Loại không đổi type gốc trong định nghĩa.
+    const base = createComponent('date', []);
+    const patch = applyDataPreset(
+      { ...base, dataPreset: 'dateRange', dateRange: {} }, 'date');
+    expect(patch.dateRange).toBeUndefined();
+    expect(patch.type).toBeUndefined();
+  });
+  it('R46 đổi Loại không ghi đè nhãn user đã tự sửa', () => {
+    const base = createComponent('text', []);
+    // Nhãn mặc định của control gốc -> được điền nhãn gợi ý.
+    expect(applyDataPreset(base, 'cccd').label)
+      .toMatchObject({ vi: 'Số CCCD' });
+    // Nhãn của Loại trước -> đổi Loại khác vẫn điền nhãn mới.
+    const cccd = { ...base, dataPreset: 'cccd',
+      label: { vi: 'Số CCCD', en: 'National ID number' } };
+    expect(applyDataPreset(cccd, 'phone').label)
+      .toMatchObject({ vi: 'Số điện thoại' });
+    // Nhãn tự sửa -> giữ nguyên, cấu hình khác vẫn áp.
+    const custom = { ...base, label: { vi: 'Mã định danh của tôi',
+      en: 'My ID' } };
+    const patch = applyDataPreset(custom, 'cccd');
+    expect(patch.label).toBeUndefined();
+    expect(patch.masked?.mask).toBe('0000 0000 0000');
+    expect(patch.dataPreset).toBe('cccd');
+  });
+  it('R46 tìm kiếm palette theo từ đồng nghĩa ra control gốc + Loại', () => {
+    expect(searchDataPresets('cccd')[0]?.id).toBe('cccd');
+    expect(searchDataPresets('số điện thoại')[0]?.id).toBe('phone');
+    expect(searchDataPresets('so dien thoai')[0]?.id).toBe('phone');
+    expect(searchDataPresets('email')[0]?.id).toBe('email');
+    const money = searchDataPresets('tiền').map((p) => p.id);
+    expect(money).toContain('loanAmount');
+    expect(money).toContain('currency');
+    expect(searchDataPresets('')).toEqual([]);
+    expect(searchDataPresets('xyzqq')).toEqual([]);
+    // Kết quả tìm kiếm tạo primitive đã đặt Loại, không type specific.
+    const found = createPresetComponent(
+      searchDataPresets('cccd')[0].id, []);
+    expect(found.type).toBe('text');
+    expect(found.dataPreset).toBe('cccd');
+  });
+  it('block Custom là nhóm: instantiate cấp id/biến mới, đủ con', () => {
+    const existing: FormComponent[] = [
+      { id: 'c1', type: 'text', label: 'x', variable: 'borrowerName' },
+    ];
+    const root = instantiateBlock(STARTER_BLOCKS[0], existing);
+    expect(root.type).toBe('panel');
+    expect(root.components).toHaveLength(4);
+    const vars = root.components?.map((child) => child.variable);
+    expect(vars).not.toContain('borrowerName');
+    expect(new Set(root.components?.map((child) => child.id)).size)
+      .toBe(4);
+    const saved = makeCustomBlock(root, 'Nhóm của tôi');
+    expect(saved.name.vi).toBe('Nhóm của tôi');
+    expect(saved.root.components).toHaveLength(4);
+  });
+});
+
+
+describe('R45 preset validation có hiệu lực runtime', () => {
+  it('CCCD sai pattern báo lỗi, đúng 12 số qua', () => {
+    const cccd = createPresetComponent('cccd', []);
+    expect(validateValue(cccd, '12345', {}, 'vi').length)
+      .toBeGreaterThan(0);
+    expect(validateValue(cccd, '012345678901', {}, 'vi')).toEqual([]);
+    expect(validateValue(cccd, '', {}, 'vi').length).toBeGreaterThan(0);
+  });
+  it('họ tên người vay bắt buộc + tối thiểu 3 ký tự', () => {
+    const name = createPresetComponent('borrowerName', []);
+    expect(validateValue(name, '', {}, 'vi').length).toBeGreaterThan(0);
+    expect(validateValue(name, 'An', {}, 'vi').length).toBeGreaterThan(0);
+    expect(validateValue(name, 'Nguyễn Văn An', {}, 'vi')).toEqual([]);
+  });
+  it('số tiền vay dưới mức tối thiểu báo lỗi', () => {
+    const amount = createPresetComponent('loanAmount', []);
+    expect(validateValue(amount, 500000, {}, 'vi').length)
+      .toBeGreaterThan(0);
+    expect(validateValue(amount, 250000000, {}, 'vi')).toEqual([]);
+  });
+});
+
+
+describe('builder: R47 variant ở properties, palette Cơ bản gọn', () => {
+  it('ẩn variant select/button/table/chart/panel khỏi palette', () => {
+    for (const type of ['lookup', 'tagbox', 'treeSelect',
+      'dataObjectSelect', 'serviceModelSelect', 'actionButton',
+      'createInstanceButton', 'userEventListenerButton',
+      'expressionButton', 'serviceButton', 'queryTable',
+      'gridData', 'dataObjectTable', 'serviceModelTable',
+      'miniChart', 'sidePanel'] as const) {
+      expect(PALETTE_HIDDEN_TYPES).toContain(type);
+      // Type cũ vẫn tạo/render được (legacy definition).
+      expect(createComponent(type, []).type).toBe(type);
+    }
+    // Nâng cao thật chuyển khỏi Cơ bản sang Nâng cao.
+    for (const type of ['richText', 'chatThread',
+      'a11yToolbar'] as const) {
+      expect(isAdvancedPaletteType(type)).toBe(true);
+      expect(basicPaletteItems('form').map((i) => i.type))
+        .not.toContain(type);
+    }
+    // R49 tile Cơ bản 27/29; R54 gộp textarea -> 26/28.
+    expect(basicPaletteItems('form')).toHaveLength(28); // R61 +matrix, R119 +Toolbar
+    expect(basicPaletteItems('page')).toHaveLength(30); // R61 +matrix, R119 +Toolbar
+  });
+  it('áp variant không đổi type gốc, không ghi đè nhãn tự sửa', () => {
+    const select = createComponent('select', []);
+    const lookupPatch = applyVariantPreset(select, 'selectLookup');
+    expect(lookupPatch.type).toBeUndefined();
+    expect(lookupPatch.lookup?.serverSearch).toBe(true);
+    const lookup = { ...select, ...lookupPatch };
+    expect(currentVariantId(lookup)).toBe('selectLookup');
+    expect(effectiveComponentType(lookup)).toBe('lookup');
+    const custom = { ...lookup, label: { vi: 'Tỉnh của tôi', en: 'My province' } };
+    const treePatch = applyVariantPreset(custom, 'selectTree');
+    expect(treePatch.label).toBeUndefined();
+    expect(treePatch.lookup).toBeUndefined();
+    expect(effectiveComponentType({ ...custom, ...treePatch }))
+      .toBe('treeSelect');
+    const button = createComponent('button', []);
+    const create = { ...button,
+      ...applyVariantPreset(button, 'buttonCreateInstance') };
+    expect(create.type).toBe('button');
+    expect(currentVariantId(create)).toBe('buttonCreateInstance');
+    const table = createComponent('datatable', []);
+    const query = { ...table,
+      ...applyVariantPreset(table, 'tableQuery') };
+    expect(effectiveComponentType(query)).toBe('queryTable');
+    const chart = createComponent('chart', []);
+    expect(effectiveComponentType({ ...chart,
+      ...applyVariantPreset(chart, 'chartMini') })).toBe('miniChart');
+    const panel = createComponent('panel', []);
+    expect(effectiveComponentType({ ...panel,
+      ...applyVariantPreset(panel, 'panelSide') })).toBe('sidePanel');
+    expect(variantPresetsFor('select').map((p) => p.id)).toEqual([
+      'selectStatic', 'selectLookup', 'selectDataObject',
+      'selectService', 'selectTree', 'selectTags']);
+  });
+  it('tìm kiếm đồng nghĩa ra control gốc kèm variant đặt sẵn', () => {
+    expect(searchVariantPresets('tra cứu')[0]?.id).toBe('selectLookup');
+    expect(searchVariantPresets('cây')[0]?.id).toBe('selectTree');
+    expect(searchVariantPresets('tạo hồ sơ')[0]?.id)
+      .toBe('buttonCreateInstance');
+    expect(searchVariantPresets('bảng dữ liệu')[0]?.baseType)
+      .toBe('datatable');
+    const found = createPresetComponent(
+      searchVariantPresets('tra cứu')[0].id, []);
+    expect(found.type).toBe('select');
+    expect(found.lookup?.minChars).toBe(1);
+    expect(found.datasource && 'type' in found.datasource
+      ? found.datasource.type : undefined).toBe('static');
+  });
+});
+
+describe('R48 legacy variant migration', () => {
+  it('lookup cũ hiện variant Tra cứu, migrate thành select giữ cấu hình', () => {
+    const legacy = {
+      id: 'f10', type: 'lookup' as const, variable: 'branchLookup',
+      label: { vi: 'Chi nhánh (tra cứu cũ)', en: 'Branch' },
+      lookup: { minChars: 2, serverSearch: true },
+      datasource: { type: 'static' as const, options: [
+        { label: { vi: 'Hà Nội', en: 'Hanoi' }, value: 'ha-noi' }] },
+    };
+    expect(currentVariantId(legacy)).toBe('selectLookup');
+    const patch = migrateLegacyPatch(legacy);
+    expect(patch.type).toBe('select');
+    // Cấu hình/nhãn cũ giữ nguyên: patch không ghi đè lookup/datasource.
+    expect(patch.lookup).toBeUndefined();
+    expect(patch.datasource).toBeUndefined();
+    expect(patch.label).toBeUndefined();
+    const migrated = { ...legacy, ...patch };
+    expect(currentVariantId(migrated)).toBe('selectLookup');
+  });
+  it('variant cũ thiếu cấu hình được điền preset, type gốc không đổi', () => {
+    const legacy = { id: 'b1', type: 'createInstanceButton' as const,
+      label: { vi: 'Tạo', en: 'Create' } };
+    const patch = migrateLegacyPatch(legacy);
+    expect(patch.type).toBe('button');
+    expect(patch.instanceKind).toBe('process');
+    expect(migrateLegacyPatch({
+      id: 's1', type: 'select' as const,
+      label: { vi: 'Chọn', en: 'Select' } })).toEqual({});
+  });
+  it('R93 actionButton có actionKey migrate button không gắn script mẫu', () => {
+    const legacy = { id: 'b2', type: 'actionButton' as const,
+      label: { vi: 'Duyệt', en: 'Approve' },
+      actionKey: 'approve_document' } as never;
+    const patch = migrateLegacyPatch(legacy);
+    expect(patch.type).toBe('button');
+    expect(patch.action).toBeUndefined();
+    expect(patch.expression).toBeUndefined();
+  });
+});
+
+
+describe('R49 control gốc + palette gọn + migrate preset cũ', () => {
+  it('rating/dynamicPanel/calculated tạo mặc định lưu được', () => {
+    const rating = createComponent('rating', []);
+    expect(rating.rating?.max).toBe(5);
+    expect(rating.variable).toBe('rating');
+    const dynamic = createComponent('dynamicPanel', []);
+    expect(dynamic.repeat).toBe(true);
+    expect(dynamic.repeatConfig).toEqual({ minRows: 1, maxRows: 5 });
+    expect(dynamic.components?.map((c) => c.variable))
+      .toEqual(['name', 'quantity']);
+    const calculated = createComponent('calculated', []);
+    expect(calculated.computed).toBe('amount * qty');
+    expect(calculated.readonly).toBe(true);
+    expect(JSON.parse(JSON.stringify(calculated)).computed)
+      .toBe('amount * qty');
+  });
+  it('palette Cơ bản 26/28, variant hiển thị/link ẩn thành Kiểu', () => {
+    const form = basicPaletteItems('form').map((i) => i.type);
+    expect(form).toHaveLength(28); // R61 +matrix, R119 +Toolbar
+    expect(basicPaletteItems('page')).toHaveLength(30); // R61 +matrix, R119 +Toolbar
+    for (const type of ['rating', 'dynamicPanel', 'calculated', 'commandBar']) {
+      expect(form).toContain(type);
+    }
+    for (const type of ['alert', 'badge', 'progress', 'link',
+      'wizard', 'accordion', 'splitter', 'masterDetail', 'cardList',
+      'orgChart', 'blankSpace', 'subform']) {
+      expect(form).not.toContain(type);
+    }
+    expect(searchVariantPresets('cảnh báo')[0]?.id).toBe('displayAlert');
+    expect(searchVariantPresets('liên kết')[0]?.id).toBe('buttonLink');
+    expect(searchVariantPresets('nhóm lặp')[0]?.id).toBe('panelDynamic');
+    const display = createComponent('textDisplay', []);
+    const alert = { ...display,
+      ...applyVariantPreset(display, 'displayAlert') };
+    expect(alert.type).toBe('textDisplay');
+    expect(effectiveComponentType(alert)).toBe('alert');
+  });
+  it('preset cũ masked/currency/password/dateRange migrate gốc', () => {
+    const masked = { id: 'm1', type: 'masked' as const,
+      variable: 'cccd', label: { vi: 'CCCD', en: 'ID' },
+      masked: { mask: '0000 0000 0000' } };
+    expect(migrateLegacyPatch(masked)).toMatchObject({
+      type: 'text', dataPreset: 'cccd' });
+    expect(migrateLegacyPatch({ id: 'c1', type: 'currency' as const,
+      label: { vi: 'Tiền', en: 'Money' },
+      currency: { code: 'VND', decimals: 0 } }))
+      .toMatchObject({ type: 'number', dataPreset: 'currency' });
+    expect(migrateLegacyPatch({ id: 'p1', type: 'password' as const,
+      label: { vi: 'Mật khẩu', en: 'Password' } }))
+      .toMatchObject({ type: 'text', secret: true,
+        dataPreset: 'password' });
+    expect(migrateLegacyPatch({ id: 'd1', type: 'dateRange' as const,
+      label: { vi: 'Khoảng', en: 'Range' }, dateRange: {} }))
+      .toMatchObject({ type: 'date', dataPreset: 'dateRange' });
+    expect(migrateLegacyPatch({ id: 'a1', type: 'alert' as const,
+      label: { vi: 'Cảnh báo', en: 'Alert' }, level: 'warning' as const }))
+      .toMatchObject({ type: 'textDisplay', displayKind: 'alert' });
+  });
+});
+
+describe('R53 serializeComponentsForBackend', () => {
+  it('rating/dynamicPanel/calculated -> type backend nhận, giữ cấu hình', async () => {
+    const { serializeComponentsForBackend } = await import('./schema');
+    const out = serializeComponentsForBackend([
+      { id: 'r', type: 'rating', variable: 'sat', label: 'Đánh giá',
+        rating: { max: 5, showValue: true } },
+      { id: 'd', type: 'dynamicPanel', variable: 'items', label: 'Nhóm lặp',
+        repeat: true, repeatConfig: { minRows: 1, maxRows: 5 },
+        components: [{ id: 'd1', type: 'calculated', variable: 'total',
+          label: 'Thành tiền', computed: 'amount * qty' }] },
+      { id: 'c', type: 'calculated', variable: 'total2', label: 'Tổng',
+        computed: 'amount * qty', readonly: true },
+      { id: 't', type: 'text', variable: 'name', label: 'Tên' },
+    ]);
+    expect(out.map((c) => c.type)).toEqual(
+      ['slider', 'subform', 'textDisplay', 'text']);
+    expect(out[0].rating?.max).toBe(5);
+    expect(out[1].repeat).toBe(true);
+    expect(out[1].components?.[0].type).toBe('textDisplay');
+    expect(out[2].displayKind).toBe('calculated');
+    expect(out[2].computed).toBe('amount * qty');
+  });
+});
+
+describe('R54 deployConfigIssues chặn thiếu cấu hình', () => {
+  it('select Data Object/Service trống bị chặn tiếng Việt, đủ thì qua', () => {
+    const bad = deployConfigIssues([
+      { id: 'b1', type: 'select', variable: 'a',
+        label: { vi: 'Chọn đối tượng', en: 'DO' },
+        datasource: { type: 'dataObject', definitionKey: '' } },
+      { id: 'b2', type: 'select', variable: 'b',
+        label: { vi: 'Chọn dịch vụ', en: 'Svc' },
+        datasource: { type: 'serviceRegistry', serviceKey: '',
+          operationKey: '' } },
+    ] as never);
+    expect(bad).toHaveLength(2);
+    expect(bad[0].message).toContain('chưa chọn đối tượng dữ liệu');
+    expect(bad[1].message).toContain('chưa chọn dịch vụ');
+    expect(deployConfigIssues([
+      { id: 'g1', type: 'select', variable: 'a',
+        label: { vi: 'OK', en: 'OK' },
+        datasource: { type: 'dataObject', definitionKey: 'loan' } },
+    ] as never)).toEqual([]);
+  });
+  it('R59 type cũ typed select/table thiếu key trần cũng bị chặn', () => {
+    const bad = deployConfigIssues([
+      { id: 't1', type: 'dataObjectSelect', variable: 'a',
+        label: { vi: 'Đối tượng cũ', en: 'DO' } },
+      { id: 't2', type: 'serviceModelSelect', variable: 'b',
+        label: { vi: 'Dịch vụ cũ', en: 'Svc' }, serviceKey: 'loan' },
+      { id: 't3', type: 'dataObjectTable', variable: 'c',
+        label: { vi: 'Bảng đối tượng', en: 'T' } },
+      { id: 't4', type: 'select', variable: 'd',
+        label: { vi: 'Dở dang', en: 'Half' }, operationKey: 'list' },
+      { id: 't5', type: 'select', variable: 'e',
+        label: { vi: 'Từ điển', en: 'Dict' },
+        datasource: { type: 'dictionary', dictionaryKey: '',
+          typeName: '' } },
+    ] as never);
+    expect(bad).toHaveLength(5);
+    expect(bad.map((i) => i.componentId))
+      .toEqual(['t1', 't2', 't3', 't4', 't5']);
+    expect(deployConfigIssues([
+      { id: 'g2', type: 'dataObjectSelect', variable: 'a',
+        label: { vi: 'OK', en: 'OK' }, definitionKey: 'loan' },
+      { id: 'g3', type: 'serviceModelSelect', variable: 'b',
+        label: { vi: 'OK', en: 'OK' }, serviceKey: 'loan',
+        operationKey: 'list' },
+    ] as never)).toEqual([]);
+  });
+});
+
+describe('R54 gộp Văn bản/Văn bản dài', () => {
+  it('palette Cơ bản không còn tile textarea, tìm văn bản dài ra preset', () => {
+    expect(basicPaletteItems('form').some((i) => i.type === 'textarea'))
+      .toBe(false);
+    expect(basicPaletteItems('form')).toHaveLength(28); // R61 +matrix, R119 +Toolbar
+    const found = searchVariantPresets('văn bản dài');
+    expect(found.some((p) => p.id === 'textMultiline')).toBe(true);
+  });
+  it('textarea cũ migrate sang text + nhiều dòng, serialize về textarea', () => {
+    const old = { id: 't1', type: 'textarea', variable: 'note',
+      label: { vi: 'Ghi chú', en: 'Note' } } as never;
+    const patch = migrateLegacyPatch(old);
+    expect(patch.type).toBe('text');
+    expect(patch.textConfig?.multiline).toBe(true);
+    const merged = { ...(old as object), ...patch } as never;
+    expect(effectiveComponentType(merged)).toBe('textarea');
+    expect(serializeComponentsForBackend([merged])[0].type)
+      .toBe('textarea');
   });
 });

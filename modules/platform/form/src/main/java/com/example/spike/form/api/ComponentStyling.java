@@ -58,7 +58,9 @@ public final class ComponentStyling {
                 problems.add("style must be an object");
             } else {
                 for (String field : List.of(FormFields.BACKGROUND,
-                        FormFields.BORDER_COLOR, FormFields.TEXT_COLOR)) {
+                        FormFields.BORDER_COLOR, FormFields.TEXT_COLOR,
+                        "hoverBackground", "hoverTextColor",
+                        "hoverBorderColor")) {
                     JsonNode color = style.get(field);
                     if (color != null && !color.isNull()
                             && (!color.isString()
@@ -68,6 +70,39 @@ public final class ComponentStyling {
                 }
                 boundedInt(style, FormFields.BORDER_WIDTH, 0, 8, problems);
                 boundedInt(style, FormFields.BORDER_RADIUS, 0, 32, problems);
+                // R57 style depth: chữ + đệm/lề từng cạnh + bóng/độ mờ.
+                boundedInt(style, "fontSize", 10, 32, problems);
+                for (String field : List.of("paddingTop", "paddingRight",
+                        "paddingBottom", "paddingLeft")) {
+                    boundedInt(style, field, 0, 48, problems);
+                }
+                boundedInt(style, "marginTop", -24, 64, problems);
+                boundedInt(style, "marginBottom", -24, 64, problems);
+                JsonNode fontWeight = style.get("fontWeight");
+                if (fontWeight != null && !fontWeight.isNull()
+                        && (!fontWeight.isIntegralNumber()
+                                || !Set.of(400, 500, 600, 700)
+                                        .contains(fontWeight.asInt()))) {
+                    problems.add("style.fontWeight must be 400, 500, 600 or 700");
+                }
+                JsonNode shadow = style.get("shadow");
+                if (shadow != null && !shadow.isNull()
+                        && (!shadow.isString() || !Set.of("none", "sm", "md")
+                                .contains(shadow.asString()))) {
+                    problems.add("style.shadow must be none, sm or md");
+                }
+                JsonNode opacity = style.get("opacity");
+                if (opacity != null && !opacity.isNull()
+                        && (!opacity.isNumber() || opacity.asDouble() < 0.2
+                                || opacity.asDouble() > 1)) {
+                    problems.add("style.opacity must be between 0.2 and 1");
+                }
+                for (String field : List.of("italic", "underline")) {
+                    JsonNode flag = style.get(field);
+                    if (flag != null && !flag.isNull() && !flag.isBoolean()) {
+                        problems.add("style." + field + " must be boolean");
+                    }
+                }
                 JsonNode align = style.get(FormFields.ALIGN);
                 if (align != null && !align.isNull()
                         && (!align.isString() || !ALIGNS.contains(align.asString()))) {
@@ -82,7 +117,13 @@ public final class ComponentStyling {
                     if (!Set.of(FormFields.BACKGROUND, FormFields.BORDER_COLOR,
                             FormFields.TEXT_COLOR, FormFields.BORDER_WIDTH,
                             FormFields.BORDER_RADIUS, FormFields.ALIGN,
-                            FormFields.STYLE_CLASS).contains(entry.getKey())) {
+                            FormFields.STYLE_CLASS, "fontSize", "fontWeight",
+                            "paddingTop", "paddingRight", "paddingBottom",
+                            "paddingLeft", "marginTop", "marginBottom",
+                            "opacity", "shadow", "italic", "underline",
+                            "hoverBackground", "hoverTextColor",
+                            "hoverBorderColor")
+                                .contains(entry.getKey())) {
                         problems.add("style." + entry.getKey() + " is not supported");
                     }
                 });

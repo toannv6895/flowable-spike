@@ -40,6 +40,14 @@ describe('workspace app hash route', () => {
     expect(parsePageHash('#/a/b/c')).toBeNull();
     expect(parsePageHash('#/tasks/mine')).toBeNull();
     expect(parsePageHash('#/tasks/mine/abc')).toBeNull();
+    // R109 deep-link: '/' cuối + query giữ Page, hash chuẩn hoá.
+    expect(parsePageHash('#/loan/dashboard/'))
+      .toEqual({ appUrl: 'loan', pageUrl: 'dashboard' });
+    expect(parsePageHash('#/loan/dashboard?from=share'))
+      .toEqual({ appUrl: 'loan', pageUrl: 'dashboard' });
+    expect(resolveHashArea('#/loan/dashboard/?x=1'))
+      .toEqual({ area: 'work', hash: '#/loan/dashboard',
+        badLink: false });
   });
 });
 

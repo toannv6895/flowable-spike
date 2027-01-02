@@ -52,6 +52,7 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "group-sort", tier: "advanced", defaultOpen: false, contexts: ["report", "table"] },
   { id: "permissions", tier: "advanced", defaultOpen: false, contexts: ["report"] },
   { id: "report-advanced", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "page-outline", tier: "basic", defaultOpen: true, contexts: ["report"] },
   { id: "style-library", tier: "advanced", defaultOpen: false, contexts: ["report", "leaf"] },
   // Band: the internal good example, kept near one screen.
   { id: "band", tier: "basic", defaultOpen: true, contexts: ["band"] },

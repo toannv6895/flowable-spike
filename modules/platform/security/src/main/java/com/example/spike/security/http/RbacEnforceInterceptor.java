@@ -252,10 +252,19 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             }
             if (path.endsWith("/export")
                     || path.endsWith("/print")) {
+                // R96: xuat/in theo grant EXPORT cua dataset,
+                // khong bat design-write. Nguoi dung Work co
+                // data:record:export (access-forms) qua cong nay;
+                // ReportRenderService van fail-closed theo grant
+                // EXPORT tung dataset + ACL report + tenant, nen
+                // khong co grant EXPORT thi bi chan o service.
+                // Khong bo sung group modeling-write cho request
+                // nay (augmentedGroup null).
                 return new Route(RbacSurface.DESIGN,
                         "report:report:export", designWrite,
-                        "access-modeling-write",
-                        List.of("design:report:export"));
+                        null,
+                        List.of("design:report:export",
+                                "data:record:export"));
             }
             if (path.endsWith("/pageless/rows")) {
                 // Pageless rows: xem du lieu that theo READ
@@ -341,6 +350,23 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         Route extra = extraRoute(path, method, write, user, groups);
         if (extra != null) {
             return extra;
+        }
+        // Ghi định nghĩa Form/Page là việc Design, không phải Work:
+        // access-forms chỉ đủ cho runtime (submit/query-table/files/
+        // đọc định nghĩa để render). POST /api/forms|pages (deploy),
+        // PUT/DELETE /api/forms|pages/{key} và validate định nghĩa
+        // qua cổng DESIGN như /api/design/models — nếu không, mọi
+        // user Work đều sửa/xoá được form/page của tenant (R95).
+        if (isDefinitionWrite(path, method)) {
+            boolean designWrite = RbacSurfaceGate.legacyAllowed(
+                    RbacSurface.DESIGN, true, user, groups);
+            String permission = "DELETE".equals(method)
+                    ? "design:model:delete"
+                    : path.matches("/api/(forms|pages)")
+                            ? "design:model:create"
+                            : "design:model:update";
+            return new Route(RbacSurface.DESIGN, permission,
+                    designWrite, "access-modeling-write");
         }
         if (under(path, "/api/work") || under(path, "/api/forms")
                 || under(path, "/api/pages")) {
@@ -661,6 +687,29 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 RbacSurfaceGate.legacyAllowed(surface, write, user,
                         groups),
                 augmentedGroup);
+    }
+
+    /**
+     * Ghi định nghĩa Form/Page: deploy (POST gốc), cập nhật/xoá
+     * theo key (một segment) và validate định nghĩa. Runtime
+     * sub-path (submit, query-table, files, grid, datasources,
+     * tasks, data...) không khớp nên vẫn ở cổng Work.
+     */
+    static boolean isDefinitionWrite(String path, String method) {
+        if (path == null || method == null) {
+            return false;
+        }
+        if ("POST".equals(method)
+                && (path.equals("/api/forms")
+                        || path.equals("/api/pages"))) {
+            return true;
+        }
+        if (("PUT".equals(method) || "DELETE".equals(method))
+                && path.matches("/api/(forms|pages)/[^/]+")) {
+            return true;
+        }
+        return "POST".equals(method)
+                && path.matches("/api/(forms|pages)/[^/]+/validate");
     }
 
     private static boolean under(String path, String prefix) {

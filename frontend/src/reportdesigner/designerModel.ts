@@ -19,6 +19,7 @@ import {
   printableHeightMm,
   printableWidthMm,
   columnWidthMm,
+  conditionalStylesOf,
   ROTATABLE_TYPES,
   ROTATION_DEGREES,
   PAGE_MM,
@@ -797,7 +798,7 @@ export function addElement(
   def: ReportDefinition,
   bandKey: string,
   element: ReportElement,
-  opts?: { pack?: boolean; implicit?: boolean },
+  opts?: { pack?: boolean; implicit?: boolean; exact?: boolean },
 ): ReportDefinition {
   element = withUniqueKey(def, element);
   const placedBandKey = placementBandKey(
@@ -824,7 +825,7 @@ export function addElement(
         && other.y.value < y + element.height.value);
     let px = element.x.value;
     let py = element.y.value;
-    if (overlaps(px, py) && !opts?.pack) {
+    if (overlaps(px, py) && !opts?.pack && !opts?.exact) {
       // Authored paths (duplicate/paste/template): stack below
       // the overlap, keep x. Palette adds pack (below).
       let moved = true;
@@ -840,7 +841,7 @@ export function addElement(
           }
         }
       }
-    } else if (overlaps(px, py)) {
+    } else if (overlaps(px, py) && !opts?.exact) {
       const maxX = Math.max(0,
         printableWidthMm(def) - element.width.value);
       const xs = [...new Set([0, ...b.elements.map(
@@ -887,11 +888,12 @@ export const PLACEHOLDER_IMAGE_DATA_URI =
  *  already carries a binding and uses addElement directly. */
 export function addPaletteElement(
   def: ReportDefinition, bandKey: string, element: ReportElement,
-  opts?: { implicit?: boolean },
+  opts?: { implicit?: boolean; exact?: boolean },
 ): ReportDefinition {
   const unique = withUniqueKey(def, element);
   const next = addElement(def, bandKey, unique,
-    { pack: true, implicit: opts?.implicit });
+    { pack: !opts?.exact, exact: opts?.exact,
+      implicit: opts?.implicit });
   if (unique.type !== "IMAGE" || unique.expression) return next;
   const placedBand = placementBandKey(
     def, bandKey, unique.type, opts);
@@ -3632,7 +3634,8 @@ function elementIsLiteral(element: ReportElement): boolean {
   if (LITERAL_DATA_BOUND.has(element.type)) return false;
   if (expressionUsesField(element.expression)
       || expressionUsesField(element.printWhen)
-      || expressionUsesField(element.conditionalStyle?.expression)) {
+      || conditionalStylesOf(element).some((rule) =>
+        expressionUsesField(rule.expression))) {
     return false;
   }
   if (element.text && placeholderFields(element.text).length > 0) {

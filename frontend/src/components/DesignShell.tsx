@@ -58,7 +58,7 @@ import {
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
   FileTextOutlined, SnippetsOutlined, NumberOutlined,
   InfoCircleOutlined, BarChartOutlined, BellOutlined, SwapOutlined,
-  UserOutlined, ExperimentOutlined,
+  UserOutlined, ExperimentOutlined, ShareAltOutlined, ToolOutlined,
   DownloadOutlined, UploadOutlined, StopOutlined, FilePdfOutlined,
 } from '@ant-design/icons';
 import {
@@ -78,8 +78,20 @@ import {
   WhereUsedHit,
 } from './whereUsed';
 import { isNotFound, modelingApi, ModelingType } from '../api/modeling';
+import { recordBuilderApi } from '../api/recordBuilder';
 import { resolveLabel } from '../formspike/schema';
 import { WorkspaceAppSettings } from './workspaceapp/WorkspaceAppSettings';
+import {
+  APP_TEMPLATES, templateCustomerFormDefinition, templateFormDefinition,
+  templateKeys,
+  templatePageDefinition, templateRecordTypeDefinitions,
+  templateReportDefinition, templateShell,
+  type AppTemplateKind,
+} from './appTemplateLogic';
+import { workspaceAppApi } from './workspaceapp/api';
+import {
+  deriveLegacyLayout, projectPages,
+} from './workspaceapp/shellLogic';
 import { CanonicalIcon } from '../icons';
 import { ModelExplorer } from './ModelExplorer';
 import { GovernancePanel } from './GovernancePanel';
@@ -417,6 +429,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
   const [scopeKey, setScopeKey] = useState('');
   const [scopeName, setScopeName] = useState('');
   const [scopeBusy, setScopeBusy] = useState(false);
+  const [appTemplate, setAppTemplate] = useState<AppTemplateKind>('blank');
   const [newType, setNewType] = useState<ModelType>('form');
   const [newKey, setNewKey] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
@@ -727,11 +740,16 @@ export function DesignShell({ identity, utility, onUtilityChange,
   );
 
   const visibleModels = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    // R109: tim khong dau (Ho so ~ hồ sơ), khop ca key/nguoi sua.
+    const fold = (v: string) => v.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D').toLowerCase();
+    const needle = fold(query.trim());
     return models.filter((m) =>
       (typeFilter === 'all' || m.type === typeFilter)
-      && (!needle || m.key.toLowerCase().includes(needle)
-        || m.name.toLowerCase().includes(needle)));
+      && (!needle || fold(m.key).includes(needle)
+        || fold(m.name).includes(needle)
+        || fold(m.updatedBy ?? '').includes(needle)));
   }, [models, typeFilter, query]);
 
   const recentModels = useMemo(() => [...models]
@@ -800,6 +818,70 @@ export function DesignShell({ identity, utility, onUtilityChange,
           { key, name, workspaceKey });
         setApps((list) => [...list, created]);
         setAppKey(created.key);
+        {
+          // R108: mọi template (kể cả Trống) seed Page + Form action +
+          // Report action đúng model R107, trường/preset theo loại.
+          const spec = APP_TEMPLATES[appTemplate];
+          const keys = templateKeys(key);
+          const seed: [ModelType, string, string][] = [
+            ['page', keys.pageKey, `${name} — ${spec.pageVi}`],
+            ['form', keys.formKey, `${name} — ${spec.formVi}`],
+            ['report', keys.reportKey, `${name} — ${spec.reportVi}`],
+          ];
+          for (const [type, mKey, mName] of seed) {
+            try {
+              await designApi.createModel(identity, {
+                key: mKey, name: mName, type, workspaceKey,
+                appKey: created.key,
+              });
+            } catch { /* mẫu là best-effort, app vẫn tạo được */ }
+          }
+          try {
+            // R112: loại bản ghi của app trước — bảng Page + dataset
+            // Report gắn vào đây; lỗi (đã tồn tại/thiếu quyền) thì
+            // Page vẫn seed, bảng hiện trạng thái lỗi có thử lại.
+            try {
+              for (const def of templateRecordTypeDefinitions(
+                spec, key, name)) {
+                await recordBuilderApi.createTypeDraft(
+                  identity, def as never);
+                await recordBuilderApi.publishType(
+                  identity, (def as { typeKey: string }).typeKey);
+              }
+            } catch { /* loại bản ghi best-effort */ }
+            await workApi.deployFormDefinition(identity,
+              templateFormDefinition(spec, keys.formKey, name,
+                keys.reportKey) as never);
+            if (spec.kind === 'invoice') {
+              await workApi.deployFormDefinition(identity,
+                templateCustomerFormDefinition(
+                  keys.customerFormKey, name) as never);
+            }
+            await workApi.deployPageDefinition(identity,
+              templatePageDefinition(spec, keys.pageKey, keys.formKey,
+                keys.reportKey, name, keys.recordTypeKey) as never);
+            const reportModel = await designApi.getModel(
+              identity, keys.reportKey, 'report');
+            await designApi.saveModelContent(identity, reportModel,
+              JSON.stringify(templateReportDefinition(
+                spec, keys.reportKey, name, keys.recordTypeKey)),
+              reportModel.version);
+          } catch { /* definition mẫu best-effort */ }
+          try {
+            // Gieo vỏ: menu chỉ Page + preset hệ thống mặc định.
+            const shell = templateShell(spec, name, keys.pageKey);
+            const cfg = await workspaceAppApi.getConfig(
+              identity, created.key);
+            await workspaceAppApi.saveConfig(identity, created.key, {
+              ...cfg, enabled: true, appName: name,
+              pages: projectPages(shell),
+              layout: deriveLegacyLayout(
+                { ...cfg.layout, preset: 'left' }, shell),
+              expectedVersion: cfg.version,
+            });
+          } catch { /* shell designer tự seed khi mở lần đầu */ }
+          setAppTemplate('blank');
+        }
         await reloadModels(workspaceKey, created.key);
         toastSuccess(`Application ${created.name}`);
       }
@@ -810,6 +892,76 @@ export function DesignShell({ identity, utility, onUtilityChange,
     } finally { setScopeBusy(false); }
   };
 
+  const shareApp = async (a: DesignApp) => {
+    const url = `${window.location.origin}${window.location.pathname}#/design/app/${a.workspaceKey}/${a.key}`;
+    try { await navigator.clipboard.writeText(url); toastSuccess(tr('design.linkCopied')); }
+    catch { toastWarning(url); }
+  };
+  // R108 app card: version/publish/rollback nối API package sẵn có.
+  const [cardPackages, setCardPackages] = useState<
+    Record<string, AppPackageInfo | null>>({});
+  useEffect(() => {
+    let cancelled = false;
+    apps.slice(0, 9).forEach((a) => {
+      designApi.getAppPackage(identity, a.key, a.workspaceKey)
+        .then((info) => {
+          if (!cancelled) {
+            setCardPackages((m) => ({ ...m, [a.key]: info }));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCardPackages((m) => ({ ...m, [a.key]: null }));
+          }
+        });
+    });
+    return () => { cancelled = true; };
+    // Chỉ nạp lại khi danh sách app đổi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, apps.map((a) => a.key).join(',')]);
+  const refreshCardPackage = async (a: DesignApp) => {
+    const info = await designApi.getAppPackage(
+      identity, a.key, a.workspaceKey).catch(() => null);
+    setCardPackages((m) => ({ ...m, [a.key]: info }));
+  };
+  const publishApp = async (a: DesignApp) => {
+    try {
+      const result = await designApi.deployAppPackage(
+        identity, a.key, a.workspaceKey);
+      toastSuccess(tr('design.appPackageDeployedV',
+        [result.packageVersion]));
+      await refreshCardPackage(a);
+    } catch (e) { toastApiError(e); }
+  };
+  const rollbackCardApp = async (a: DesignApp) => {
+    try {
+      const result = await designApi.rollbackAppPackage(
+        identity, a.key, a.workspaceKey);
+      toastSuccess(tr('design.appPackageRolledBackToV', [
+        (result as { sourceVersion?: number }).sourceVersion
+          ?? result.packageVersion]));
+      await refreshCardPackage(a);
+    } catch (e) { toastApiError(e); }
+  };
+  const appThumb = (a: DesignApp) => {
+    let h = 0; for (const c of a.key) h = (h * 31 + c.charCodeAt(0)) % 360;
+    const count = appModelCounts?.workspaceKey === a.workspaceKey
+      ? appModelCounts.counts[a.key] : undefined;
+    return (
+      <span className="design-app-thumb" aria-hidden
+        style={{ ['--thumb-hue' as string]: h }}>
+        <i className="thumb-bar">
+          <em>{a.name.trim().charAt(0).toUpperCase() || 'A'}</em>
+          <u>{a.name}</u><s /><s />
+        </i>
+        <i className="thumb-side"><s className="on" /><s /><s /><s /></i>
+        <i className="thumb-line w70" /><i className="thumb-line w50" />
+        <i className="thumb-cards"><s /><s /><s /></i>
+        {count !== undefined && (
+          <b>{count} model</b>)}
+      </span>
+    );
+  };
   const selectApp = async (key: string, wsKey = workspaceKey) => {
     setWorkspaceKey(wsKey);
     setAppKey(key);
@@ -1021,15 +1173,85 @@ export function DesignShell({ identity, utility, onUtilityChange,
               {/* Tenant rỗng: bước 1 ở khối Bắt đầu là lối vào duy
                   nhất của "tạo workspace" — không lặp nút ở đầu trang. */}
               {canDesign && (loading || workspaces.length > 0 || apps.length > 0) && (
-              <Btn variant="primary"
-                onClick={() => {
-                  setScreen('scope');
-                  setCreatingScope('workspace');
-                  setScopeKey(''); setScopeName('');
-                }}>
-                <PlusOutlined aria-hidden /> {tr('design.workspace')}
-              </Btn>
+              <span className="row design-home-actions">
+                <Btn variant="primary" disabled={workspaces.length === 0}
+                  onClick={() => {
+                    setScreen('scope'); setCreatingScope('app');
+                    setAppTemplate('blank'); setScopeKey(''); setScopeName('');
+                  }}>
+                  <PlusOutlined aria-hidden /> {tr('design.application')}
+                </Btn>
+                <Btn variant="secondary" disabled={workspaces.length === 0}
+                  onClick={() => {
+                    setScreen('scope'); setCreatingScope('app');
+                    setAppTemplate('loan'); setScopeKey(''); setScopeName('');
+                  }}>
+                  <SnippetsOutlined aria-hidden /> {tr('design.fromTemplate')}
+                </Btn>
+                <Btn variant="ghost"
+                  onClick={() => {
+                    setScreen('scope'); setCreatingScope('workspace');
+                    setScopeKey(''); setScopeName('');
+                  }}>
+                  <PlusOutlined aria-hidden /> {tr('design.workspace')}
+                </Btn>
+              </span>
               )}
+            </div>
+            {apps.length > 0 && (
+              <section aria-label={tr('design.application')}>
+                <div className="design-empty-label">
+                  <LayoutOutlined aria-hidden /> {tr('design.application')}
+                  <span className="muted">{apps.length}</span>
+                </div>
+                <div className="design-app-cards">
+                  {apps.slice(0, 9).map((a) => (
+                    <div className="design-app-card" key={a.key} data-row="design.appCard">
+                      <Btn variant="ghost" className="design-app-card-main"
+                        title={a.name}
+                        onClick={() => void selectApp(a.key, a.workspaceKey)}>
+                        {appThumb(a)}
+                        <span className="design-recent-main">
+                          <strong title={a.name}>{a.name}</strong>
+                          <span>{workspaceLabel(workspaces.find(
+                            (w) => w.key === a.workspaceKey)?.name
+                            ?? a.workspaceKey)}</span>
+                          <span className="design-app-version"
+                            data-package-version={
+                              cardPackages[a.key]?.currentVersion ?? ''}>
+                            {cardPackages[a.key]?.currentVersion != null
+                              ? `v${cardPackages[a.key]?.currentVersion}`
+                                + (cardPackages[a.key]?.status
+                                  ? ` · ${cardPackages[a.key]?.status}`
+                                  : '')
+                              : cardPackages[a.key] === null
+                                ? '—'
+                                : tr('design.appNotPublished')}
+                          </span>
+                        </span>
+                      </Btn>
+                      <span className="design-app-card-actions">
+                        <DsIconBtn label={tr('design.shareApp')} size="sm"
+                          icon={<ShareAltOutlined aria-hidden />} dataIcon="share"
+                          onClick={() => void shareApp(a)} />
+                        <DsIconBtn label={tr('design.publishApp')} size="sm"
+                          icon={<RocketOutlined aria-hidden />} dataIcon="publish"
+                          onClick={() => void publishApp(a)} />
+                        <DsIconBtn label={tr('design.rollbackAppPackage')}
+                          size="sm"
+                          icon={<RollbackOutlined aria-hidden />}
+                          dataIcon="undo"
+                          disabled={cardPackages[a.key]?.currentVersion
+                            == null}
+                          onClick={() => void rollbackCardApp(a)} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            <div className="design-empty-label design-admin-label">
+              <ToolOutlined aria-hidden /> {tr('design.adminTools')}
             </div>
             <div className="design-home-grid">
               {designViews.includes('models') && (
@@ -1167,35 +1389,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
                     ))}
                   </div>
                 </section>
-                <section className="design-home-panel"
-                  aria-label={tr('design.application')}>
-                  <div className="design-empty-label">
-                    <LayoutOutlined aria-hidden /> {tr('design.application')}
-                    <span className="muted">{apps.length}</span>
-                  </div>
-                  <div className="design-recent-models design-home-list">
-                    {apps.slice(0, 8).map((a) => (
-                      <Btn variant="ghost" key={a.key} data-row="design.app"
-                        title={a.name}
-                        onClick={() => void selectApp(a.key, a.workspaceKey)}>
-                        <span className="design-recent-icon" aria-hidden>
-                          <LayoutOutlined /></span>
-                        <span className="design-recent-main">
-                          <strong title={a.name}>{a.name}</strong>
-                          <span title={workspaces.find(
-                            (w) => w.key === a.workspaceKey)?.name
-                            ?? a.workspaceKey}>{workspaces.find(
-                            (w) => w.key === a.workspaceKey)?.name
-                            ?? a.workspaceKey}</span>
-                        </span>
-                        <RightOutlined aria-hidden />
-                      </Btn>
-                    ))}
-                    {apps.length === 0 && (
-                      <p className="muted">{tr('design.noApplicationsYet')}</p>
-                    )}
-                  </div>
-                </section>
               </div>
             )}
             {!loading && !canDesign && !loadError && workspaces.length === 0 && apps.length === 0 && (
@@ -1295,6 +1488,27 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <p className="muted">{tr('design.noApplicationsYet')}</p>
               )}
             </div>
+            {creatingScope === 'app' && canDesignWrite && (
+              <div className="field design-template-row" role="radiogroup"
+                aria-label={tr('design.startTemplate')}>
+                <span className="muted">{tr('design.startTemplate')}</span>
+                {([['blank','design.templateBlank'],['loan','design.templateLoan'],
+                  ['crm','design.templateCrm'],['ticket','design.templateTicket'],
+                  ['invoice','design.templateInvoice']] as const)
+                  .map(([tpl,labelKey]) => (
+                  <Btn key={tpl} variant="ghost" size="sm" role="radio"
+                    aria-checked={appTemplate === tpl}
+                    className={`design-template-chip${appTemplate === tpl ? ' active' : ''}`}
+                    onClick={() => {
+                      setAppTemplate(tpl);
+                      if (tpl !== 'blank' && !scopeName) {
+                        setScopeName(tr(labelKey));
+                        if (!scopeKey) setScopeKey(tpl + 'App');
+                      }
+                    }}>{tr(labelKey)}</Btn>
+                ))}
+              </div>
+            )}
             {creatingScope && canDesignWrite && (
               <div className="field design-scope-create">
                 <TextField aria-label={creatingScope === 'workspace'
@@ -1495,6 +1709,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
               ))}
             </SelectField>
 
+            <span className="muted" role="status" aria-live="polite"
+              data-testid="design-model-count">
+              {visibleModels.length}/{models.length}
+            </span>
             {visibleModels.length === 0 && models.length > 0 ? (
               <div className="work-empty-state" role="status">
                 <p className="muted">
@@ -1579,14 +1797,14 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 </span>
               </Btn>
             </span>
-            <span className="design-model-tablist" role="tablist"
+            <span className="design-model-tablist" role="group"
               aria-label={tr('design.openModels')}>
             {openTabs.map((model) => (
               <span key={tabId(model)}
                 className={`design-model-tab${selected && tabId(selected) === tabId(model) ? ' active' : ''}`}>
-                <Btn variant="ghost" role="tab" title={model.name}
+                <Btn variant="ghost" title={model.name}
                   aria-label={model.name}
-                  aria-selected={Boolean(selected && tabId(selected) === tabId(model))}
+                  aria-current={Boolean(selected && tabId(selected) === tabId(model)) || undefined}
                   onClick={() => openModel(model)}>
                   <span aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
                   <span className="design-model-tab-name">{model.name}</span>
@@ -2256,6 +2474,7 @@ function PlaceholderEditor({ identity, model }: { identity: Identity; model: Des
  */
 async function createUnderlyingDefinition(
   identity: Identity, type: ModelType, key: string, name: string,
+  templateLinks?: { formKey: string; reportKey: string },
 ): Promise<string | null> {
   try {
     if (type === 'form') {
@@ -2263,10 +2482,17 @@ async function createUnderlyingDefinition(
         key,
         name: { vi: name, en: name },
         expressionSemanticsVersion: 2,
-        components: [{
-          id: 'title', type: 'text', variable: 'title',
-          label: { vi: 'Tiêu đề', en: 'Title' },
-        }],
+        components: [
+          { id: 'heading', type: 'heading', variable: 'heading',
+            label: { vi: name, en: name } },
+          { id: 'customerName', type: 'text', variable: 'customerName',
+            label: { vi: 'Tên khách hàng', en: 'Customer name' },
+            required: true },
+          { id: 'amount', type: 'number', variable: 'amount',
+            label: { vi: 'Số tiền', en: 'Amount' } },
+          { id: 'note', type: 'text', variable: 'note',
+            label: { vi: 'Ghi chú', en: 'Note' } },
+        ],
         outcomes: [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' }, primary: true }],
       } as never);
     } else if (type === 'page') {
@@ -2274,13 +2500,91 @@ async function createUnderlyingDefinition(
         key,
         name: { vi: name, en: name },
         expressionSemanticsVersion: 2,
-        datasource: { type: 'slaDefinitions', url: `/api/pages/${key}/data` },
-        filterField: 'keyword',
-        columns: [
-          { name: 'key', label: tr('common.key'), sortable: true },
-          { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
-        ],
+        // R107: template Page chứa filter + action mở Form/xuất Report
+        // (menu chính là Page; Form/Report không seed ngang menu).
+        // modelType page để không bị convert legacy datatable.
+        ...(templateLinks
+          ? { modelType: 'page', outcomes: [] }
+          : {
+            datasource: { type: 'slaDefinitions', url: `/api/pages/${key}/data` },
+            filterField: 'keyword',
+            columns: [
+              { name: 'key', label: tr('common.key'), sortable: true },
+              { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
+            ],
+          }),
+        ...(templateLinks ? {
+          components: [
+            { id: 'heading', type: 'heading', variable: 'heading',
+              label: { vi: name, en: name } },
+            { id: 'recordId', type: 'text', variable: 'recordId',
+              label: { vi: 'Mã hồ sơ', en: 'Record id' } },
+            { id: 'branch', type: 'text', variable: 'branch',
+              label: { vi: 'Chi nhánh', en: 'Branch' } },
+            { id: 'status', type: 'text', variable: 'status',
+              label: { vi: 'Trạng thái', en: 'Status' } },
+            { id: 'openFormBtn', type: 'button',
+              label: { vi: 'Mở biểu mẫu', en: 'Open form' },
+              actions: [{ kind: 'openForm',
+                formKey: templateLinks.formKey, presentation: 'modal',
+                parameters: { recordId: '{{recordId}}',
+                  branch: '{{branch}}', status: '{{status}}' } }] },
+            { id: 'exportPdfBtn', type: 'button',
+              label: { vi: 'Xuất báo cáo PDF', en: 'Export PDF report' },
+              actions: [{ kind: 'exportReport',
+                reportKey: templateLinks.reportKey, exportFormat: 'PDF',
+                parameters: { recordId: '{{recordId}}',
+                  branch: '{{branch}}', status: '{{status}}' } }] },
+            { id: 'exportXlsxBtn', type: 'button',
+              label: { vi: 'Xuất Excel', en: 'Export Excel' },
+              actions: [{ kind: 'exportReport',
+                reportKey: templateLinks.reportKey, exportFormat: 'XLSX',
+                parameters: { branch: '{{branch}}',
+                  status: '{{status}}' } }] },
+          ],
+        } : {}),
       } as never);
+    } else if (type === 'report') {
+      const mm = (value: number) => ({ value, unit: 'mm' });
+      const definition = {
+        schemaVersion: 1, layout: { version: 2, mode: 'FLOW' },
+        key, name, locale: 'vi-VN',
+        page: { size: 'A4', orientation: 'PORTRAIT',
+          margins: { top: mm(12), right: mm(12), bottom: mm(12), left: mm(12) } },
+        parameters: [],
+        dataset: { sourceType: 'RECORD_TYPE', sourceKey: 'loanApplicationRecord',
+          maxRows: 10000, sort: [],
+          fields: [
+            { key: 'branch', label: 'Chi nhánh', type: 'STRING', sortable: true },
+            { key: 'amount', label: 'Số tiền', type: 'NUMBER', sortable: true },
+          ] },
+        groups: [], variables: [],
+        bands: [
+          { key: 'title', type: 'TITLE', height: mm(14), elements: [
+            { key: 'titleText', type: 'TEXT', text: name,
+              x: mm(0), y: mm(0), width: mm(170), height: mm(10) }] },
+          { key: 'detail', type: 'DETAIL', height: mm(40), elements: [
+            { key: 'tbl', type: 'TABLE', x: mm(0), y: mm(0),
+              width: mm(186), height: mm(38),
+              table: { repeatHeader: true,
+                style: { borderPreset: 'GRID', zebra: true,
+                  headerBackgroundColor: '#0f766e', headerColor: '#ffffff' },
+                columns: [
+                  { key: 'branch', label: 'Chi nhánh', width: mm(90),
+                    field: 'branch' },
+                  { key: 'amount', label: 'Số tiền', width: mm(80),
+                    field: 'amount', format: '#,##0', align: 'RIGHT' },
+                ] } }] },
+          { key: 'pageFooter', type: 'PAGE_FOOTER', height: mm(8), elements: [
+            { key: 'footText', type: 'TEXT', text: 'Trang',
+              x: mm(0), y: mm(1), width: mm(60), height: mm(6) },
+            { key: 'pageNo', type: 'PAGE_NUMBER',
+              x: mm(150), y: mm(1), width: mm(25), height: mm(6) }] },
+        ],
+      };
+      const model = await designApi.getModel(identity, key, 'report');
+      await designApi.saveModelContent(
+        identity, model, JSON.stringify(definition), model.version);
     } else if (type === 'service') {
       const definition = newDefinition(identity.tenant);
       definition.key = key;

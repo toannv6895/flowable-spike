@@ -15,8 +15,10 @@ public final class QueryTypes {
     public static final String SOURCE_DATA_OBJECT = "dataObject";
     /** Rows are running process instances; filters run on their variables. */
     public static final String SOURCE_PROCESS_VARIABLES = "processVariables";
+    /** Rows are Record instances of {@code definitionKey} (tenant-scoped). */
+    public static final String SOURCE_RECORD = "record";
 
-    public static final Set<String> SOURCES = Set.of(SOURCE_DATA_OBJECT, SOURCE_PROCESS_VARIABLES);
+    public static final Set<String> SOURCES = Set.of(SOURCE_DATA_OBJECT, SOURCE_PROCESS_VARIABLES, SOURCE_RECORD);
 
     public static final String OP_EQ = "eq";
     public static final String OP_NE = "ne";

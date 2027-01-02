@@ -61,6 +61,13 @@ public final class WorkspaceAppFields {
     public static final String PAGE_URL = "pageUrl";
     public static final String SHELL = "shell";
     public static final String NAVIGATION_MODE = "navigationMode";
+    public static final String APPEARANCE = "appearance";
+    public static final String APPBAR_STICKY = "appbarSticky";
+    public static final String ACCENT_COLOR = "accentColor";
+    public static final String SIDEBAR_COLLAPSIBLE = "sidebarCollapsible";
+    public static final String SIDEBAR_SHOW_ICONS = "sidebarShowIcons";
+    public static final String SIDEBAR_SHOW_BADGES = "sidebarShowBadges";
+    public static final String SIDEBAR_GROUPED = "sidebarGrouped";
     public static final String VERSION_FIELD = "version";
     public static final String ACTION = "action";
     public static final String KIND = "kind";
@@ -78,6 +85,7 @@ public final class WorkspaceAppFields {
     public static final String BADGE = "badge";
     public static final String ACCESS_GROUPS = "accessGroups";
     public static final String VARIANT = "variant";
+    public static final String LOGO_URL = "logoUrl";
     public static final String CHILDREN = "children";
     public static final String PLACEHOLDERS = "placeholders";
     public static final String PERSONAS = "personas";

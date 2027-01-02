@@ -208,7 +208,10 @@ export const RESERVED_HASH_SEGMENTS = new Set([
 
 /** Parses #/<appUrl>/<pageUrl>; #/work and anything else is the inbox. */
 export function parsePageHash(hash: string): WorkspaceAppRef | null {
-  const match = /^#\/([^/]+)\/([^/]+)$/.exec(hash ?? '');
+  // R109 deep-link: chấp nhận '/' cuối và '?query' (link chia sẻ/
+  // refresh giữ Page); query không thuộc pageUrl.
+  const match = /^#\/([^/?]+)\/([^/?]+)\/?(?:\?[^#]*)?$/
+    .exec(hash ?? '');
   if (!match || RESERVED_HASH_SEGMENTS.has(match[1])) {
     return null;
   }
@@ -245,7 +248,11 @@ export interface HashRoute {
 export function resolveHashArea(hash: string): HashRoute | null {
   const h = hash ?? '';
   if (!h || h === '#' || h === '#/') return null;
-  if (parsePageHash(h)) return { area: 'work', hash: h, badLink: false };
+  const pageRef = parsePageHash(h);
+  if (pageRef) {
+    return { area: 'work',
+      hash: pageHash(pageRef.appUrl, pageRef.pageUrl), badLink: false };
+  }
   if (/^#\/work\/?$/.test(h)) return { area: 'work', hash: WORK_HASH, badLink: false };
   if (/^#\/tasks(\/|$)/.test(h)) {
     const filter = /^#\/tasks\/([^/?]+)/.exec(h)?.[1];
@@ -273,8 +280,8 @@ export function sortApps(apps: WorkspaceAppSummary[]): WorkspaceAppSummary[] {
     .map((app) => ({ ...app, pages: sortPages(app.pages) }));
 }
 
-export function sortPages(pages: WorkspaceAppPageMount[]): WorkspaceAppPageMount[] {
-  return [...pages].sort(
+export function sortPages(pages: WorkspaceAppPageMount[] | null | undefined): WorkspaceAppPageMount[] {
+  return [...(Array.isArray(pages) ? pages : [])].sort(
     (a, b) => a.order - b.order || a.urlSegment.localeCompare(b.urlSegment));
 }
 

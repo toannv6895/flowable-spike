@@ -91,7 +91,14 @@ export type ComponentType =
   // display-only, không vào payload submit.
   | 'allocationPanel'
   // P0 ledger: lịch sử/số dư sổ cái display-only, bind book/account/template.
-  | 'ledgerHistory';
+  | 'ledgerHistory'
+  // R49 control gốc SurveyJS/Appsmith còn thiếu: rating nhập điểm,
+  // dynamicPanel nhóm trường lặp thêm/xoá dòng, calculated biểu thức
+  // chỉ đọc tự tính lại và bind biến kết quả.
+  | 'rating' | 'dynamicPanel' | 'calculated'
+  // R61 matrix nhập liệu hàng×cột kiểu SurveyJS: payload mảng dòng
+  // [{row, <cột>: giá trị}], deploy serialize subform+repeat.
+  | 'matrix';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -126,7 +133,7 @@ export function isDisplayComponent(type: ComponentType): boolean {
  *  panel/tabs/wizard/accordion/modal (biến con phẳng ở cấp form). */
 export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
   'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal', 'masterDetail',
-  'splitter', 'sidePanel',
+  'splitter', 'sidePanel', 'dynamicPanel',
 ];
 
 export function isContainerComponent(type: ComponentType): boolean {
@@ -162,6 +169,59 @@ export interface ComponentStyle {
   borderRadius?: number;
   align?: 'left' | 'center' | 'right';
   styleClass?: StyleClass;
+  /** R57 style depth: chữ + khoảng cách từng cạnh + bóng/độ mờ. */
+  fontSize?: number;
+  fontWeight?: 400 | 500 | 600 | 700;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  marginTop?: number;
+  marginBottom?: number;
+  opacity?: number;
+  shadow?: 'none' | 'sm' | 'md';
+  /** R75 Appli Text B/I/U. */
+  italic?: boolean;
+  underline?: boolean;
+  /** R81 button hover colors (hex, sanitized like base colors). */
+  hoverBackground?: string;
+  hoverTextColor?: string;
+  hoverBorderColor?: string;
+}
+
+/** R57 chart series/axis/legend/format (kiểu Retool/Appsmith). */
+export interface ChartConfig {
+  seriesName?: string;
+  legend?: boolean;
+  legendPosition?: 'top' | 'bottom' | 'right';
+  showValues?: boolean;
+  valueFormat?: 'number' | 'currency' | 'percent' | 'compact';
+  xLabel?: string;
+  yLabel?: string;
+  color?: string;
+}
+
+/** R57 hành động trên từng dòng bảng. */
+export interface TableRowAction {
+  label: string;
+  kind: 'navigation' | 'event' | 'assign';
+  /** navigation: mẫu URL {field}; event: tên sự kiện; assign: biến đích. */
+  target?: string;
+}
+
+/** R57 cấu hình bảng: sort/filter/pagination mặc định + row action. */
+export interface TableConfig {
+  defaultSortField?: string;
+  defaultSortDir?: 'asc' | 'desc';
+  filterMode?: 'toolbar' | 'column' | 'none';
+  paginationMode?: 'pager' | 'infinite' | 'none';
+  rowActions?: TableRowAction[];
+  /** R71 Appsmith/Retool: ô tìm kiếm toolbar (mặc định bật). */
+  searchEnabled?: boolean;
+  /** R71 mật độ dòng. */
+  density?: 'compact' | 'default';
+  /** R123 container dock/height như GridControl Form. */
+  container?: GridContainerConfig;
 }
 
 export interface FormTab {
@@ -178,6 +238,9 @@ export interface FormTab {
   /** Cho đóng tab lúc chạy (chỉ khi tabConfig.type editable-card). */
   closable?: boolean;
   description?: LocalizedText;
+  /** R120 icon cạnh nhãn tab (XAF detail tabs), cùng allowlist
+   *  CommandIcon của Toolbar. */
+  icon?: CommandIcon;
   /** Điều kiện hiện tab (backend tôn trọng khi submit: ẩn = loại biến con). */
   visibleWhen?: Condition;
   /** Bật khi điều kiện đúng; sai thì con chỉ đọc, không bắt required. */
@@ -305,11 +368,24 @@ export const VALIDATION_TYPES: readonly ValidationType[] = [
 /** Hành động của nút/input: script gán biểu thức an toàn (xem
  *  expression.parseAssignments), assign (targetVariable = expression),
  *  service/event/createInstance gọi backend, navigation chuyển trang,
- *  reload tải lại datasource của component đích. Chuỗi actions[] chạy
+ *  reload tải lại datasource của component đích. R107 model ứng dụng:
+ *  menu chính là Page — openForm mở Form từ Page dạng modal/drawer
+ *  (parameters = context record/biến truyền vào), exportReport xuất
+ *  Report từ Page (parameters = filter context). Chuỗi actions[] chạy
  *  tuần tự, dừng khi lỗi. */
 export interface FormAction {
   kind: 'script' | 'service' | 'event' | 'assign' | 'createInstance'
-    | 'navigation' | 'reload';
+    | 'navigation' | 'reload' | 'openForm' | 'exportReport' | 'submit';
+  /** openForm: key định nghĩa Form mở trong modal/drawer. */
+  formKey?: string;
+  /** submit: outcome chạy (mặc định primary), vd saveAndNew. */
+  outcomeValue?: string;
+  /** exportReport: key định nghĩa Report xuất từ Page. */
+  reportKey?: string;
+  /** openForm: cách trình bày (mặc định modal). */
+  presentation?: 'modal' | 'drawer';
+  /** exportReport: định dạng xuất (mặc định PDF, có preview). */
+  exportFormat?: 'PDF' | 'XLSX' | 'DOCX' | 'HTML' | 'CSV';
   script?: string;
   serviceKey?: string;
   operationKey?: string;
@@ -333,13 +409,18 @@ export interface FormAction {
   /** service/event/createInstance: biến -> đường dẫn response
    *  (vd "id", "data.items[0].name"). */
   responseMapping?: Record<string, string>;
+  /** R54 chaining kiểu Appsmith onSuccess/onFailure: chạy sau khi
+   *  action này thành công/thất bại. Có onFailure thì lỗi được coi
+   *  đã xử lý, chuỗi chính chạy tiếp. */
+  onSuccess?: FormAction[];
+  onFailure?: FormAction[];
 }
 
 export type FormActionKind = FormAction['kind'];
 
 export const FORM_ACTION_KINDS: readonly FormActionKind[] = [
   'script', 'assign', 'service', 'event', 'createInstance', 'navigation',
-  'reload',
+  'reload', 'openForm', 'exportReport', 'submit',
 ];
 
 export interface ChartPoint {
@@ -403,6 +484,21 @@ export function resolveLabel(label: LocalizedText | undefined, locale: Locale): 
  *  limit = số gợi ý tối đa. parameters lọc phụ thuộc biến form. */
 export interface AutocompleteFields {
   searchFields?: string[];
+  /** R124 cách khớp chuỗi gõ phía server (debounce + limit/paging):
+   *  contains = LIKE %x% (mặc định, không dùng B-tree index thường,
+   *  bảng lớn cần trigram/full-text), prefix/startsWith = LIKE x%
+   *  (dùng được index), endsWith = LIKE %x, exact = =. */
+  matchMode?: 'contains' | 'prefix' | 'startsWith' | 'endsWith' | 'exact';
+  /** R116 lookup grid (DevExpress/Telerik): cột hiển thị trong
+   *  dropdown listview/grid nhiều cột khi gõ autocomplete. */
+  displayColumns?: { field: string; label: LocalizedText;
+    width?: number; align?: 'left' | 'right' | 'center' }[];
+  /** R125 vị trí popup autocomplete (designer cấu hình): auto neo
+   *  trái-dưới tự lật khi tràn mép; bottomLeft/Right, topLeft/Right
+   *  cố định. popupWidth px, clamp trong viewport. */
+  popupPlacement?: 'auto' | 'bottomLeft' | 'bottomRight'
+    | 'topLeft' | 'topRight';
+  popupWidth?: number;
   fill?: Record<string, string>;
   limit?: number;
   parameters?: Record<string, unknown>;
@@ -411,7 +507,8 @@ export interface AutocompleteFields {
 }
 
 export type Datasource =
-  | { type: 'static'; options: { label: LocalizedText; value: string }[] }
+  | { type: 'static'; options: { label: LocalizedText; value: string }[];
+      matchMode?: AutocompleteFields['matchMode'] }
   | ({ type: 'masterData'; collectionKey: string } & AutocompleteFields)
   | ({ type: 'serviceRegistry'; serviceKey: string; operationKey: string }
       & AutocompleteFields)
@@ -441,7 +538,7 @@ export interface QueryFilter {
 }
 
 export interface FormQuery {
-  source: 'dataObject' | 'processVariables';
+  source: 'dataObject' | 'processVariables' | 'record';
   definitionKey?: string;
   filters: QueryFilter[];
 }
@@ -587,6 +684,14 @@ export interface RecordBinding {
   showTotal?: boolean;
   /** view list: cách chọn dòng. */
   selectable?: RecordSelectable;
+  /** view list: embedded = grid trong Page, Page sở hữu toolbar/title/create. */
+  chrome?: 'full' | 'embedded';
+  hideRowActions?: boolean;
+  /** R119: biến từ khoá do Toolbar của Page sở hữu; grid không hiện
+   *  ô tìm kiếm riêng, lọc theo biến này. */
+  searchVariable?: string;
+  /** R119: ẩn ô tìm kiếm của grid (Toolbar Page đã có search). */
+  hideSearch?: boolean;
   /** view detail: trường hiện theo thứ tự; trống = mọi trường thấy được. */
   fields?: RecordBindingField[];
   /** view detail: view chỉ xem, edit sửa được, create tạo mới. */
@@ -627,9 +732,28 @@ export interface GridColumnConfig {
   variable: string;
   label?: LocalizedText;
   width?: number;
+  /** R126 kiểu UWP/MAUI/DevExpress: fixed px, auto theo nội dung,
+   *  star chia phần còn lại theo tỉ lệ width (mặc định 1). */
+  widthMode?: 'fixed' | 'auto' | 'star';
+  minWidth?: number;
+  maxWidth?: number;
+  resizable?: boolean;
+  pinned?: 'none' | 'left' | 'right';
   align?: 'left' | 'center' | 'right';
   /** Cộng tổng cột ở chân bảng. */
   total?: boolean;
+}
+
+export type GridDirtyIndicatorStyle = 'triangle' | 'dot' | 'none';
+
+export interface GridEditingConfig {
+  bulkEdit?: boolean;
+  fillHandle?: boolean;
+  /** Legacy bật/tắt; dirtyIndicatorStyle ưu tiên hơn khi có. */
+  dirtyIndicator?: boolean;
+  /** Một loại chỉ báo đã sửa duy nhất cho cả ô và dòng. */
+  dirtyIndicatorStyle?: GridDirtyIndicatorStyle;
+  columnResize?: boolean;
 }
 
 export interface GridToolbarButtonConfig {
@@ -660,14 +784,50 @@ export interface GridRowActionsConfig {
 }
 
 /** Grid master-detail trên subform repeat (chứng từ nhiều detail). */
+/** R123 container GridControl kiểu DockPanel UWP/MAUI: designer
+ *  chọn dock + chiều cao cố định/% form-page thay vì grid tự co
+ *  theo nội dung. Áp cả lưới sửa Form lẫn GridControl Page. */
+export interface GridContainerConfig {
+  dock?: 'none' | 'fill' | 'top' | 'bottom' | 'left' | 'right';
+  heightMode?: 'auto' | 'fixed' | 'percent';
+  heightPx?: number;
+  heightPercent?: number;
+  widthPx?: number;
+  widthPercent?: number;
+  minHeightPx?: number;
+  maxHeightPx?: number;
+}
+
+export interface GridStyleConfig {
+  zebra?: boolean;
+  oddRowColor?: string;
+  evenRowColor?: string;
+  headerBackgroundColor?: string;
+  headerColor?: string;
+  density?: 'compact' | 'comfortable';
+  selectedRowColor?: string;
+  hoverRowColor?: string;
+  editingRowColor?: string;
+  selectedCellColor?: string;
+  selectedRowTextColor?: string;
+  selectedBorderWidth?: number;
+  selectedBorderColor?: string;
+  /** Theme kiểu Syncfusion: nền toolbar + màu chỉ báo lọc header. */
+  toolbarBackgroundColor?: string;
+  filterIndicatorColor?: string;
+}
+
 export interface SubformGridConfig {
   display?: 'cards' | 'grid';
+  style?: GridStyleConfig;
+  container?: GridContainerConfig;
   columns?: GridColumnConfig[];
   /** Cho nhập dòng từ CSV/TSV (dán hoặc file). Legacy của toolbar.import. */
   importable?: boolean;
   toolbar?: GridToolbarConfig;
   keyboard?: GridKeyboardConfig;
   rowActions?: GridRowActionsConfig;
+  editing?: GridEditingConfig;
   minRows?: number;
   maxRows?: number;
   /** Binding child record: loại bản ghi detail + trường cha trên
@@ -682,6 +842,12 @@ export interface LookupConfig {
   /** Số ký tự tối thiểu trước khi tìm (mặc định 0 = nạp gợi ý đầu). */
   minChars?: number;
   allowClear?: boolean;
+  /** R47: tìm phía server khi gõ (Appsmith server-side filtering /
+   *  SurveyJS lazy load); tắt = lọc danh sách đã nạp tại client. */
+  serverSearch?: boolean;
+  /** R47: biến trường cha phụ thuộc (tỉnh -> huyện): giá trị cha
+   *  gửi kèm tham số lọc, cha đổi thì nạp lại + xoá giá trị con. */
+  dependsOn?: string;
 }
 
 /** tagbox: chọn nhiều dạng thẻ; allowCustom cho nhập tag ngoài nguồn. */
@@ -1221,7 +1387,10 @@ export interface CalendarConfig {
 export type CommandIcon =
   | 'plus' | 'refresh' | 'search' | 'filter' | 'download' | 'upload'
   | 'print' | 'check' | 'close' | 'edit' | 'delete' | 'more'
-  | 'settings' | 'home' | 'file' | 'menu';
+  | 'settings' | 'home' | 'file' | 'menu'
+  // R120 tab detail XAF: icon mỗi tab (grid/thanh toán/ghi chú/
+  // đính kèm/ngày/khách hàng).
+  | 'grid' | 'card' | 'note' | 'paperclip' | 'calendar' | 'user';
 /** Tông màu badge đếm: mặc định trung tính, đỏ chỉ khi danger
  *  (adopt ngữ nghĩa CounterBadge của Fluent/antd Badge color,
  *  schema riêng là nguồn sự thật, không thêm dependency). */
@@ -1249,6 +1418,9 @@ export interface CommandItem {
   id: string; label: LocalizedText;
   kind?: 'action' | 'menu' | 'toggle' | 'separator' | 'search' | 'filter';
   icon?: CommandIcon; action?: CommandAction;
+  /** R119 Toolbar root: chuỗi FormAction như nút bấm (openForm/
+   *  exportReport/reload/submit...) chạy qua runActions của Page/Form. */
+  actions?: FormAction[];
   primary?: boolean; danger?: boolean; disabled?: boolean;
   disabledReason?: LocalizedText; confirm?: LocalizedText;
   badge?: string; badgeTone?: BadgeTone;
@@ -1259,6 +1431,8 @@ export interface CommandBarConfig {
   variant?: 'toolbar' | 'menu' | 'floating';
   position?: 'top' | 'inline' | 'sticky-top' | 'sticky-bottom';
   items?: CommandItem[]; maxVisible?: number; searchVariable?: string;
+  /** R119: panel bao bọc toolbar (mặc định bật với variant toolbar). */
+  panel?: boolean;
 }
 export interface SidePanelConfig {
   side?: 'left' | 'right';
@@ -1321,6 +1495,55 @@ export interface AllocationPanelConfig {
   matchGroupKey?: string;
 }
 
+export interface CustomExposedProp {
+  key: string;
+  label: LocalizedText;
+  type: 'text' | 'number' | 'boolean';
+  default?: unknown;
+  /** Đích trong block: "<variable>.<property>", property thuộc
+   * label|variable|defaultValue|required|placeholder. */
+  target: string;
+}
+export type MatrixCellType = 'radio' | 'checkbox' | 'text' | 'number' | 'select';
+export interface MatrixRow { key: string; label: LocalizedText }
+export interface MatrixColumn {
+  key: string; label: LocalizedText; cellType: MatrixCellType;
+  required?: boolean;
+  options?: { label: LocalizedText; value: string }[];
+}
+export interface MatrixConfig {
+  rows: MatrixRow[]; columns: MatrixColumn[];
+  /** Mọi hàng phải có ít nhất một ô được chọn/điền. */
+  requireEachRow?: boolean;
+}
+/** Component con sinh từ cột matrix khi serialize deploy: backend
+ * validate từng dòng subform như form thường. */
+export function matrixChildComponents(
+  component: FormComponent,
+): FormComponent[] {
+  const cfg = component.matrixConfig;
+  if (!cfg) return component.components ?? [];
+  const children: FormComponent[] = [{
+    id: `${component.id}-row`, type: 'text', variable: 'row',
+    label: { vi: 'Hàng', en: 'Row' }, required: true, span: 12,
+  }];
+  for (const col of cfg.columns) {
+    const base: FormComponent = {
+      id: `${component.id}-${col.key}`,
+      type: col.cellType === 'number' ? 'number'
+        : col.cellType === 'select' ? 'select'
+        : col.cellType === 'checkbox' ? 'checkbox' : 'text',
+      variable: col.key, label: col.label,
+      required: Boolean(col.required), span: 12,
+    };
+    if (col.cellType === 'select') {
+      base.datasource = { type: 'static', options: (col.options ?? [])
+        .map((o) => ({ label: o.label, value: o.value })) };
+    }
+    children.push(base);
+  }
+  return children;
+}
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -1335,6 +1558,8 @@ export interface FormComponent {
   disabled?: boolean;
   /** Trợ giúp (help) cạnh label; tên lưu trữ cũ của contract. */
   tooltip?: LocalizedText;
+  /** R81 vị trí tooltip khi rê chuột vào icon ?. */
+  tooltipPosition?: 'top' | 'bottom' | 'left' | 'right';
   /** Hướng dẫn (instructions) dưới field, text thuần; tên lưu trữ
    *  cũ của contract FieldWrapper. */
   description?: LocalizedText;
@@ -1349,6 +1574,50 @@ export interface FormComponent {
   /** Vẫn render + giữ giá trị trong form nhưng loại khỏi payload submit. */
   ignored?: boolean;
   placeholder?: LocalizedText;
+  /** R45 preset cấu hình (Robert 10:06/10:07): lối tắt điền hộ
+   *  nhãn/placeholder/mask/validation/format cho primitive
+   *  text/number/select — không phải type mới, mọi giá trị điền
+   *  sẵn sửa tiếp được ở properties. Chỉ ghi preset đã chọn để
+   *  inspector hiện lại; runtime đọc cấu hình thật bên dưới. */
+  dataPreset?: string;
+  /** R46: root của Custom block nhóm chèn từ tab Custom — ngoại lệ
+   *  duy nhất được giữ ranh giới nhóm nhẹ trên canvas; element
+   *  thường không panel bao như runtime phẳng. */
+  customBlock?: boolean;
+  /** R50 Custom declarative: pin block + version đã chèn; exposedProps
+   * là props lộ ra ngoài (SurveyJS ComponentCollection), values là
+   * giá trị user đặt ở inspector block. Page/form cũ giữ version pin,
+   * nâng version là thao tác tường minh. */
+  customBlockRef?: {
+    blockId: string;
+    version: number;
+    category?: 'mine' | 'workspace' | 'prebuilt';
+    exposedProps?: CustomExposedProp[];
+    values?: Record<string, unknown>;
+  };
+  /** R51 code plugin prototype: pin pluginId + version + props đã
+   * đặt ở inspector tự sinh từ propsSchema. Type vẫn là panel để
+   * không phá validator/backend cũ; runtime sandbox iframe. */
+  pluginRef?: {
+    pluginId: string;
+    version: number;
+    props?: Record<string, unknown>;
+  };
+  /** text: che ký tự như mật khẩu (preset password cũ). */
+  secret?: boolean;
+  /** R54 text một/nhiều dòng: Văn bản dài cũ là cấu hình của Văn
+   *  bản (như SurveyJS inputType/Appsmith Input), không type riêng.
+   *  Deploy serialize text+multiline -> textarea backend nhận. */
+  textConfig?: {
+    multiline?: boolean;
+    rows?: number;
+    autoGrow?: boolean;
+    enterSubmits?: boolean;
+    showCount?: boolean;
+    maxLength?: number;
+  };
+  /** number: hiển thị hậu tố % (preset phần trăm). */
+  percent?: boolean;
   datasource?: Datasource | LegacyDatasource;
   /** userPicker: mặc định 'userGroup'. */
   pickerKind?: PickerKind;
@@ -1359,6 +1628,18 @@ export interface FormComponent {
    *  panel label là tiêu đề, biến con phẳng. */
   components?: FormComponent[];
   repeat?: boolean;
+  /** R49 dynamicPanel/subform repeat: giới hạn số dòng nhóm trường. */
+  repeatConfig?: { minRows?: number; maxRows?: number;
+    addLabel?: LocalizedText };
+  /** R49 rating: thang điểm + nửa sao + hiện số cạnh sao. */
+  rating?: { max?: number; allowHalf?: boolean; showValue?: boolean };
+  /** R61 matrix: hàng cố định × cột nhập liệu. Kiểu ô theo cột:
+   * radio/checkbox chọn mức, text/number nhập, select danh sách.
+   * Payload: mảng dòng [{row: key hàng, <key cột>: giá trị}]. */
+  matrixConfig?: MatrixConfig;
+  /** R49 textDisplay Kiểu: chữ/cảnh báo/trạng thái/tiến độ/tính toán.
+   *  Type alert/badge/progress cũ migrate về textDisplay + displayKind. */
+  displayKind?: 'text' | 'alert' | 'badge' | 'progress' | 'calculated';
   /** subform repeat: hiển thị thẻ xếp dọc (mặc định) hay grid
    *  master-detail nhập nhiều dòng detail trong một bảng. Cột suy
    *  từ component con; grid.columns ghi đè nhãn/rộng/căn/tổng. */
@@ -1382,6 +1663,8 @@ export interface FormComponent {
   /** chart: loại biểu đồ + dữ liệu tĩnh. */
   chartType?: 'bar' | 'line' | 'pie';
   data?: ChartPoint[];
+  chartConfig?: ChartConfig;
+  tableConfig?: TableConfig;
   /** image: URL/data URL ảnh; label là alt text. */
   src?: string;
   /** imageGallery: nhiều URL ảnh tĩnh (backend validate cùng items). */
@@ -1523,13 +1806,26 @@ export interface FormComponent {
   /** Button types + modal trigger: variant/size nút (mặc định default/middle). */
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** R115 icon nút toolbar (print/plus/...), cùng allowlist commandBar. */
+  icon?: CommandIcon;
   /** Rule validation cấu hình thêm (pattern/min/max/độ dài/email/url/custom). */
   validations?: ComponentValidation[];
   /** Giá trị mặc định lúc khởi tạo khi chưa có giá trị; chuỗi chứa
    *  {{expr}} là biểu thức ({{expr}} đơn lẻ giữ kiểu kết quả). */
   defaultValue?: unknown;
+  /** R120 date: mặc định hôm nay theo timezone của user lúc mở
+   *  form (chỉ khi chưa có giá trị; defaultValue tĩnh bị bỏ qua
+   *  vì ngày đóng băng trong definition là sai). */
+  defaultToday?: boolean;
   /** Biểu thức an toàn tự tính lại khi biến nguồn đổi; field read-only. */
   computed?: string;
+  /** R48 fx từng property kiểu Appsmith JS toggle / SurveyJS
+   *  visibleIf-requiredIf: biểu thức (không gồm {{}}) cho property
+   *  boolean/số; nhãn/placeholder/mặc định chứa {{expr}} ngay trong
+   *  giá trị. Runtime đánh giá qua resolveTemplateValue. */
+  propertyExpressions?: Partial<Record<
+    'required' | 'visible' | 'enabled' | 'min' | 'max' | 'pageSize',
+    string>>;
   /** Nút: hộp xác nhận trước khi chạy action. */
   confirm?: { title?: LocalizedText; message?: LocalizedText };
   /** Nút/field: chỉ hiện khi user thuộc một trong các group này. */
@@ -1552,6 +1848,12 @@ export interface FormComponent {
   actions?: FormAction[];
   /** Input: hành động khi giá trị đổi (assign/reload/service/event...). */
   onChange?: FormAction[];
+  /** R47 select: hành động khi mở danh sách chọn (Appsmith
+   *  onDropdownOpen). Cùng chuỗi FormAction như onChange. */
+  onOpen?: FormAction[];
+  /** R47 select/lookup: hành động khi gõ tìm (Appsmith
+   *  onFilterUpdate, biến $filterText = chuỗi đang gõ). */
+  onSearch?: FormAction[];
   /** Input: hành động khi rời field (blur). Cùng chuỗi FormAction
    *  như onChange; reload được phép như onChange. */
   onBlur?: FormAction[];
@@ -1640,6 +1942,108 @@ export function layoutOffset(component: FormComponent): number {
   return Math.max(0, Math.min(11, Math.round(offset)));
 }
 
+/**
+ * R53: backend validator chưa nhận type mới rating/dynamicPanel/
+ * calculated (400 invalidComponentType trên backend thật). Khi gửi
+ * deploy/validate, serialize sang type gốc backend nhận, giữ toàn
+ * bộ cấu hình: rating -> slider + rating{}, dynamicPanel -> subform
+ * + repeat/repeatConfig, calculated -> textDisplay +
+ * displayKind/computed. Designer/runtime suy ngược từ cấu hình
+ * (slider+rating render sao, panel+repeat thêm dòng,
+ * textDisplay+calculated tính biểu thức). Bỏ mapping khi backend
+ * nhận type mới (chờ Olivia).
+ */
+export function serializeComponentsForBackend(
+  components: FormComponent[],
+): FormComponent[] {
+  return components.map((component) => {
+    const clone: FormComponent = { ...component };
+    if (clone.type === 'text' && clone.textConfig?.multiline) {
+      clone.type = 'textarea';
+    } else if (clone.type === 'rating') clone.type = 'slider';
+    else if (clone.type === 'dynamicPanel') clone.type = 'subform';
+    else if (clone.type === 'matrix') {
+      // R61: backend chưa nhận type matrix -> subform repeat +
+      // matrixConfig + component con theo cột để validator dòng
+      // kiểm required/kiểu từng ô; runtime suy ngược matrix.
+      clone.type = 'subform';
+      clone.repeat = true;
+      clone.components = matrixChildComponents(clone);
+    }
+    else if (clone.type === 'calculated') {
+      clone.type = 'textDisplay';
+      clone.displayKind = 'calculated';
+    }
+    if (clone.components) {
+      clone.components = serializeComponentsForBackend(clone.components);
+    }
+    return clone;
+  });
+}
+
+/**
+ * R47: type hiệu dụng khi render. Control gốc + cấu hình variant
+ * (chọn ở properties Nguồn dữ liệu/Hành động/Kiểu) render như type
+ * variant cũ tương ứng — select+lookup config = lookup,
+ * datatable+query = queryTable, chart+miniChart = miniChart,
+ * panel+sidePanel = sidePanel. Type variant cũ trong định nghĩa
+ * đã lưu giữ nguyên đường render cũ. Definition không đổi type gốc.
+ */
+export function effectiveComponentType(
+  component: FormComponent,
+): ComponentType {
+  const ds = component.datasource;
+  const dsType = ds && 'type' in ds ? ds.type : undefined;
+  switch (component.type) {
+    case 'text':
+      return component.textConfig?.multiline ? 'textarea' : 'text';
+    case 'select':
+      if (component.treeSelect) return 'treeSelect';
+      if (component.tagbox) return 'tagbox';
+      if (component.lookup) return 'lookup';
+      if (dsType === 'dataObject' || component.definitionKey?.trim()) {
+        return 'dataObjectSelect';
+      }
+      if (dsType === 'serviceRegistry'
+        || (component.serviceKey?.trim()
+          && component.operationKey?.trim())) {
+        return 'serviceModelSelect';
+      }
+      return 'select';
+    case 'datatable':
+      if (component.gridData) return 'gridData';
+      if (dsType === 'serviceRegistry'
+        || (component.serviceKey?.trim()
+          && component.operationKey?.trim())) {
+        return 'serviceModelTable';
+      }
+      if (component.definitionKey?.trim()) return 'dataObjectTable';
+      if (component.query) return 'queryTable';
+      return 'datatable';
+    case 'chart':
+      return component.miniChart ? 'miniChart' : 'chart';
+    case 'subform':
+      return component.matrixConfig ? 'matrix' : 'subform';
+    case 'panel':
+      // R53: dynamicPanel serialize thành panel+repeat khi deploy.
+      if (component.repeat && component.repeatConfig) {
+        return 'dynamicPanel';
+      }
+      return component.sidePanel ? 'sidePanel' : 'panel';
+    case 'textDisplay':
+      // R53: calculated serialize thành textDisplay+displayKind.
+      if (component.displayKind === 'calculated') return 'calculated';
+      return component.displayKind === 'alert' ? 'alert'
+        : component.displayKind === 'badge' ? 'badge'
+          : component.displayKind === 'progress' ? 'progress'
+            : 'textDisplay';
+    case 'button':
+      return component.href ? 'link' : 'button';
+    default:
+      return component.type;
+  }
+}
+
 export interface FormOutcome {
   value: string;
   label: LocalizedText;
@@ -1671,6 +2075,13 @@ export interface FormSchema {
   allowedGroups?: string[];
   components: FormComponent[];
   outcomes: FormOutcome[];
+  /** R100: chuỗi hành động chạy một lần khi mở form/page (Appsmith
+   *  onPageLoad / SurveyJS onAfterRender): gán mặc định, reload
+   *  datasource, gọi service. Sửa ở panel tổng quan designer. */
+  onLoad?: FormAction[];
+  /** Hiển thị lỗi validation khi Lưu: toast popup giữa màn hình
+   *  (mặc định), inline chen hàng, hoặc cả hai. Designer cấu hình. */
+  validationDisplay?: 'toast' | 'inline' | 'both';
   /**
    * Phiên bản ngữ nghĩa biểu thức của định nghĩa (core generic GĐ1):
    * vắng mặt/1 = evaluator v1 cũ (form đang chạy giữ nguyên kết quả),

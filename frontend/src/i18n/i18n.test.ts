@@ -22,7 +22,9 @@ describe('i18n dictionary', () => {
 
   it('key theo module và placeholder {n} khớp hai ngôn ngữ', () => {
     for (const key of Object.keys(messages.vi)) {
-      expect(key, key).toMatch(/^[a-z][A-Za-z]*\.[a-zA-Z0-9_]+$/);
+      // R109: key lồng một cấp hợp lệ cho nhãn động
+      // (reportDesigner.systemField.<field>); vẫn cấm key trần.
+      expect(key, key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z0-9_]+)+$/);
       const placeholders = (text: string) =>
         [...text.matchAll(/\{(\d+)\}/g)].map((m) => m[1]).sort();
       expect(
@@ -45,7 +47,7 @@ describe('i18n dictionary', () => {
 
   it('thuật ngữ chốt VI: Case/Form/Page/Dashboard không còn trong chuỗi hiển thị', () => {
     // Chốt Toàn 2026-12-22: Case=Hồ sơ, Form=Biểu mẫu,
-    // Page=Trang mẫu, Dashboard=Tổng quan. Miễn trừ kỹ thuật:
+    // Page=Trang, Dashboard=Tổng quan. Miễn trừ kỹ thuật:
     // tên phần tử XML cmmn:Case và enum case-instances.
     const exempt = new Set([
       'cmmn.xMLHasNoCmmnCaseCasePlanModel',

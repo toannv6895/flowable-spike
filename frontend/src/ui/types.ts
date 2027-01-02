@@ -20,6 +20,6 @@ export type CanonicalAction =
   | 'drag' | 'expand' | 'compress' | 'warning' | 'info' | 'question'
   | 'print' | 'calendar' | 'user' | 'team' | 'home' | 'logout'
   | 'chevronLeft' | 'chevronRight' | 'chevronDown' | 'chevronUp'
-  | 'external' | 'import' | 'export';
+  | 'external' | 'import' | 'export' | 'share' | 'publish';
 
 export type IconName = CanonicalAction | `domain:${string}`;

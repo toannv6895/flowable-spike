@@ -87,6 +87,24 @@ class ReportDefinitionValidatorTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void tableHideEmptyRowsSchemaAndValidator() {
+        Map<String, Object> def = invoice();
+        Map<String, Object> element = tableElement();
+        Map<String, Object> table = new LinkedHashMap<>(
+                (Map<String, Object>) element.get("table"));
+        table.put("hideEmptyRows", true);
+        element.put("table", table);
+        def.put("bands", List.of(
+                Map.of("key", "detail", "type", "DETAIL",
+                        "height", mm(8), "elements", List.of(element))));
+        assertEquals(List.of(), validator.validate(def));
+
+        table.put("hideEmptyRows", "yes");
+        assertTrue(!validator.validate(def).isEmpty());
+    }
+
+    @Test
     void danglingFieldRefFails() {
         Map<String, Object> def = invoice();
         def.put("variables", List.of(Map.of(

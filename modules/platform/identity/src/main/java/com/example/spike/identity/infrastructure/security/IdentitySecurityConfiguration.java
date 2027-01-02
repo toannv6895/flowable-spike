@@ -156,6 +156,22 @@ public class IdentitySecurityConfiguration {
         http.csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
+                // R96: API-only backend (frontend phuc vu rieng)
+                // nen CSP khoa chat: khong tai nguyen, khong
+                // frame, khong form/base hijack. nosniff +
+                // X-Frame-Options DENY giu mac dinh Spring.
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp
+                                .policyDirectives(
+                                        "default-src 'none'; "
+                                        + "frame-ancestors 'none'; "
+                                        + "base-uri 'none'; "
+                                        + "form-action 'none'"))
+                        .referrerPolicy(referrer -> referrer
+                                .policy(org.springframework.security
+                                        .web.header.writers
+                                        .ReferrerPolicyHeaderWriter
+                                        .ReferrerPolicy.NO_REFERRER)))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         if (!properties.isOidcMode()) {

@@ -1,10 +1,13 @@
 import { t as tr } from '../i18n';
 import {
   Datasource, FormComponent, FormSchema, expressionSemanticsOf,
-  isDisplayComponent, LegacyDatasource, Locale, PageSort, resolveLabel,
+  isDisplayComponent, LegacyDatasource, Locale, matrixChildComponents,
+  PageSort, resolveLabel,
 } from './schema';
 import { evaluateCondition, isEmptyValue } from './wizard';
-import { ExpressionOptions, tryEvaluateExpression } from './expression';
+import {
+  ExpressionOptions, resolveTemplateValue, tryEvaluateExpression,
+} from './expression';
 import { attachmentPayload } from './attachment';
 
 // Adapter thuần cho renderer antd: schema riêng vẫn là nguồn sự thật.
@@ -97,11 +100,25 @@ export function pageSortsParam(sorts: PageSort[] | undefined): string {
     .join(',');
 }
 
+/** R48 fx boolean: biểu thức propertyExpressions thắng giá trị tĩnh;
+ *  lỗi/không xác định -> undefined để rơi về cấu hình thường. */
+export function propertyFxBoolean(
+  c: FormComponent, key: 'required' | 'visible' | 'enabled',
+  values: Values, options?: ExpressionOptions,
+): boolean | undefined {
+  const expr = c.propertyExpressions?.[key]?.trim();
+  if (!expr) return undefined;
+  const resolved = resolveTemplateValue(`{{${expr}}}`, values, options);
+  return typeof resolved === 'boolean' ? resolved : undefined;
+}
+
 export function isVisible(
   c: FormComponent, values: Values, currentUser = '',
   options?: ExpressionOptions,
 ): boolean {
   const scoped = { ...values, __flwCurrentUser: currentUser };
+  const fx = propertyFxBoolean(c, 'visible', scoped, options);
+  if (fx !== undefined) return fx;
   return evaluateCondition(c.visibleWhen, scoped, true, options);
 }
 
@@ -109,6 +126,8 @@ export function isRequired(
   c: FormComponent, values: Values, options?: ExpressionOptions,
 ): boolean {
   if (c.ignored || c.disabled) return false;
+  const fx = propertyFxBoolean(c, 'required', values, options);
+  if (fx !== undefined) return fx;
   if (c.required) return true;
   return c.requiredWhen
     ? evaluateCondition(c.requiredWhen, values, false, options) : false;
@@ -118,6 +137,8 @@ export function isDisabled(
   c: FormComponent, values: Values, options?: ExpressionOptions,
 ): boolean {
   if (c.disabled) return true;
+  const fx = propertyFxBoolean(c, 'enabled', values, options);
+  if (fx !== undefined) return !fx;
   return c.enabledWhen
     ? !evaluateCondition(c.enabledWhen, values, true, options) : false;
 }
@@ -172,7 +193,7 @@ function collectFrom(
       }
       continue;
     }
-    if (c.type === 'subform' && c.variable) {
+    if ((c.type === 'subform' || c.type === 'matrix') && c.variable) {
       const raw = source[c.variable];
       const collectRow = (row: unknown): Values => {
         const rowSource: Values = (row && typeof row === 'object'
@@ -180,7 +201,8 @@ function collectFrom(
         const rowOut: Values = {};
         // Con đọc giá trị từ chính dòng (kể cả container/subform lồng);
         // điều kiện thấy thêm biến ngoài qua conditionScope.
-        collectFrom(c.components ?? [], rowSource, rowOut, currentUser,
+        collectFrom(c.type === 'matrix' ? matrixChildComponents(c)
+          : c.components ?? [], rowSource, rowOut, currentUser,
           { ...conditionScope, ...rowSource }, options);
         return rowOut;
       };
@@ -261,7 +283,8 @@ export const ALL_COMPONENT_TYPES = [
   'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',
   'kanban', 'calendar',
   'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
-  'commandBar', 'sidePanel', 'allocationPanel', 'ledgerHistory',
+  'commandBar', 'sidePanel', 'allocationPanel', 'ledgerHistory', 'rating', 'dynamicPanel',
+  'calculated', 'matrix',
 ] as const;
 
 export function staticOptions(
@@ -376,7 +399,9 @@ export function effectiveDatasource(
   const ds = normalizeDatasource(component.datasource);
   if (ds) return ds;
   if ((component.type === 'dataObjectSelect'
-    || component.type === 'dataObjectTable')
+    || component.type === 'dataObjectTable'
+    || component.type === 'select'
+    || component.type === 'datatable')
     && component.definitionKey?.trim()) {
     return { type: 'dataObject', definitionKey: component.definitionKey.trim() };
   }

@@ -8,7 +8,8 @@ import {
   BarChartOutlined, BellOutlined, CloseOutlined, CopyOutlined,
   DashboardOutlined, DeleteOutlined, FileOutlined, FolderOutlined,
   FormOutlined, HomeOutlined, InboxOutlined, LayoutOutlined,
-  MenuOutlined, MinusOutlined, PlusOutlined, ProfileOutlined,
+  DesktopOutlined, MenuOutlined, MinusOutlined, MobileOutlined,
+  PlusOutlined, ProfileOutlined, TabletOutlined,
   SaveOutlined, SearchOutlined, StarOutlined,
   TeamOutlined, ToolOutlined, UndoOutlined, UserOutlined,
 } from '@ant-design/icons';
@@ -29,13 +30,23 @@ import {
   WORKSPACE_THEMES, workspaceTheme,
 } from './logic';
 import {
-  canDropNav, createNavNode, createShellItem, deriveLegacyLayout,
-  duplicateNode, effectiveShell, findNav, flattenNav, indentNavNode,
-  insertHeaderItem, insertNavNode, labelOf, moveHeaderItem, moveNavNode,
-  outdentNavNode, presetShell, projectPages, removeNode, shiftNode,
-  updateHeaderItem, updateNavNode, validateShell, withNavigationMode,
+  appearanceOf, applyShellTemplatePreset, canDropNav, createNavNode,
+  createShellItem, deriveLegacyLayout, duplicateNode, effectiveShell,
+  findNav, flattenNav, hasAppbarItem, indentNavNode, insertHeaderItem,
+  insertNavNode, labelOf, moveHeaderItem, moveNavNode, outdentNavNode,
+  presetShell, projectPages, publishChecklist, publishIssueLabel,
+  removeNode, seedNavigationIfEmpty,
+  shellTemplatePresetOf, shiftNode, toggleAppbarItem, updateHeaderItem,
+  updateNavNode, validateShell, withAppearance, withNavigationMode,
+  type ShellTemplatePreset,
 } from './shellLogic';
 import { Btn, SelectField, TextField } from '../../ui';
+import { designApi } from '../../api/design';
+import { workApi } from '../../formspike/api';
+import { normalizeUnifiedPageDefinition } from '../../formspike/normalize';
+import { UnifiedPageSchema } from '../../formspike/schema';
+import { AntdFormView } from '../AntdFormView';
+import { PlaceholderPanel } from './WorkspaceAppWork';
 import {
   AccessEditor, accessSummarySentences, accessWarningLabels,
 } from './AccessEditor';
@@ -127,12 +138,78 @@ const TARGET_PALETTE: { kind: NavTargetKind; labelKey: MessageKey }[] = [
   { kind: 'action', labelKey: 'workspaceApp.dTargetAction' },
 ];
 
-function csv(values: string[]): string {
-  return values.join(', ');
+function csv(values: string[] | null | undefined): string {
+  return (Array.isArray(values) ? values : []).join(', ');
 }
 
 function parseCsv(value: string): string[] {
   return [...new Set(value.split(',').map((v) => v.trim()).filter(Boolean))];
+}
+
+
+// R105: preview đích thật trong shell designer — chọn mục menu đã gắn
+// Page/Form/Report thì canvas hiện nội dung thật (không skeleton).
+function TargetPreview(props: {
+  identity: Identity; node: NavNode; locale: 'vi' | 'en';
+}) {
+  const { identity, node, locale } = props;
+  const [pageSchema, setPageSchema] = useState<UnifiedPageSchema | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const kind = node.targetKind ?? '';
+  const targetKey = node.targetKey ?? '';
+  useEffect(() => {
+    if (kind !== 'page' || !targetKey) return undefined;
+    let cancelled = false;
+    setPageSchema(null); setError(null);
+    designApi.getModel(identity, targetKey, 'page')
+      .then(async (model) => {
+        const raw = model.content ? JSON.parse(model.content) : null;
+        let schema = raw ? normalizeUnifiedPageDefinition(raw, targetKey) : null;
+        if (!schema) {
+          // Page seed/template: definition nằm ở runtime API, model
+          // design content có thể rỗng.
+          const definition = await workApi.getPageDefinition(identity, targetKey);
+          schema = normalizeUnifiedPageDefinition(definition, targetKey);
+        }
+        if (cancelled) return;
+        if (!schema) throw new Error('page definition empty');
+        setPageSchema(schema);
+      })
+      .catch((e: unknown) => { if (!cancelled) setError(describeError(e)); });
+    return () => { cancelled = true; };
+  }, [identity, kind, targetKey]);
+  if (!targetKey || node.type !== 'item') return null;
+  if (kind === 'form' || kind === 'report' || kind === 'dashboard') {
+    return (
+      <div className="wa-preview-target" data-target-kind={kind}
+        data-target-key={targetKey}
+        onClick={(e) => e.stopPropagation()}>
+        <PlaceholderPanel identity={identity} locale={locale}
+          destination={{ kind: 'placeholder', label: labelOf(node.label, locale),
+            targetKind: kind, targetKey,
+            targetId: node.targetId ?? undefined,
+            targetVersion: node.targetVersion ?? undefined }}
+          onNavigate={() => undefined} />
+      </div>
+    );
+  }
+  if (kind !== 'page') return null;
+  return (
+    <div className="wa-preview-target" data-target-kind="page"
+      data-target-key={targetKey} onClick={(e) => e.stopPropagation()}>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {!error && !pageSchema && <EditorLoading centered />}
+      {pageSchema && (
+        <AntdFormView identity={identity} schema={pageSchema}
+          locale={locale}
+          handlers={{ onApiError: (m) => toastError(m) }}
+          pageContext={{ temp: {},
+            currentUser: { id: identity.user,
+              groups: identity.groups.split(',').map((g) => g.trim()).filter(Boolean) },
+            route: { appUrl: '', pageUrl: node.path ?? '' } }} />
+      )}
+    </div>
+  );
 }
 
 export function WorkspaceAppSettings(props: {
@@ -153,6 +230,33 @@ export function WorkspaceAppSettings(props: {
   const [groupsAccess, setGroupsAccess] = useState('');
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [logoStatus, setLogoStatus] = useState<string | null>(null);
+  // R113: chia sẻ/xuất bản/phiên bản/môi trường trong app properties.
+  const [packageInfo, setPackageInfo] = useState<{
+    currentVersion: number | null; status?: string;
+    versions: unknown[];
+  } | null>(null);
+  const [packageBusy, setPackageBusy] = useState(false);
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [environment, setEnvironment] = useState<{
+    envKey?: string; displayName?: string; production?: boolean;
+    resolved?: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    designApi.getAppPackage(identity, appKey)
+      .then((info) => { if (!cancelled) setPackageInfo(info); })
+      .catch(() => { if (!cancelled) setPackageInfo(null); });
+    fetch('/api/identity/environment/current',
+      { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => {
+        if (!cancelled && body) setEnvironment(body);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [identity, appKey, open]);
   const [dirty, setDirty] = useState(false);
   const [syncedJson, setSyncedJson] = useState('');
   const [directory, setDirectory] = useState<AccessDirectory>(
@@ -169,6 +273,9 @@ export function WorkspaceAppSettings(props: {
     return () => { cancelled = true; };
   }, [identity, open, locale]);
   const [paletteKind, setPaletteKind] = useState<NavTargetKind>('page');
+  // R108: device preview của shell designer (chỉ xem, không lưu).
+  const [device, setDevice] = useState<'desktop' | 'tablet' | 'mobile'>(
+    'desktop');
   const [dropHint, setDropHint] = useState<string | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
   const historyRef = useRef<ShellLayout[]>([]);
@@ -191,7 +298,7 @@ export function WorkspaceAppSettings(props: {
       .then((loaded) => {
         if (cancelled) return;
         const layout = normalizeWorkspaceLayout(loaded.layout);
-        const pages = sortPages(loaded.pages).map((page) => ({
+        const pages = sortPages(loaded.pages ?? []).map((page) => ({
           ...page,
           access: page.access ? normalizeAccess(page.access)
             : accessFromLegacy([], page.accessPermissions),
@@ -200,13 +307,15 @@ export function WorkspaceAppSettings(props: {
           ...loaded, layout, pages,
           appAccess: loaded.appAccess
             ? normalizeAccess(loaded.appAccess)
-            : accessFromLegacy(loaded.usersAccess, loaded.groupsAccess),
+            : accessFromLegacy(loaded.usersAccess ?? [], loaded.groupsAccess ?? []),
         };
         setConfig(next);
         setSyncedJson(JSON.stringify(next));
-        setShellState(effectiveShell(
+        setShellState(seedNavigationIfEmpty(effectiveShell(
           { ...layout, shell: loaded.layout?.shell ?? null },
-          pages, props.appName || loaded.appName, loaded.icon));
+          pages, props.appName || loaded.appName, loaded.icon),
+        (props.targetModels ?? (props.pageModels ?? [])
+          .map((m) => ({ ...m, type: 'page' as const })))));
         setUsersAccess(csv(loaded.usersAccess));
         setGroupsAccess(csv(loaded.groupsAccess));
       })
@@ -295,6 +404,14 @@ export function WorkspaceAppSettings(props: {
       return node.id;
     }
     if (payload.source === 'palette-target') {
+      // Gắn đích đã có trong menu: chọn mục sẵn có thay vì tạo trùng
+      // (duplicatePageTarget chặn save), preview hiện ngay nội dung.
+      if (payload.model) {
+        const existing = flattenNav(shell.navigation).find(({ node }) =>
+          node.type === 'item' && node.targetKind === payload.kind
+          && node.targetKey === (payload.model!.refKey || payload.model!.key));
+        if (existing) return existing.node.id;
+      }
       const node = createNavNode('item', payload.kind, payload.model);
       if (!payload.model && payload.kind === 'caseList') {
         node.label = { vi: 'Hồ sơ', en: 'Cases' };
@@ -623,6 +740,19 @@ export function WorkspaceAppSettings(props: {
         </span>
         {/* Loại ứng dụng không còn ở UI chính: preset chỉ là mẫu
             khởi tạo khi app chưa có menu (properties của app). */}
+        <span className="wa-device-switch" role="group"
+          aria-label={locale === 'en' ? 'Device preview' : 'Xem theo thiết bị'}>
+          {([
+            ['desktop', <DesktopOutlined aria-hidden key="d" />, 'Desktop'],
+            ['tablet', <TabletOutlined aria-hidden key="t" />, 'Tablet'],
+            ['mobile', <MobileOutlined aria-hidden key="m" />, 'Mobile'],
+          ] as const).map(([value, icon, text]) => (
+            <button key={value} type="button" title={text}
+              aria-label={text} aria-pressed={device === value}
+              className={device === value ? 'active' : ''}
+              onClick={() => setDevice(value)}>{icon}</button>
+          ))}
+        </span>
         <span className="wa-designer-bar-actions">
           <IconBtn label={tr('workspaceApp.dUndo')} onClick={undo}>
             <UndoOutlined aria-hidden />
@@ -682,8 +812,14 @@ export function WorkspaceAppSettings(props: {
               ))}
             </div>
             <h3>{tr('workspaceApp.dGroupTarget')}</h3>
+            <p className="wa-designer-empty">
+              Menu chính chỉ thêm Trang. Biểu mẫu mở bằng hành động
+              “Mở biểu mẫu” trên Trang (modal/drawer), Báo cáo bằng
+              hành động “Xuất báo cáo” (PDF/XLSX).
+            </p>
             <div className="wa-palette-grid">
-              {TARGET_PALETTE.map(({ kind, labelKey }) => (
+              {TARGET_PALETTE.filter(({ kind }) => kind !== 'form'
+                && kind !== 'report').map(({ kind, labelKey }) => (
                 <button key={kind} type="button" draggable
                   className={`wa-palette-item${paletteKind === kind ? ' active' : ''}`}
                   aria-pressed={paletteKind === kind}
@@ -704,6 +840,33 @@ export function WorkspaceAppSettings(props: {
                 </button>
               ))}
             </div>
+            <details className="wa-palette-legacy">
+              <summary>
+                {locale === 'en'
+                  ? 'Legacy menu: Form/Report'
+                  : 'Menu kiểu cũ: Biểu mẫu/Báo cáo'}
+              </summary>
+              <p className="wa-designer-empty">
+                {locale === 'en'
+                  ? 'Still renders, but prefer an action on a Page.'
+                  : 'Vẫn hiển thị, nhưng nên chuyển thành hành động trên Trang.'}
+              </p>
+              <div className="wa-palette-grid">
+                {TARGET_PALETTE.filter(({ kind }) => kind === 'form'
+                  || kind === 'report').map(({ kind, labelKey }) => (
+                  <button key={kind} type="button" draggable
+                    className={`wa-palette-item${paletteKind === kind ? ' active' : ''}`}
+                    aria-pressed={paletteKind === kind}
+                    onDragStart={(e) => startDrag(
+                      e, { source: 'palette-target', kind })}
+                    onDragEnd={endDrag}
+                    onClick={() => setPaletteKind(kind)}>
+                    {nodeIcon(kind === 'report' ? 'report' : 'form')}
+                    <span>{tr(labelKey)} · {locale === 'en' ? 'legacy' : 'cũ'}</span>
+                  </button>
+                ))}
+              </div>
+            </details>
             {(paletteKind === 'page' || paletteKind === 'form'
               || paletteKind === 'report' || paletteKind === 'dashboard') && (
               <div className="wa-palette-detail"
@@ -734,12 +897,16 @@ export function WorkspaceAppSettings(props: {
             )}
           </aside>
 
-          <main className="wa-designer-canvas"
+          <main className={`wa-designer-canvas device-${device}`}
             aria-label={tr('common.preview')}
             onClick={() => setSelection({ area: 'app' })}>
-            <div className="wa-preview" style={{
+            <div className={`wa-preview device-${device}${
+              appearanceOf(shell).sidebarGrouped ? '' : ' ungrouped'}${
+              appearanceOf(shell).sidebarShowIcons ? '' : ' no-icons'}`}
+              data-device={device} style={{
               ['--wa-accent' as string]:
-                workspaceTheme(config.theme).accent,
+                appearanceOf(shell).accentColor
+                ?? workspaceTheme(config.theme).accent,
               ['--wa-menu-bg' as string]:
                 workspaceTheme(config.theme).menuBg,
               ['--wa-header-bg' as string]:
@@ -752,7 +919,7 @@ export function WorkspaceAppSettings(props: {
                 workspaceTheme(config.theme).muted,
             }}>
               <div
-                className={`wa-preview-header${dropHint === 'header' ? ' drop' : ''}`}
+                className={`wa-preview-header${dropHint === 'header' ? ' drop' : ''}${appearanceOf(shell).appbarSticky ? ' sticky' : ''}`}
                 aria-label={tr('workspaceApp.sectionHeader')}
                 onDragOver={(e) => allowDrop(e, 'header')}
                 onDrop={(e) => dropOnHeader(e, shell.header.length)}
@@ -793,9 +960,14 @@ export function WorkspaceAppSettings(props: {
                 {(config.layout.preset === 'left'
                   || config.layout.preset === 'left-top'
                   || config.layout.preset === 'none') && (
-                  <nav className="wa-preview-sidebar"
+                  <nav className={`wa-preview-sidebar${
+                      config.layout.defaultCollapsed
+                      && appearanceOf(shell).sidebarCollapsible
+                        ? ' collapsed' : ''}`}
                     aria-label={tr('workspaceApp.sectionNavigation')}
-                    style={{ width: Math.max(284, config.layout.sidebarWidth) }}
+                    style={{ width: config.layout.defaultCollapsed
+                      && appearanceOf(shell).sidebarCollapsible
+                      ? 64 : Math.max(284, config.layout.sidebarWidth) }}
                     onDragOver={(e) => allowDrop(e, 'nav-root')}
                     onDrop={(e) => dropOnNav(
                       e, null, shell.navigation.length)}
@@ -823,8 +995,7 @@ export function WorkspaceAppSettings(props: {
                     />
                   </nav>
                 )}
-                <section className="wa-preview-content"
-                  aria-hidden={shell.navigationMode !== 'treeButtons'}>
+                <section className="wa-preview-content">
                   <div className="wa-preview-content-title">
                     {selectedNav
                       ? labelOf(selectedNav.label, locale)
@@ -852,6 +1023,10 @@ export function WorkspaceAppSettings(props: {
                           </button>
                         ))}
                     </div>
+                  ) : selectedNav && selectedNav.type === 'item'
+                    && selectedNav.targetKey ? (
+                    <TargetPreview identity={identity} node={selectedNav}
+                      locale={locale} />
                   ) : (
                     <>
                       <div className="wa-skeleton wide" />
@@ -950,7 +1125,11 @@ export function WorkspaceAppSettings(props: {
       case 'logo':
         return (
           <span key={item.id} {...common}>
-            {nodeIcon(item.icon || 'appstore')}
+            {item.logoUrl
+              ? <img className="wa-logo-img" src={item.logoUrl}
+                  alt={labelText || props.appName} />
+              : nodeIcon(item.icon || 'appstore')}
+            {labelText && <strong>{labelText}</strong>}
           </span>
         );
       case 'title':
@@ -1073,17 +1252,28 @@ export function WorkspaceAppSettings(props: {
           <span className="wa-nav-divider" />
         ) : (
           <>
-            <span className="wa-nav-icon">{nodeIcon(node.icon)}</span>
+            {appearanceOf(shell).sidebarShowIcons && (
+              <span className="wa-nav-icon">{nodeIcon(node.icon)}</span>)}
             <span className="wa-nav-label">{labelText}</span>
             {node.type === 'item' && node.targetKind
               && node.targetKind !== 'page' && (
-              <span className="wa-nav-kind">
+              <span className="wa-nav-kind"
+                title={node.targetKind === 'form'
+                  || node.targetKind === 'report'
+                  ? (locale === 'en'
+                    ? 'Legacy menu item — open from a Page action'
+                    : 'Mục menu kiểu cũ — nên mở bằng hành động từ Trang')
+                  : undefined}>
                 {tr(TARGET_PALETTE.find(
                   (t) => t.kind === node.targetKind)?.labelKey
                   ?? 'workspaceApp.dTargetPage')}
+                {(node.targetKind === 'form'
+                  || node.targetKind === 'report')
+                  && ` · ${locale === 'en' ? 'legacy' : 'cũ'}`}
               </span>
             )}
-            {node.badge && <Badge dot size="small" />}
+            {node.badge && appearanceOf(shell).sidebarShowBadges
+              && <Badge dot size="small" />}
             {node.hidden && (
               <span className="wa-nav-hidden"
                 title={tr('workspaceApp.hiddenPage')}>◌</span>
@@ -1273,6 +1463,55 @@ export function WorkspaceAppSettings(props: {
           (label) => patch({ label }))}
         {item.type !== 'divider' && item.type !== 'spacer'
           && iconPicker(item.icon ?? null, (icon) => patch({ icon }))}
+        {item.type === 'logo' && (
+          <div className="field">
+            <label htmlFor="wa-logo-upload">
+              {tr('workspaceApp.dLogoUpload')}
+            </label>
+            {item.logoUrl && (
+              <img className="wa-logo-preview" src={item.logoUrl}
+                alt={props.appName} />
+            )}
+            <input id="wa-logo-upload" type="file"
+              accept="image/png,image/jpeg,image/gif"
+              aria-label={tr('workspaceApp.dLogoUpload')}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const dataUri = String(reader.result);
+                  if (dataUri.length > 700_000) {
+                    setLogoStatus(tr('workspaceApp.dLogoStoredInline'));
+                    return;
+                  }
+                  // R109: lưu backend trước; không nối được thì
+                  // fallback data URI inline + nhãn trạng thái rõ.
+                  workspaceAppApi.uploadLogo(identity, appKey, dataUri)
+                    .then((res) => {
+                      patch({ logoUrl: res.logoUrl });
+                      setLogoStatus(
+                        tr('workspaceApp.dLogoStoredBackend'));
+                    })
+                    .catch(() => {
+                      patch({ logoUrl: dataUri });
+                      setLogoStatus(
+                        tr('workspaceApp.dLogoStoredInline'));
+                    });
+                };
+                reader.readAsDataURL(file);
+              }} />
+            {logoStatus && (
+              <p className="muted" role="status">{logoStatus}</p>
+            )}
+            {item.logoUrl && (
+              <button type="button" className="wa-logo-remove"
+                onClick={() => patch({ logoUrl: null })}>
+                {tr('workspaceApp.dLogoRemove')}
+              </button>
+            )}
+          </div>
+        )}
         {(item.type === 'button' || item.type === 'iconButton') && (
           <>
             <div className="field">
@@ -1538,9 +1777,10 @@ export function WorkspaceAppSettings(props: {
     const patch = (partial: Partial<NavNode>) => setShell(
       updateNavNode(shell, node.id, partial));
     const isContainer = node.type === 'menu' || node.type === 'submenu';
+    // R107: nhóm menu chỉ thêm Trang (Form/Report là action của Page,
+    // legacy thêm qua mục thu gọn ở palette).
     const childTargets = targets.filter(
-      (t) => t.type === 'page' || t.type === 'form'
-        || t.type === 'report' || t.type === 'dashboardComponent');
+      (t) => t.type === 'page' || t.type === 'dashboardComponent');
     return (
       <div className="wa-props-form">
         <h3>{tr(node.type === 'menu' ? 'workspaceApp.dMenu'
@@ -1555,6 +1795,35 @@ export function WorkspaceAppSettings(props: {
           && iconPicker(node.icon ?? null, (icon) => patch({ icon }))}
         {node.type === 'item' && (
           <>
+            {(node.targetKind === 'form' || node.targetKind === 'report') && (
+              <p className="wa-designer-empty" role="note">
+                {locale === 'en'
+                  ? 'Legacy menu item (still renders). Convert: put an '
+                    + (node.targetKind === 'form'
+                      ? '“Open form” action' : '“Export report” action')
+                    + ' on a Page and remove this item.'
+                  : 'Mục menu kiểu cũ (vẫn hiển thị). Chuyển đổi: gắn hành động '
+                    + (node.targetKind === 'form'
+                      ? '“Mở biểu mẫu”' : '“Xuất báo cáo”')
+                    + ' trên một Trang rồi xoá mục này.'}
+              </p>
+            )}
+            {node.targetKind === 'page' && node.path && config && (
+              <div className="field row wa-toggle-row">
+                <button type="button" className="wa-palette-item"
+                  aria-pressed={config.layout.landingPageUrl === node.path}
+                  onClick={() => patchConfig({
+                    layout: normalizeWorkspaceLayout({
+                      ...config.layout, landingPageUrl: node.path,
+                    }),
+                  })}>
+                  {config.layout.landingPageUrl === node.path
+                    ? (locale === 'en' ? '★ Home page' : '★ Trang chủ')
+                    : (locale === 'en'
+                      ? 'Set as home page' : 'Đặt làm trang chủ')}
+                </button>
+              </div>
+            )}
             <div className="field">
               <label htmlFor="wa-nav-kind">
                 {tr('workspaceApp.dTargetKind')}
@@ -1710,154 +1979,477 @@ export function WorkspaceAppSettings(props: {
   function renderAppProps() {
     if (!config || !shell) return null;
     const layout = config.layout;
+    const ap = appearanceOf(shell);
+    const en = locale === 'en';
     const patchLayout = (
       partial: Partial<WorkspaceAppConfig['layout']>,
     ) => patchConfig({
       layout: normalizeWorkspaceLayout({ ...layout, ...partial }),
     });
+    const patchAp = (partial: Parameters<typeof withAppearance>[1]) =>
+      setShell(withAppearance(shell, partial));
     const projected = projectPages(shell);
+    const logoItem = shell.header.find((i) => i.type === 'logo');
+    const titleItem = shell.header.find((i) => i.type === 'title');
+    const toggleRow = (
+      label: string, checked: boolean,
+      onChange: (next: boolean) => void,
+    ) => (
+      <div className="field row wa-toggle-row" key={label}>
+        <Switch aria-label={label} checked={checked}
+          onChange={onChange} />
+        <span>{label}</span>
+      </div>
+    );
+    const appbarToggle = (
+      kind: 'logo' | 'title' | 'search' | 'user' | 'notification',
+      vi: string, enLabel: string,
+    ) => toggleRow(en ? enLabel : vi, hasAppbarItem(shell, kind),
+      (on) => setShell(toggleAppbarItem(shell, kind, on, props.appName)));
     return (
       <div className="wa-props-form">
         <h3>{tr('workspaceApp.sectionApp')}</h3>
-        <div className="field row wa-toggle-row">
-          <Switch aria-label={tr('workspaceApp.enableWorkspaceApp')}
-            checked={config.enabled}
-            onChange={(enabled) => patchConfig({ enabled })} />
-          <span>{config.enabled ? 'On' : 'Off'}</span>
-        </div>
-        <div className="field">
-          <label htmlFor="wa-url">URL</label>
-          <TextField id="wa-url" value={config.urlSegment}
-            onChange={(e) => patchConfig({ urlSegment: e.target.value })} />
-        </div>
-        {iconPicker(config.icon,
-          (icon) => patchConfig({ icon: icon ?? 'appstore' }))}
-        <div className="field">
-          <label htmlFor="wa-theme">{tr('workspaceApp.theme')}</label>
-          <span className="row">
-            <SelectField id="wa-theme"
-              value={workspaceTheme(config.theme).name}
-              onChange={(e) => patchConfig({ theme: e.target.value })}>
-              {WORKSPACE_THEMES.map((theme) => (
-                <option key={theme.name} value={theme.name}>
-                  {theme.name}
-                </option>
-              ))}
-            </SelectField>
-            <span className="wa-theme-swatch" aria-hidden
-              style={{ background: workspaceTheme(config.theme).accent }} />
-          </span>
-        </div>
-        <div className="field">
-          <label htmlFor="wa-layout">{tr('workspaceApp.layout')}</label>
-          <SelectField id="wa-layout" value={layout.preset}
-            onChange={(e) => patchLayout({
-              preset: e.target.value as WorkspaceAppLayoutPreset,
-            })}>
-            <option value="left">{tr('workspaceApp.layoutLeft')}</option>
-            <option value="top">{tr('workspaceApp.layoutTop')}</option>
-            <option value="left-top">{tr('workspaceApp.layoutLeftTop')}</option>
-            <option value="none">{tr('workspaceApp.layoutNone')}</option>
-          </SelectField>
-        </div>
-        <div className="field">
-          <label htmlFor="wa-navigation-mode">
-            {tr('workspaceApp.navigationMode')}
-          </label>
-          <SelectField id="wa-navigation-mode"
-            value={shell.navigationMode ?? 'menu'}
-            onChange={(e) => {
-              const navigationMode = e.target.value as ShellNavigationMode;
-              setShell(withNavigationMode(shell, navigationMode));
-              if (navigationMode === 'treeButtons') {
-                patchLayout({ preset: 'left' });
-              }
-            }}>
-            <option value="menu">
-              {tr('workspaceApp.navigationModeMenu')}
-            </option>
-            <option value="treeButtons">
-              {tr('workspaceApp.navigationModeTreeButtons')}
-            </option>
-          </SelectField>
-        </div>
-        <div className="field">
-          <label htmlFor="wa-sidebar-width">
-            {tr('workspaceApp.sidebarWidth')}
-          </label>
-          <TextField id="wa-sidebar-width" type="number" min={180}
-            max={420} step={4} value={layout.sidebarWidth}
-            onChange={(e) => patchLayout({
-              sidebarWidth: Number(e.target.value) || 232,
-            })} />
-        </div>
-        <div className="field row wa-toggle-row">
-          <Switch aria-label={tr('workspaceApp.defaultCollapsed')}
-            checked={layout.defaultCollapsed}
-            onChange={(defaultCollapsed) => patchLayout(
-              { defaultCollapsed })} />
-          <span>{tr('workspaceApp.defaultCollapsed')}</span>
-        </div>
-        <div className="field">
-          <label htmlFor="wa-landing">{tr('workspaceApp.landingPage')}</label>
-          <SelectField id="wa-landing" value={layout.landingPageUrl ?? ''}
-            onChange={(e) => patchLayout({
-              landingPageUrl: e.target.value || null,
-            })}>
-            <option value="">{tr('workspaceApp.landingFirstPage')}</option>
-            {projected.map((page) => (
-              <option key={page.pageKey} value={page.urlSegment}>
-                {labelOf(page.label, locale) || page.pageKey}
-              </option>
-            ))}
-          </SelectField>
-        </div>
-        <div className="field">
-          <label htmlFor="wa-order">{tr('workspaceApp.order')}</label>
-          <TextField id="wa-order" type="number" value={config.order}
-            onChange={(e) => patchConfig(
-              { order: Number(e.target.value) || 0 })} />
-        </div>
-        <div className="field">
-          <label>{tr('workspaceApp.dTreeButtonSample')}</label>
-          <Btn variant="ghost" size="sm" type="button"
-            onClick={() => {
-              const pages = projectPages(shell);
-              const seeded = pages.length
-                ? presetShell('erp', config.layout, pages,
-                  props.appName, config.icon)
-                : shell;
-              setShell(withNavigationMode(seeded, 'treeButtons'));
-              patchLayout({ preset: 'left', appKind: 'erp' });
-              setSelection({ area: 'app' });
-            }}>
-            {tr('workspaceApp.dApplyTreeButtonSample')}
-          </Btn>
-        </div>
-        {shell.navigation.length === 0 && (
+        <details className="wa-prop-group" open>
+          <summary>{tr('workspaceApp.propGroupGeneral')}</summary>
+          {toggleRow(
+            `${tr('workspaceApp.enableWorkspaceApp')} — ${
+              config.enabled ? tr('workspaceApp.enabledOn')
+                : tr('workspaceApp.enabledOff')}`,
+            config.enabled, (enabled) => patchConfig({ enabled }))}
           <div className="field">
-            <label>{tr('workspaceApp.dPresetAtCreate')}</label>
-            <span className="row" role="group"
-              aria-label={tr('workspaceApp.applyPreset')}>
-              {(['erp', 'case', 'hybrid'] as WorkspaceAppKind[])
-                .map((kind) => (
-                  <Btn key={kind} variant="ghost" size="sm"
-                    onClick={() => applyPreset(kind)}>
-                    {tr(kind === 'erp' ? 'workspaceApp.appKindErp'
-                      : kind === 'case' ? 'workspaceApp.appKindCase'
-                        : 'workspaceApp.appKindHybrid')}
+            <label htmlFor="wa-url">URL</label>
+            <TextField id="wa-url" value={config.urlSegment}
+              onChange={(e) => patchConfig(
+                { urlSegment: e.target.value })} />
+          </div>
+          {iconPicker(config.icon,
+            (icon) => patchConfig({ icon: icon ?? 'appstore' }))}
+        </details>
+        <details className="wa-prop-group" open>
+          <summary>{en ? 'App bar' : 'Thanh ứng dụng'}</summary>
+          {appbarToggle('logo', 'Logo', 'Logo')}
+          {logoItem && (
+            <div className="field">
+              {logoItem.logoUrl && (
+                <img className="wa-logo-preview" src={logoItem.logoUrl}
+                  alt={props.appName} />)}
+              <Btn variant="ghost" size="sm" type="button"
+                onClick={() => setSelection(
+                  { area: 'header', id: logoItem.id })}>
+                {en ? 'Upload logo…' : 'Tải logo lên…'}
+              </Btn>
+            </div>
+          )}
+          {appbarToggle('title', 'Tên ứng dụng', 'App name')}
+          {titleItem && (
+            <div className="field">
+              <label htmlFor="wa-app-name">
+                {en ? 'App name text' : 'Chữ tên ứng dụng'}
+              </label>
+              <TextField id="wa-app-name"
+                value={labelOf(titleItem.label, locale)}
+                onChange={(e) => setShell(updateHeaderItem(
+                  shell, titleItem.id,
+                  { label: { vi: e.target.value, en: e.target.value } }))} />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="wa-theme">{tr('workspaceApp.theme')}</label>
+            <span className="row">
+              <SelectField id="wa-theme"
+                value={workspaceTheme(config.theme).name}
+                onChange={(e) => patchConfig({ theme: e.target.value })}>
+                {WORKSPACE_THEMES.map((theme) => (
+                  <option key={theme.name} value={theme.name}>
+                    {theme.name}
+                  </option>
+                ))}
+              </SelectField>
+              <span className="wa-theme-swatch" aria-hidden
+                style={{ background: ap.accentColor
+                  ?? workspaceTheme(config.theme).accent }} />
+            </span>
+          </div>
+          <div className="field">
+            <label htmlFor="wa-accent">
+              {en ? 'Accent color' : 'Màu nhấn'}
+            </label>
+            <span className="row wa-accent-row">
+              <input id="wa-accent" type="color"
+                value={ap.accentColor
+                  ?? workspaceTheme(config.theme).accent}
+                onChange={(e) => patchAp(
+                  { accentColor: e.target.value })} />
+              <code>{ap.accentColor ?? (en ? 'theme' : 'theo theme')}</code>
+              {ap.accentColor && (
+                <Btn variant="ghost" size="sm" type="button"
+                  onClick={() => patchAp({ accentColor: null })}>
+                  {en ? 'Reset' : 'Đặt lại'}
+                </Btn>)}
+            </span>
+          </div>
+          {toggleRow(en ? 'Sticky app bar' : 'Thanh cố định (sticky)',
+            ap.appbarSticky,
+            (appbarSticky) => patchAp({ appbarSticky }))}
+          {appbarToggle('search', 'Tìm kiếm', 'Search')}
+          {appbarToggle('notification', 'Thông báo', 'Notifications')}
+          {appbarToggle('user', 'Menu người dùng', 'User menu')}
+        </details>
+        <details className="wa-prop-group" open>
+          <summary>{en ? 'Sidebar / menu' : 'Menu điều hướng'}</summary>
+          <div className="field">
+            <label>{en ? 'Position' : 'Vị trí'}</label>
+            <span className="row wa-segmented" role="group"
+              aria-label={en ? 'Menu position' : 'Vị trí menu'}>
+              {([
+                ['left', 'Trái', 'Left'],
+                ['top', 'Trên', 'Top'],
+                ['left-top', 'Trái + trên', 'Left + top'],
+                ['none', 'Ẩn', 'Hidden'],
+              ] as [WorkspaceAppLayoutPreset, string, string][])
+                .map(([preset, vi, enLabel]) => (
+                  <Btn key={preset} size="sm"
+                    variant={layout.preset === preset
+                      ? 'primary' : 'ghost'}
+                    aria-pressed={layout.preset === preset}
+                    onClick={() => patchLayout({ preset })}>
+                    {en ? enLabel : vi}
                   </Btn>
                 ))}
             </span>
           </div>
-        )}
-        <AccessEditor
-          value={config.appAccess ?? accessFromLegacy([], [])}
-          onChange={patchAppAccess}
-          directory={directory}
-          menuPages={menuPages}
-        />
-        {accessSummary(config.appAccess ?? accessFromLegacy([], []))}
+          {toggleRow(en ? 'Collapsible' : 'Cho thu gọn',
+            ap.sidebarCollapsible,
+            (sidebarCollapsible) => patchAp({ sidebarCollapsible }))}
+          {ap.sidebarCollapsible && toggleRow(
+            tr('workspaceApp.defaultCollapsed'), layout.defaultCollapsed,
+            (defaultCollapsed) => patchLayout({ defaultCollapsed }))}
+          <div className="field">
+            <label htmlFor="wa-sidebar-width">
+              {tr('workspaceApp.sidebarWidth')}
+            </label>
+            <TextField id="wa-sidebar-width" type="number" min={180}
+              max={420} step={4} value={layout.sidebarWidth}
+              onChange={(e) => patchLayout({
+                sidebarWidth: Number(e.target.value) || 232,
+              })} />
+          </div>
+          {toggleRow(en ? 'Show icons' : 'Hiện icon',
+            ap.sidebarShowIcons,
+            (sidebarShowIcons) => patchAp({ sidebarShowIcons }))}
+          {toggleRow(en ? 'Show badges' : 'Hiện badge',
+            ap.sidebarShowBadges,
+            (sidebarShowBadges) => patchAp({ sidebarShowBadges }))}
+          {toggleRow(en ? 'Group headings' : 'Tiêu đề nhóm',
+            ap.sidebarGrouped,
+            (sidebarGrouped) => patchAp({ sidebarGrouped }))}
+          <div className="field">
+            <label htmlFor="wa-navigation-mode">
+              {tr('workspaceApp.navigationMode')}
+            </label>
+            <SelectField id="wa-navigation-mode"
+              value={shell.navigationMode ?? 'menu'}
+              onChange={(e) => {
+                const navigationMode = e.target.value as
+                  ShellNavigationMode;
+                setShell(withNavigationMode(shell, navigationMode));
+                if (navigationMode === 'treeButtons') {
+                  patchLayout({ preset: 'left' });
+                }
+              }}>
+              <option value="menu">
+                {tr('workspaceApp.navigationModeMenu')}
+              </option>
+              <option value="treeButtons">
+                {tr('workspaceApp.navigationModeTreeButtons')}
+              </option>
+            </SelectField>
+          </div>
+          <div className="field">
+            <label htmlFor="wa-landing">
+              {tr('workspaceApp.landingPage')}
+            </label>
+            <SelectField id="wa-landing"
+              value={layout.landingPageUrl ?? ''}
+              onChange={(e) => patchLayout({
+                landingPageUrl: e.target.value || null,
+              })}>
+              <option value="">
+                {tr('workspaceApp.landingFirstPage')}
+              </option>
+              {projected.map((page) => (
+                <option key={page.pageKey} value={page.urlSegment}>
+                  {labelOf(page.label, locale) || page.pageKey}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+        </details>
+        <details className="wa-prop-group" open>
+          <summary>
+            {en ? 'Shell template' : 'Mẫu vỏ ứng dụng'}
+          </summary>
+          <div className="field">
+            <span className="row wa-segmented" role="group"
+              aria-label={en
+                ? 'Shell template preset' : 'Mẫu vỏ ứng dụng'}>
+              {([
+                ['appOnly', 'Chỉ ứng dụng', 'App only'],
+                ['appWork', 'App + Work/Task', 'App + Work/Task'],
+                ['workPortal', 'Cổng Work', 'Work portal'],
+              ] as [ShellTemplatePreset, string, string][])
+                .map(([preset, vi, enLabel]) => (
+                  <Btn key={preset} size="sm"
+                    variant={shellTemplatePresetOf(shell) === preset
+                      ? 'primary' : 'ghost'}
+                    aria-pressed={shellTemplatePresetOf(shell) === preset}
+                    onClick={() => setShell(
+                      applyShellTemplatePreset(shell, preset))}>
+                    {en ? enLabel : vi}
+                  </Btn>
+                ))}
+            </span>
+            <p className="wa-designer-empty">
+              {en
+                ? 'System section (Cases/My tasks) is seeded separately '
+                  + 'from the app menu; switching never touches app pages.'
+                : 'Section hệ thống (Hồ sơ/Việc của tôi) gieo riêng khỏi '
+                  + 'menu ứng dụng; đổi mẫu không chạm trang ứng dụng.'}
+            </p>
+          </div>
+          <div className="field">
+            <label htmlFor="wa-order">{tr('workspaceApp.order')}</label>
+            <TextField id="wa-order" type="number" value={config.order}
+              onChange={(e) => patchConfig(
+                { order: Number(e.target.value) || 0 })} />
+          </div>
+          <div className="field">
+            <label>{tr('workspaceApp.dTreeButtonSample')}</label>
+            <Btn variant="ghost" size="sm" type="button"
+              onClick={() => {
+                const pages = projectPages(shell);
+                const seeded = pages.length
+                  ? presetShell('erp', config.layout, pages,
+                    props.appName, config.icon)
+                  : shell;
+                setShell(withNavigationMode(seeded, 'treeButtons'));
+                patchLayout({ preset: 'left', appKind: 'erp' });
+                setSelection({ area: 'app' });
+              }}>
+              {tr('workspaceApp.dApplyTreeButtonSample')}
+            </Btn>
+          </div>
+          {shell.navigation.length === 0 && (
+            <div className="field">
+              <label>{tr('workspaceApp.dPresetAtCreate')}</label>
+              <span className="row" role="group"
+                aria-label={tr('workspaceApp.applyPreset')}>
+                {(['erp', 'case', 'hybrid'] as WorkspaceAppKind[])
+                  .map((kind) => (
+                    <Btn key={kind} variant="ghost" size="sm"
+                      onClick={() => applyPreset(kind)}>
+                      {tr(kind === 'erp' ? 'workspaceApp.appKindErp'
+                        : kind === 'case' ? 'workspaceApp.appKindCase'
+                          : 'workspaceApp.appKindHybrid')}
+                    </Btn>
+                  ))}
+              </span>
+            </div>
+          )}
+        </details>
+        {(() => {
+          const checklist = publishChecklist(shell, {
+            enabled: config.enabled,
+            urlSegment: config.urlSegment,
+            landingPageUrl: layout.landingPageUrl,
+            accessMode: config.appAccess?.mode,
+            accessSubjectCount:
+              config.appAccess?.subjects?.length ?? 0,
+          }, targets);
+          const checklistErrors = checklist.filter(
+            (i) => i.severity === 'error');
+          const landing = layout.landingPageUrl
+            || projected[0]?.urlSegment || '';
+          const runtimeUrl = `${window.location.origin}`
+            + `${window.location.pathname}#/apps/`
+            + `${config.urlSegment}${landing ? `/${landing}` : ''}`;
+          const designUrl = `${window.location.origin}`
+            + `${window.location.pathname}#/design/app/`
+            + `${config.workspaceKey}/${appKey}`;
+          const copyLink = async (url: string) => {
+            try {
+              await navigator.clipboard.writeText(url);
+              setShareStatus(en ? 'Link copied' : 'Đã sao chép link');
+            } catch {
+              setShareStatus(url);
+            }
+          };
+          const runPackage = async (
+            action: 'deploy' | 'rollback') => {
+            if (packageBusy) return;
+            setPackageBusy(true);
+            try {
+              const result = action === 'deploy'
+                ? await designApi.deployAppPackage(
+                  identity, appKey, config.workspaceKey)
+                : await designApi.rollbackAppPackage(
+                  identity, appKey, config.workspaceKey);
+              toastSuccess(en
+                ? `Package v${result.packageVersion}`
+                : `Đã xuất bản gói v${result.packageVersion}`);
+              const info = await designApi.getAppPackage(
+                identity, appKey, config.workspaceKey)
+                .catch(() => null);
+              if (info) setPackageInfo(info);
+            } catch (e) {
+              toastError(describeError(e));
+            } finally {
+              setPackageBusy(false);
+            }
+          };
+          return (
+            <>
+              <details className="wa-prop-group" open>
+                <summary>
+                  {en ? 'Share & publish' : 'Chia sẻ & xuất bản'}
+                </summary>
+                <div className="field">
+                  <label htmlFor="wa-runtime-url">
+                    {en ? 'Runtime link' : 'Link chạy ứng dụng'}
+                  </label>
+                  <span className="row">
+                    <TextField id="wa-runtime-url" readOnly
+                      value={runtimeUrl} />
+                    <Btn variant="ghost" size="sm" type="button"
+                      data-share-runtime
+                      onClick={() => void copyLink(runtimeUrl)}>
+                      {en ? 'Copy' : 'Sao chép'}
+                    </Btn>
+                  </span>
+                </div>
+                <div className="field">
+                  <label htmlFor="wa-design-url">
+                    {en ? 'Design link' : 'Link thiết kế'}
+                  </label>
+                  <span className="row">
+                    <TextField id="wa-design-url" readOnly
+                      value={designUrl} />
+                    <Btn variant="ghost" size="sm" type="button"
+                      data-share-design
+                      onClick={() => void copyLink(designUrl)}>
+                      {en ? 'Copy' : 'Sao chép'}
+                    </Btn>
+                  </span>
+                </div>
+                {shareStatus && (
+                  <p className="muted" role="status">{shareStatus}</p>
+                )}
+                <div className="field" data-publish-checklist>
+                  <label>
+                    {en ? 'Pre-publish checklist'
+                      : 'Kiểm tra trước xuất bản'}
+                  </label>
+                  {checklist.length === 0 ? (
+                    <p className="muted" role="status">
+                      {en ? 'Ready to publish'
+                        : 'Sẵn sàng xuất bản'}
+                    </p>
+                  ) : (
+                    <ul className="wa-checklist">
+                      {checklist.slice(0, 8).map((issue, i) => (
+                        <li key={`${issue.code}-${i}`}
+                          data-severity={issue.severity}>
+                          {issue.severity === 'error' ? '✕ ' : '⚠ '}
+                          {publishIssueLabel(issue.code, en)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {dirty && (
+                    <p className="muted" role="status">
+                      {en
+                        ? 'Unsaved changes — save before publishing'
+                        : 'Có thay đổi chưa lưu — lưu trước khi xuất bản'}
+                    </p>
+                  )}
+                </div>
+                <div className="field">
+                  <label>{en ? 'Version' : 'Phiên bản'}</label>
+                  <p className="muted" role="status" data-package-status>
+                    {packageInfo?.currentVersion != null
+                      ? `v${packageInfo.currentVersion}`
+                        + (packageInfo.status
+                          ? ` · ${packageInfo.status}` : '')
+                        + (packageInfo.versions.length
+                          ? ` · ${packageInfo.versions.length} `
+                            + (en ? 'versions' : 'phiên bản')
+                          : '')
+                      : (en ? 'Not published yet'
+                        : 'Chưa xuất bản')}
+                  </p>
+                  <span className="row">
+                    <Btn variant="primary" size="sm" type="button"
+                      data-publish-app
+                      disabled={packageBusy
+                        || checklistErrors.length > 0}
+                      loading={packageBusy}
+                      onClick={() => void runPackage('deploy')}>
+                      {en ? 'Publish' : 'Xuất bản'}
+                    </Btn>
+                    <Btn variant="ghost" size="sm" type="button"
+                      data-rollback-app
+                      disabled={packageBusy
+                        || packageInfo?.currentVersion == null}
+                      onClick={() => void runPackage('rollback')}>
+                      {en ? 'Rollback' : 'Khôi phục bản trước'}
+                    </Btn>
+                  </span>
+                </div>
+              </details>
+              <details className="wa-prop-group" open>
+                <summary>
+                  {en ? 'Environment & domain'
+                    : 'Môi trường & tên miền'}
+                </summary>
+                <div className="field">
+                  <label>{en ? 'Environment' : 'Môi trường'}</label>
+                  <p className="muted" role="status"
+                    data-environment>
+                    {environment?.resolved
+                      ? `${environment.displayName
+                        || environment.envKey || ''}`
+                        + (environment.production
+                          ? ' · prod' : ' · non-prod')
+                      : (en ? 'Default environment'
+                        : 'Môi trường mặc định')}
+                    {` · ${window.location.host}`}
+                  </p>
+                  <p className="wa-designer-empty">
+                    {en
+                      ? 'The app URL segment above is the app path '
+                        + 'on this environment domain. Custom '
+                        + 'domains are configured per environment '
+                        + 'by an administrator.'
+                      : 'Đoạn URL ứng dụng ở trên là đường dẫn app '
+                        + 'trên tên miền của môi trường này. Tên '
+                        + 'miền riêng cấu hình theo môi trường bởi '
+                        + 'quản trị viên.'}
+                  </p>
+                </div>
+              </details>
+            </>
+          );
+        })()}
+        <details className="wa-prop-group">
+          <summary>{tr('workspaceApp.propGroupAccess')}</summary>
+          <AccessEditor
+            value={config.appAccess ?? accessFromLegacy([], [])}
+            onChange={patchAppAccess}
+            directory={directory}
+            menuPages={menuPages}
+          />
+          {accessSummary(config.appAccess ?? accessFromLegacy([], []))}
+        </details>
         <p className="wa-designer-hint">
           <MinusOutlined aria-hidden /> {tr('workspaceApp.dHint')}
         </p>

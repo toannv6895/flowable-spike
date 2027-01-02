@@ -4,10 +4,12 @@ import {
   Input, Modal, Progress, Rate, Space, Table, Tag, Timeline, Tooltip,
 } from 'antd';
 import {
-  CheckOutlined, CloseOutlined, DeleteOutlined, DownloadOutlined,
-  EditOutlined, EllipsisOutlined, FileOutlined, FilterOutlined,
-  HomeOutlined, MenuOutlined, PlusOutlined, PrinterOutlined,
-  ReloadOutlined, SearchOutlined, SettingOutlined, UploadOutlined,
+  CalendarOutlined, CheckOutlined, CloseOutlined, CreditCardOutlined,
+  DeleteOutlined, DownloadOutlined, EditOutlined, EllipsisOutlined,
+  FileOutlined, FilterOutlined, HomeOutlined, MenuOutlined,
+  PaperClipOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined,
+  SearchOutlined, SettingOutlined, TableOutlined, UploadOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import {
   CommandIcon, CommandItem, FormComponent, Locale, resolveLabel,
@@ -39,6 +41,8 @@ export interface P1SupplementFieldProps {
   onChange?: (value: unknown) => void;
   onSiblingChange?: (patch: Record<string, unknown>) => void;
   onCommand?: (item: CommandItem) => void;
+  /** R119: chạy chuỗi FormAction của nút Toolbar (openForm/...). */
+  onRunActions?: (actions: import('../../formspike/schema').FormAction[]) => void;
 }
 
 export const COMMAND_ICONS: Record<CommandIcon, React.ReactNode> = {
@@ -58,6 +62,12 @@ export const COMMAND_ICONS: Record<CommandIcon, React.ReactNode> = {
   home: <HomeOutlined aria-hidden />,
   file: <FileOutlined aria-hidden />,
   menu: <MenuOutlined aria-hidden />,
+  grid: <TableOutlined aria-hidden />,
+  card: <CreditCardOutlined aria-hidden />,
+  note: <FileOutlined aria-hidden />,
+  paperclip: <PaperClipOutlined aria-hidden />,
+  calendar: <CalendarOutlined aria-hidden />,
+  user: <UserOutlined aria-hidden />,
 };
 
 const FRAME: React.CSSProperties = {
@@ -654,7 +664,9 @@ function CommandBarField(props: P1SupplementFieldProps) {
         setToggled((prev) => prev.includes(item.id)
           ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
       }
-      if (item.action?.kind === 'navigate' && item.action.href) {
+      if (item.actions?.length) {
+        props.onRunActions?.(item.actions);
+      } else if (item.action?.kind === 'navigate' && item.action.href) {
         window.location.hash = item.action.href;
       } else if (item.action?.kind === 'refresh') {
         window.dispatchEvent(new CustomEvent('flw:refresh'));
@@ -734,8 +746,16 @@ function CommandBarField(props: P1SupplementFieldProps) {
     ) : button;
   };
   const menubar = config?.variant === 'menu';
+  // R119 Toolbar root: panel bao bọc, MỘT hàng duy nhất — nút bên
+  // trái, overflow sau nút, ô tìm kiếm dồn phải (DevExpress XAF /
+  // Appsmith Table toolbar). Search không nằm lẫn giữa các nút.
+  const leftItems = visible.filter(
+    (item) => item.kind !== 'search' && item.kind !== 'filter');
+  const searchItems = visible.filter(
+    (item) => item.kind === 'search' || item.kind === 'filter');
+  const panel = config?.panel ?? !menubar;
   return (
-    <div data-testid="p1s-command-bar"
+    <div data-testid="p1s-command-bar" data-toolbar-panel={panel || undefined}
       role={menubar ? 'menubar' : 'toolbar'}
       aria-label={resolveLabel(c.label, locale)}
       onKeyDown={(event) => {
@@ -756,14 +776,18 @@ function CommandBarField(props: P1SupplementFieldProps) {
       style={{
         display: 'flex', gap: 8, flexWrap: 'nowrap', alignItems: 'center',
         width: '100%', boxSizing: 'border-box', minWidth: 0,
-        overflowX: 'auto', padding: '8px 0',
+        overflowX: 'auto',
+        padding: panel ? '8px 10px' : '8px 0',
+        border: panel
+          ? '1px solid var(--ds-frame, #8496a1)' : undefined,
+        borderRadius: panel ? 10 : undefined,
         position: config?.position?.startsWith('sticky')
           ? 'sticky' : undefined,
         top: config?.position === 'sticky-top' ? 0 : undefined,
         bottom: config?.position === 'sticky-bottom' ? 0 : undefined,
         zIndex: 5, background: 'var(--ds-surface)',
       }}>
-      {visible.map(renderItem)}
+      {leftItems.map(renderItem)}
       {overflow.length ? (
         <Dropdown trigger={['click']} menu={{
           items: overflow.map((item) => ({
@@ -780,6 +804,12 @@ function CommandBarField(props: P1SupplementFieldProps) {
             {tr('form.p1sMoreActions')}
           </Button>
         </Dropdown>
+      ) : null}
+      {searchItems.length ? (
+        <span style={{ marginLeft: 'auto', display: 'inline-flex',
+          gap: 8, alignItems: 'center', flex: '0 0 auto' }}>
+          {searchItems.map(renderItem)}
+        </span>
       ) : null}
     </div>
   );

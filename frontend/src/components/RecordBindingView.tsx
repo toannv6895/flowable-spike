@@ -311,7 +311,12 @@ export function RecordBindingView({ identity, component, values, locale,
               onSelectionChange={listConfig.selectionVariable
                 ? (ids) => callbacks?.onSelectionChange?.(component, ids)
                 : undefined}
+              externalKeyword={listConfig.searchVariable
+                ? String(values[listConfig.searchVariable] ?? '')
+                : undefined}
               reloadKey={(reloadKey ?? 0) + excelReload}
+              onChanged={() =>
+                callbacks?.onRecordSaved?.(component, '')}
               onOpenRecord={(openType, openId) =>
                 setOpened({ typeKey: openType, recordId: openId })} />
             <Drawer open={excelOpen !== null}

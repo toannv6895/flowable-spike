@@ -26,6 +26,9 @@ export interface RecordFieldDef {
   sensitive: boolean;
   movement: unknown;
   rollup: unknown;
+  pattern?: string | null;
+  minValue?: string | null;
+  maxValue?: string | null;
 }
 
 export interface RecordTypeDef {
