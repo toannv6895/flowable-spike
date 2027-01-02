@@ -72,7 +72,7 @@ class FormAutocompleteTest {
                 new CurrentUserContext(), null,
                 beans.getBeanProvider(DataDictionaryService.class),
                 beans.getBeanProvider(RecordStore.class),
-                beans.getBeanProvider(com.example.spike.datasource.api.DataSourceRegistry.class));
+                beans.getBeanProvider(com.example.spike.datasource.api.DataSourceRegistry.class), beans.getBeanProvider(com.example.spike.dataobject.api.GridDataQuery.class));
     }
 
     @Test

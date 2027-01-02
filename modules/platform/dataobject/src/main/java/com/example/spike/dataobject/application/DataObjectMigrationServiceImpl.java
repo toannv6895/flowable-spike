@@ -164,7 +164,8 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
             return report(tenantId, definitionKey, CutoverState.MIGRATING, false,
                     scan, 0, 0, warnings, null, false, excludedIds(scan, excludeDirty),
                     "Definition publish rejected (" + e.errorCode() + "): "
-                            + e.getMessage() + "; state stays MIGRATING, "
+                            + e.getMessage() + " " + e.details()
+                            + "; state stays MIGRATING, "
                             + "fix and rerun apply or abort");
         }
 
@@ -298,7 +299,15 @@ public class DataObjectMigrationServiceImpl implements DataObjectMigrationServic
                     "Verify incomplete: record store unavailable");
         }
         ActorContext actor = adapter.migrationActor(tenantId, scan.definition(), null);
-        List<RecordView> live = adapter.scanAll(tenantId, scan.definition(), actor);
+        List<RecordView> live;
+        try {
+            live = adapter.scanAll(tenantId, scan.definition(), actor);
+        } catch (RuntimeException e) {
+            warnings.add("RECORD_DEFINITION_NOT_PUBLISHED: " + e.getMessage());
+            return report(tenantId, definitionKey, state(tenantId, definitionKey),
+                    false, scan, 0, 0, warnings, null, false, List.of(),
+                    "Verify incomplete: record definition not published yet");
+        }
         Map<UUID, RecordView> liveById = new HashMap<>();
         live.forEach(view -> liveById.put(view.id(), view));
         Map<Long, MigrationMapEntity> mappingByLegacyId = new HashMap<>();

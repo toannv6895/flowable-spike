@@ -80,7 +80,7 @@ class AssuranceT1RobertTest {
     void processVariablesQueryRequiresDefinitionKey()
             throws Exception {
         FormQueryTableService service =
-                new FormQueryTableService(null, null, null);
+                new FormQueryTableService(null, null, new com.example.spike.kernel.context.CurrentUserContext(), org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class));
         assertThatThrownBy(() -> service.query("u1", "tenant-a",
                 Set.of("access-forms"),
                 json("{\"source\":\"processVariables\"}")))

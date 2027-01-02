@@ -59,6 +59,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     private final org.springframework.beans.factory.ObjectProvider<
             DataObjectMigrationService> migrationService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final org.springframework.transaction.PlatformTransactionManager txManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private static final org.slf4j.Logger LOG =
             org.slf4j.LoggerFactory.getLogger(DataObjectInstanceServiceImpl.class);
@@ -81,7 +82,8 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                                      DictionaryConstraintEnforcer constraints,
                                      org.springframework.beans.factory.ObjectProvider<
                                              DataObjectMigrationService> migrationService,
-                                     org.springframework.jdbc.core.JdbcTemplate jdbc) {
+                                     org.springframework.jdbc.core.JdbcTemplate jdbc,
+                                     org.springframework.transaction.PlatformTransactionManager txManager) {
         this.definitionService = definitionService;
         this.instanceRepository = instanceRepository;
         this.linkRepository = linkRepository;
@@ -96,6 +98,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         this.constraints = constraints;
         this.migrationService = migrationService;
         this.jdbc = jdbc;
+        this.txManager = txManager;
     }
 
     /** Định tuyến + telemetry + hàng rào ghi cho một thao tác. */
@@ -162,6 +165,32 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         if (!autoCutoverEmpty || !recordAdapter.available()) {
             return;
         }
+        // Own transaction: a failed publish must not mark the caller
+        // write transaction rollback-only.
+        var template = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        template.setPropagationBehavior(
+                org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        try {
+            template.executeWithoutResult(status -> doAutoCutover(tenant, definitionKey));
+        } catch (org.springframework.transaction.UnexpectedRollbackException e) {
+            LOG.warn("auto-cutover {} {} rolled back; aborting to LEGACY",
+                    tenant, definitionKey);
+            template.executeWithoutResult(status -> {
+                try {
+                    if (cutoverState.state(tenant, definitionKey)
+                            == CutoverState.MIGRATING) {
+                        migrationService.getIfAvailable()
+                                .abort(tenant, definitionKey, actor());
+                    }
+                } catch (RuntimeException abortFailure) {
+                    LOG.warn("auto-cutover abort failed for {}/{}: {}",
+                            tenant, definitionKey, abortFailure.getMessage());
+                }
+            });
+        }
+    }
+
+    private void doAutoCutover(String tenant, String definitionKey) {
         try {
             DataObjectDefinition definition =
                     definitionService.getRequired(tenant, definitionKey);
@@ -179,9 +208,26 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
             var report = migration.apply(tenant, definitionKey, actor(), false);
             LOG.info("auto-cutover {} {} -> {} ({})", tenant, definitionKey,
                     report.state(), report.message());
+            if (report.state() != CutoverState.RECORD) {
+                migration.abort(tenant, definitionKey, actor());
+                LOG.warn("auto-cutover {} {} aborted back to LEGACY",
+                        tenant, definitionKey);
+            }
         } catch (RuntimeException e) {
             LOG.warn("auto-cutover failed for {}/{}; staying LEGACY: {}",
                     tenant, definitionKey, e.getMessage());
+            // Never leave the definition stuck in MIGRATING: abort
+            // back to LEGACY so writes keep working on the old owner.
+            try {
+                if (cutoverState.state(tenant, definitionKey)
+                        == CutoverState.MIGRATING) {
+                    migrationService.getIfAvailable()
+                            .abort(tenant, definitionKey, actor());
+                }
+            } catch (RuntimeException abortFailure) {
+                LOG.warn("auto-cutover abort failed for {}/{}: {}",
+                        tenant, definitionKey, abortFailure.getMessage());
+            }
         }
     }
 

@@ -45,13 +45,32 @@ public class DictionaryDefinitionValidator {
                     throw invalid("Duplicate field " + type.name() + "." + field.name());
                 }
                 requireResolvable(definition, field.typeRef(), "field " + type.name() + "." + field.name());
-                validateConstraints(type, field);
+                validateConstraints(definition, type, field);
             }
         }
     }
 
     /** Q2: constraint declarations are enforced, not ignored. */
-    private void validateConstraints(DataDictionaryDefinition.TypeDef type,
+    private boolean isSearchable(DataDictionaryDefinition definition, String typeRef) {
+        if ("string".equals(typeRef)) {
+            return true;
+        }
+        var referenced = definition.type(typeRef);
+        return referenced != null
+                && TypeKinds.ENUM.equals(referenced.effectiveKind());
+    }
+
+    private boolean isScalar(DataDictionaryDefinition definition, String typeRef) {
+        if (TypeKinds.PRIMITIVES.contains(typeRef)) {
+            return true;
+        }
+        var referenced = definition.type(typeRef);
+        return referenced != null && (TypeKinds.ENUM.equals(referenced.effectiveKind())
+                || TypeKinds.PRIMITIVE.equals(referenced.effectiveKind()));
+    }
+
+    private void validateConstraints(DataDictionaryDefinition definition,
+                                     DataDictionaryDefinition.TypeDef type,
                                      DataDictionaryDefinition.FieldDef field) {
         String where = type.name() + "." + field.name();
         if (field.pattern() != null && !field.pattern().isBlank()) {
@@ -84,8 +103,12 @@ public class DictionaryDefinitionValidator {
         if (computed && field.uniqueOrFalse()) {
             throw invalid("Computed field " + where + " cannot be unique");
         }
+        if (field.searchableOrFalse() && !isSearchable(definition, field.typeRef())) {
+            throw invalid("searchable (substring search) requires a string/enum field: "
+                    + type.name() + "." + field.name());
+        }
         if ((field.uniqueOrFalse() || field.indexedOrFalse() || field.searchableOrFalse())
-                && !TypeKinds.PRIMITIVES.contains(field.typeRef())) {
+                && !isScalar(definition, field.typeRef())) {
             throw invalid("unique/indexed/searchable require a primitive field: " + where);
         }
         if (field.referenceType() != null && !field.referenceType().isBlank()

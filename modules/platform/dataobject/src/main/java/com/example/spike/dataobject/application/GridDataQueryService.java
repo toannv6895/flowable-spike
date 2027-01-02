@@ -225,6 +225,7 @@ public class GridDataQueryService implements GridDataQuery {
             }
             var def = ctx.fields().get(root);
             if (def != null && Boolean.FALSE.equals(def.searchable())
+                    && !def.indexedOrFalse()
                     && request.filters().stream()
                             .anyMatch(f -> f.field().equals(field))) {
                 throw new DataObjectException("GRID_VALIDATION", 400,
@@ -505,7 +506,28 @@ public class GridDataQueryService implements GridDataQuery {
         }
     }
 
+    private int decodeCursorOffset(Request request) {
+        JsonNode cursor;
+        try {
+            cursor = mapper.readTree(Base64.getUrlDecoder()
+                    .decode(request.cursor()));
+        } catch (Exception e) {
+            throw new DataObjectException("GRID_VALIDATION", 400,
+                    "cursor is malformed");
+        }
+        if (!cursor.isObject() || cursor.path("v").asInt(0) != 2
+                || !fingerprint(request).equals(cursor.path("fp").asString())) {
+            throw new DataObjectException("GRID_VALIDATION", 400,
+                    "cursor does not belong to this query view");
+        }
+        return cursor.path("off").asInt(0);
+    }
+
     private String encodeCursor(Request request, Row last) {
+        return encodeCursor(request, last, -1);
+    }
+
+    private String encodeCursor(Request request, Row last, int offset) {
         ObjectNode cursor = mapper.createObjectNode();
         cursor.put("v", 2);
         cursor.put("fp", fingerprint(request));
@@ -519,6 +541,9 @@ public class GridDataQueryService implements GridDataQuery {
             }
         }
         cursor.put("id", last.id());
+        if (offset >= 0) {
+            cursor.put("off", offset);
+        }
         return Base64.getUrlEncoder().withoutPadding().encodeToString(
                 cursor.toString().getBytes(StandardCharsets.UTF_8));
     }
@@ -707,11 +732,11 @@ public class GridDataQueryService implements GridDataQuery {
                 .toList();
         try {
             var actor = adapter.actor(ctx.tenant(), ctx.definition());
+            int recordOffset = request.cursor() == null
+                    ? request.offset() : decodeCursorOffset(request);
             RecordPage page = store.query(actor, request.definitionKey(),
-                    new RecordQuery(filter, sorts,
-                            request.cursor(),
-                            request.limit() + 1,
-                            request.cursor() == null ? request.offset() : null));
+                    new RecordQuery(filter, sorts, null,
+                            request.limit() + 1, recordOffset));
             List<Row> rows = new ArrayList<>();
             for (var view : page.items()) {
                 if (view.deletedAt() != null) {
@@ -725,8 +750,7 @@ public class GridDataQueryService implements GridDataQuery {
                         instance.externalId(), instance.businessKey(),
                         instance.data()));
             }
-            boolean hasMore = rows.size() > request.limit()
-                    || page.nextCursor() != null;
+            boolean hasMore = rows.size() > request.limit();
             if (rows.size() > request.limit()) {
                 rows = rows.subList(0, request.limit());
             }
@@ -740,8 +764,12 @@ public class GridDataQueryService implements GridDataQuery {
             if (!request.measures().isEmpty() && request.groupBy().isEmpty()) {
                 summary = recordSummary(ctx, request, filter);
             }
+            String nextCursor = hasMore && !rows.isEmpty()
+                    ? encodeCursor(request, rows.get(rows.size() - 1),
+                            recordOffset + request.limit())
+                    : null;
             return new Result(rows, page.totalCount(), false,
-                    page.nextCursor(), hasMore, groups, summary,
+                    nextCursor, hasMore, groups, summary,
                     List.copyOf(ctx.warnings()), true);
         } catch (RecordStoreException e) {
             ctx.warnings().add(new Warning("RECORD_PUSHDOWN_FALLBACK",

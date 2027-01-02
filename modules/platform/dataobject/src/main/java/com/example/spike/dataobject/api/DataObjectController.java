@@ -66,6 +66,7 @@ public class DataObjectController {
         var identity = requireDesign(user, tenant, groups);
         String tenantId = accessControl.tenantForRead(identity, tenant,
                 DataObjectDefaults.DEFAULT_TENANT);
+        definitionService.getRequired(tenantId, key);
         return Map.of("definitionKey", key, "tenantId", tenantId,
                 "state", migration().state(tenantId, key).name());
     }
@@ -82,6 +83,7 @@ public class DataObjectController {
                 DataObjectDefaults.DEFAULT_TENANT);
         boolean excludeDirty = body != null
                 && body.path("excludeDirty").asBoolean(false);
+        definitionService.getRequired(tenantId, key);
         String actor = identity.userId() == null
                 ? DataObjectDefaults.ANONYMOUS_USER : identity.userId();
         return switch (action) {
