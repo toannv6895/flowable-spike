@@ -181,6 +181,64 @@ class ExternalJdbcProfileTest {
     }
 
     @Test
+    void jdbcUrlParamAllowlistRejectsDestinationOverride()
+            throws Exception {
+        var validate = JdbcProfileServiceImpl.class
+                .getDeclaredMethod("validate", String.class,
+                        JdbcProfile.class);
+        validate.setAccessible(true);
+        // Seeded regression MAJOR-1: destination-override and
+        // local-file driver properties, plus any unknown or
+        // cross-scheme parameter, must be refused.
+        for (String badUrl : List.of(
+                "jdbc:postgresql://allowed.example/db"
+                        + "?host=169.254.169.254&port=80",
+                "jdbc:postgresql://allowed.example/db?port=80",
+                "jdbc:postgresql://allowed.example/db"
+                        + "?service=evil",
+                "jdbc:postgresql://allowed.example/db"
+                        + "?passfile=/tmp/pgpass",
+                "jdbc:postgresql://allowed.example/db"
+                        + "?sslcert=/tmp/cert.pem",
+                "jdbc:postgresql://allowed.example/db"
+                        + "?sslkey=/tmp/key.pem",
+                "jdbc:postgresql://allowed.example/db"
+                        + "?loggerFile=/tmp/driver.log",
+                "jdbc:postgresql://allowed.example/db"
+                        + "?allowPublicKeyRetrieval=true",
+                "jdbc:mysql://allowed.example/db"
+                        + "?host=169.254.169.254",
+                "jdbc:mariadb://allowed.example/db"
+                        + "?unknownParam=1",
+                "jdbc:mariadb://(host=169.254.169.254)"
+                        + "(port=80)/db")) {
+            JdbcProfile bad = new JdbcProfile("ext", badUrl,
+                    "app", "secret://tenant/x", null, null,
+                    null, null, 0);
+            assertThrows(Exception.class,
+                    () -> validate.invoke(null, "ext", bad),
+                    badUrl);
+        }
+        // Legitimate allowlisted parameters still pass.
+        for (String okUrl : List.of(
+                "jdbc:postgresql://db.example.com:5432/app"
+                        + "?sslmode=require"
+                        + "&applicationName=spike"
+                        + "&connectTimeout=5",
+                "jdbc:mysql://db.example.com:3306/app"
+                        + "?allowPublicKeyRetrieval=true"
+                        + "&sslMode=trust",
+                "jdbc:mariadb://db.example.com:3306/app"
+                        + "?characterEncoding=utf8mb4")) {
+            JdbcProfile ok = (JdbcProfile) validate.invoke(
+                    null, "ext", new JdbcProfile("ext", okUrl,
+                            "app", "secret://tenant/x", null,
+                            null, null, null, 0));
+            assertEquals(okUrl, ok.jdbcUrl());
+        }
+    }
+
+    @Test
     void readOnlyWriteBlockedBeforeSecret() {
         context.set(new CurrentUserContext.Principal(
                 "u1", "acme", Set.of("admin")));

@@ -30,6 +30,21 @@ public class JdbcProfileServiceImpl implements JdbcProfileService {
     private static final Set<String> BLOCKED_HOSTS = Set.of(
             "169.254.169.254", "metadata.google.internal",
             "metadata", "0.0.0.0", "::");
+    // Allowlist, not denylist: driver properties such as
+    // host/port/service/passfile/sslcert/sslkey/loggerFile can
+    // override the validated destination or read local files
+    // (PostgreSQL host/port properties win over the URL host),
+    // so any parameter not listed for the scheme is refused.
+    // Names are matched lower-cased.
+    private static final Set<String> POSTGRESQL_PARAMS = Set.of(
+            "sslmode", "applicationname", "connecttimeout",
+            "sockettimeout", "tcpkeepalive", "currentschema",
+            "readonly", "defaultrowfetchsize", "preparethreshold");
+    private static final Set<String> MYSQL_PARAMS = Set.of(
+            "sslmode", "usessl", "allowpublickeyretrieval",
+            "connecttimeout", "sockettimeout", "tcpkeepalive",
+            "characterencoding", "connectioncollation",
+            "servertimezone", "defaultfetchsize", "usecursorfetch");
 
     private final JdbcProfileRepository repository;
 
@@ -128,26 +143,21 @@ public class JdbcProfileServiceImpl implements JdbcProfileService {
             throw invalid("jdbcUrl must not embed credentials; "
                     + "use secretRef");
         }
+        if (url.contains("#")) {
+            throw invalid("jdbcUrl must not carry a fragment");
+        }
+        Set<String> allowedParams = "postgresql".equals(scheme)
+                ? POSTGRESQL_PARAMS : MYSQL_PARAMS;
         String query = lower.contains("?")
                 ? lower.substring(lower.indexOf("?") + 1) : "";
-        for (String param : query.split("&")) {
-            String name = param.split("=", 2)[0];
-            if (Set.of("password", "passwd", "pwd", "user",
-                    "username").contains(name)) {
-                throw invalid("jdbcUrl must not carry credential "
-                        + "parameters; use secretRef");
-            }
-            // Driver parameters that would widen the gate:
-            // multi-statement, local infile, class-loading
-            // factories and server option injection.
-            if (Set.of("allowmultiqueries",
-                    "allowloadlocalinfile", "allowlocalinfile",
-                    "allowurlinlocalinfile", "socketfactory",
-                    "sslfactory", "options",
-                    "authenticationpluginclassname",
-                    "allowpublickeyretrievalx").contains(name)) {
-                throw invalid("jdbcUrl parameter is not allowed: "
-                        + name);
+        if (!query.isEmpty()) {
+            for (String param : query.split("&", -1)) {
+                String name = param.split("=", 2)[0].trim();
+                if (!allowedParams.contains(name)) {
+                    throw invalid("jdbcUrl parameter is not "
+                            + "allowed for " + scheme + ": "
+                            + name);
+                }
             }
         }
         String ref = draft.secretRef();
