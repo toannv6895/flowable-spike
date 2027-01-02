@@ -3,13 +3,12 @@ package com.example.spike.page.http;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.audit.api.AuditDefaults;
-import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.page.api.PageAccessPort;
 import com.example.spike.page.api.PageQueryParams;
 import com.example.spike.page.api.ApiPaths;
 import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.page.application.PageDataService;
+import com.example.spike.page.application.PageAuditRecorder;
 import com.example.spike.page.application.PageDefinitionService;
 import com.example.spike.form.api.GroupAccess;
 import com.example.spike.page.domain.ErrorCodes;
@@ -57,11 +56,11 @@ public class PageController {
     private final PageDataService dataService;
     private final HeaderAccessService accessControl;
     private final PageAccessPort workspaceApps;
-    private final org.springframework.beans.factory.ObjectProvider<AuditTrail> audit;
+    private final PageAuditRecorder audit;
 
     public PageController(PageDefinitionService definitionService, PageDataService dataService,
                           HeaderAccessService accessControl, PageAccessPort workspaceApps,
-                          org.springframework.beans.factory.ObjectProvider<AuditTrail> audit) {
+                          PageAuditRecorder audit) {
         this.definitionService = definitionService;
         this.dataService = dataService;
         this.accessControl = accessControl;
@@ -286,16 +285,11 @@ public class PageController {
                 params, sorts);
         String csv = dataService.exportCsv(identity.userId(), identity.effectiveTenant(),
                 identity.groups(), key, componentId, query);
-        AuditTrail trail = audit == null ? null : audit.getIfAvailable();
-        if (trail != null) {
-            trail.record(AuditTrail.AuditEvent.user(
-                    identity.effectiveTenant(), AuditDefaults.EXPORT,
-                    "page.data.export", identity.userId(), "page", key,
-                    AuditDefaults.SUCCESS,
-                    "componentId=" + componentId + " bytes="
-                            + csv.length())
-                    .withContext(AuditTrail.Context.of("page",
-                            "page/data/export").withSensitive(true)));
+        if (audit != null) {
+            audit.export(identity.effectiveTenant(), "page.data.export",
+                    identity.userId(), "page", key,
+                    "componentId=" + componentId + " bytes=" + csv.length(),
+                    "page/data/export");
         }
         String filename = key.replaceAll("[^A-Za-z0-9._-]", "_") + "-export.csv";
         return ResponseEntity.ok()

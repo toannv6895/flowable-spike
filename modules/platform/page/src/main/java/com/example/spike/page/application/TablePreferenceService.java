@@ -7,14 +7,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.example.spike.audit.api.AuditDefaults;
-import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.page.infrastructure.persistence.TablePreferenceEntity;
 import com.example.spike.page.infrastructure.persistence.TablePreferenceRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,16 +71,16 @@ public class TablePreferenceService {
             Set.of("admin", "access-design");
 
     private final TablePreferenceRepository repository;
-    private final ObjectProvider<AuditTrail> auditTrail;
+    private final PageAuditRecorder auditRecorder;
     private final ObjectMapper mapper = new ObjectMapper();
     private final GridLayoutValidator validator = new GridLayoutValidator();
     private final ConcurrentHashMap<String, Object> locks =
             new ConcurrentHashMap<>();
 
     public TablePreferenceService(TablePreferenceRepository repository,
-                                  ObjectProvider<AuditTrail> auditTrail) {
+                                  PageAuditRecorder auditRecorder) {
         this.repository = repository;
-        this.auditTrail = auditTrail;
+        this.auditRecorder = auditRecorder;
     }
 
     public JsonNode get(String tenantId, String userId, Set<String> groups,
@@ -118,12 +115,12 @@ public class TablePreferenceService {
             var existing = find(tenantId, userId, scopeKey, componentId);
             ObjectNode stored = mergeAndValidate(existing, body);
             checkVersion(existing, body, "personal");
-            int newVersion = versionOf(existing) + 1;
+            int oldVersion = versionOf(existing);
+            int newVersion = oldVersion + 1;
             stored.put("_v", newVersion);
             var saved = save(tenantId, userId, scopeKey, componentId, stored);
             audit(tenantId, userId, "GRID_LAYOUT_PUT", scopeKey, componentId,
-                    summary(stored, versionOf(existing), newVersion,
-                            "personal"));
+                    summary(stored, oldVersion, newVersion, "personal"));
             return view(saved, "personal");
         }
     }
@@ -156,13 +153,14 @@ public class TablePreferenceService {
             var existing = find(tenantId, targetUser, scopeKey, componentId);
             ObjectNode stored = mergeAndValidate(existing, body);
             checkVersion(existing, body, source);
-            int newVersion = versionOf(existing) + 1;
+            int oldVersion = versionOf(existing);
+            int newVersion = oldVersion + 1;
             stored.put("_v", newVersion);
             var saved = save(tenantId, targetUser, scopeKey, componentId,
                     stored);
             audit(tenantId, userId, "GRID_LAYOUT_DEFAULT_PUT", scopeKey,
-                    componentId, summary(stored, versionOf(existing),
-                            newVersion, source));
+                    componentId, summary(stored, oldVersion, newVersion,
+                            source));
             return view(saved, source);
         }
     }
@@ -238,12 +236,13 @@ public class TablePreferenceService {
             ObjectNode stored = parse(entity.getPreferenceJson());
             stored.remove("_owner");
             stored.remove("_name");
-            int newVersion = versionOf(existing) + 1;
+            int oldVersion = versionOf(existing);
+            int newVersion = oldVersion + 1;
             stored.put("_v", newVersion);
             var saved = save(tenantId, userId, scopeKey, componentId, stored);
             audit(tenantId, userId, "GRID_LAYOUT_COPY", scopeKey, componentId,
-                    "share " + shareId + " " + summary(stored,
-                            versionOf(existing), newVersion, "personal"));
+                    "share " + shareId + " " + summary(stored, oldVersion,
+                            newVersion, "personal"));
             return view(saved, "personal");
         }
     }
@@ -537,13 +536,8 @@ public class TablePreferenceService {
 
     private void audit(String tenantId, String actor, String action,
                        String scopeKey, String componentId, String detail) {
-        AuditTrail trail = auditTrail.getIfAvailable();
-        if (trail != null) {
-            trail.record(AuditTrail.AuditEvent.user(tenantId,
-                    AuditDefaults.CONFIG, action, actor,
-                    "table-preference", scopeKey + "/" + componentId,
-                    AuditDefaults.SUCCESS, detail));
-        }
+        auditRecorder.config(tenantId, action, actor, "table-preference",
+                scopeKey + "/" + componentId, detail);
     }
 
     private Object lock(String tenantId, String userId, String scopeKey,
