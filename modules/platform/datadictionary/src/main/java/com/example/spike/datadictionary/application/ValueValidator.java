@@ -122,8 +122,9 @@ public class ValueValidator {
 
     private boolean belowBound(java.math.BigDecimal numeric, JsonNode value, String bound) {
         try {
-            return numeric != null
-                    && numeric.compareTo(new java.math.BigDecimal(bound.trim())) < 0;
+            java.math.BigDecimal boundValue =
+                    new java.math.BigDecimal(bound.trim());
+            return numeric != null && numeric.compareTo(boundValue) < 0;
         } catch (NumberFormatException e) {
             return value.isTextual() && value.asText().compareTo(bound) < 0;
         }
@@ -131,8 +132,9 @@ public class ValueValidator {
 
     private boolean aboveBound(java.math.BigDecimal numeric, JsonNode value, String bound) {
         try {
-            return numeric != null
-                    && numeric.compareTo(new java.math.BigDecimal(bound.trim())) > 0;
+            java.math.BigDecimal boundValue =
+                    new java.math.BigDecimal(bound.trim());
+            return numeric != null && numeric.compareTo(boundValue) > 0;
         } catch (NumberFormatException e) {
             return value.isTextual() && value.asText().compareTo(bound) > 0;
         }

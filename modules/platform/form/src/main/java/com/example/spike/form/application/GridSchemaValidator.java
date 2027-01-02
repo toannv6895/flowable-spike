@@ -201,8 +201,8 @@ final class GridSchemaValidator {
 
     private boolean below(BigDecimal numeric, JsonNode value, String bound) {
         try {
-            return numeric != null
-                    && numeric.compareTo(new BigDecimal(bound.trim())) < 0;
+            BigDecimal boundValue = new BigDecimal(bound.trim());
+            return numeric != null && numeric.compareTo(boundValue) < 0;
         } catch (NumberFormatException e) {
             return value.isString() && value.asString().compareTo(bound) < 0;
         }
@@ -210,8 +210,8 @@ final class GridSchemaValidator {
 
     private boolean above(BigDecimal numeric, JsonNode value, String bound) {
         try {
-            return numeric != null
-                    && numeric.compareTo(new BigDecimal(bound.trim())) > 0;
+            BigDecimal boundValue = new BigDecimal(bound.trim());
+            return numeric != null && numeric.compareTo(boundValue) > 0;
         } catch (NumberFormatException e) {
             return value.isString() && value.asString().compareTo(bound) > 0;
         }

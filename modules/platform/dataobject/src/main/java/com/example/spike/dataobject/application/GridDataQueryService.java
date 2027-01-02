@@ -263,8 +263,23 @@ public class GridDataQueryService implements GridDataQuery {
             case "definitionKey" -> "definition_key";
             default -> postgres()
                     ? "(data_json::jsonb #>> '{" + field.replace('.', ',') + "}')"
-                    : "JSON_VALUE(data_json, '$." + field + "')";
+                    : h2JsonExpr(field);
         };
+    }
+
+    /**
+     * H2 (dev/test only; production is PostgreSQL jsonb) has no
+     * JSON_VALUE/->> in 2.4, so extract flat fields by regexp.
+     * Nested paths use the leaf name on H2; PG is exact.
+     */
+    static String h2JsonExpr(String field) {
+        String leaf = field.substring(field.lastIndexOf('.') + 1);
+        String token = "REGEXP_REPLACE(data_json, '.*\"" + leaf
+                + "\"[[:space:]]*:[[:space:]]*(\"[^\"]*\"|[^,}\\]]+).*', '$1')";
+        return "(CASE WHEN data_json REGEXP '\"" + leaf
+                + "\"[[:space:]]*:' THEN CASE WHEN " + token
+                + " = 'null' THEN NULL ELSE REGEXP_REPLACE(" + token
+                + ", '^\"|\"$', '') END END)";
     }
 
     private boolean numericField(Ctx ctx, String field, JsonNode value) {

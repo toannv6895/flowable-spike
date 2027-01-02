@@ -109,7 +109,7 @@ public class DictionaryConstraintEnforcer {
     String jsonExpr(String field) {
         return postgres()
                 ? "(data_json::jsonb #>> '{" + field.replace('.', ',') + "}')"
-                : "JSON_VALUE(data_json, '$." + field + "')";
+                : GridDataQueryService.h2JsonExpr(field);
     }
 
     long countByField(String tenant, String definitionKey, String field,
