@@ -1,12 +1,16 @@
 package com.example.spike.eventregistry.relay;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.kernel.error.ApiException;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Tenant-scoped ops surface for deliveries: replay and skip
@@ -42,9 +46,36 @@ public class EventDeliveryOpsService {
     }
 
     private final EventDeliveryRepository repository;
+    private final AuditTrail auditTrail;
 
-    public EventDeliveryOpsService(EventDeliveryRepository repository) {
+    @Autowired
+    public EventDeliveryOpsService(EventDeliveryRepository repository,
+                                   AuditTrail auditTrail) {
         this.repository = repository;
+        this.auditTrail = auditTrail;
+    }
+
+    /** Test constructor: no unified audit sink. */
+    public EventDeliveryOpsService(EventDeliveryRepository repository) {
+        this(repository, null);
+    }
+
+    /** DLQ/ops list for one tenant (Q5); never cross-tenant. */
+    public List<EventDeliveryRepository.DeliveryRow> listDeliveries(
+            String tenantId, String status, int limit) {
+        String effective = status == null || status.isBlank()
+                ? RelayConstants.FAILED : status.trim().toUpperCase();
+        return repository.listByStatus(tenantId, effective, limit);
+    }
+
+    private void audit(String tenantId, String action, String actorId,
+                       String resourceId, String detail) {
+        if (auditTrail == null) {
+            return;
+        }
+        auditTrail.record(AuditTrail.AuditEvent.user(tenantId,
+                AuditDefaults.SYNC, action, actorId, "event-delivery",
+                resourceId, AuditDefaults.SUCCESS, detail));
     }
 
     public ReplayResult replay(String tenantId, UUID deliveryId,
@@ -65,6 +96,9 @@ public class EventDeliveryOpsService {
         LOG.info("Event delivery replay tenant={} delivery={} kind={}"
                 + " actor={} reason={}", tenantId, deliveryId,
                 row.consumerKind(), actorId, reason);
+        audit(tenantId, "event.delivery.replay", actorId,
+                deliveryId.toString(),
+                "kind=" + row.consumerKind() + ";reason=" + reason);
         boolean mayDedup = RelayConstants.KIND_AUTOMATION
                 .equals(row.consumerKind())
                 || RelayConstants.KIND_PROCESS_SIGNAL
@@ -92,6 +126,9 @@ public class EventDeliveryOpsService {
         LOG.info("Event delivery skip tenant={} delivery={} kind={}"
                 + " actor={} reason={}", tenantId, deliveryId,
                 row.consumerKind(), actorId, reason);
+        audit(tenantId, "event.delivery.skip", actorId,
+                deliveryId.toString(),
+                "kind=" + row.consumerKind() + ";reason=" + reason);
     }
 
     private EventDeliveryRepository.DeliveryRow required(String tenantId,

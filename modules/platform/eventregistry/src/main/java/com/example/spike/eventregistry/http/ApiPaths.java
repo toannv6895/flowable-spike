@@ -25,6 +25,15 @@ public final class ApiPaths {
     public static final String RUNTIME_DEPLOYED = "/runtime/deployed";
     public static final String RUNTIME_POLL = "/runtime/poll";
     public static final String WEBHOOK = "/webhooks/{channelKey}";
+    // Q5 relay ops (tenant-scoped, access-events).
+    public static final String OPS_DELIVERIES = "/ops/deliveries";
+    public static final String OPS_DELIVERY_REPLAY =
+            "/ops/deliveries/{id}/replay";
+    public static final String OPS_DELIVERY_SKIP =
+            "/ops/deliveries/{id}/skip";
+    public static final String OPS_RELAY_PAUSE = "/ops/relay/pause";
+    public static final String OPS_RELAY_RESUME = "/ops/relay/resume";
+    public static final String OPS_RELAY_STATUS = "/ops/relay/status";
 
     private ApiPaths() {
     }

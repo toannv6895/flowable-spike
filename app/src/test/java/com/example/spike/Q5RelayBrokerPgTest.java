@@ -22,6 +22,15 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.springframework.http.MediaType;
+import org.junit.jupiter.api.BeforeEach;
 
 /**
  * Q5-6/7/8: relay bat that tren PostgreSQL that (Flyway V94) +
@@ -74,6 +83,13 @@ class Q5RelayBrokerPgTest {
     @Autowired private EventRuntimeService runtimeService;
     @Autowired private EventOutboxRelay relay;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private WebApplicationContext context;
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUpMockMvc() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
 
     private void deployEvent() {
         eventService.deploy(TENANT, new EventDefinition(EVENT, "Q5 Relay",
@@ -264,5 +280,99 @@ class Q5RelayBrokerPgTest {
                     ?, 'q5-test')
                 """, EVENT, channelKey, dedupKey);
         System.out.println("Q5-DEDUP-UNIQUE-EVIDENCE dedupKey=" + dedupKey);
+    }
+
+    @Test
+    void dlqListReplayOnceAndSkipWithAudit() throws Exception {
+        deployEvent();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String outKey = "q5DlqKafkaOut" + suffix;
+        // Poison: channel chua deploy -> relay FAILED (DLQ).
+        String loanId = "L-Q5DLQ-" + UUID.randomUUID();
+        Seeded seeded = seedDelivery("eventRegistry:" + outKey, loanId);
+        relay.runOnce();
+        assertThat(deliveryStatus(seeded.deliveryId()))
+                .isEqualTo("FAILED");
+
+        // DLQ list qua HTTP, dung tenant + quyen.
+        mockMvc.perform(get("/api/event-registry/ops/deliveries")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-events"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id=='" + seeded.deliveryId()
+                        + "')].status").value("FAILED"));
+        // Thieu quyen -> 403; tenant khac -> khong thay (404 khi replay).
+        mockMvc.perform(get("/api/event-registry/ops/deliveries")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-forms"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/event-registry/ops/deliveries/"
+                        + seeded.deliveryId() + "/replay")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", "QA-Q5-OTHER")
+                        .header("X-Groups", "access-events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"cross tenant\"}"))
+                .andExpect(status().isNotFound());
+
+        // Deploy channel that roi replay qua HTTP: thanh cong dung 1 lan.
+        String topic = "q5-dlq-kafka-" + suffix;
+        channelService.deploy(TENANT,
+                channel("q5DlqKafkaIn" + suffix, "inbound", "kafka",
+                        topic, Map.of("concurrency", "1",
+                                "groupId", "q5-dlq-" + suffix)));
+        channelService.deploy(TENANT,
+                channel(outKey, "outbound", "kafka", topic,
+                        Map.of("recordKeyField", "loanId")));
+        mockMvc.perform(post("/api/event-registry/ops/deliveries/"
+                        + seeded.deliveryId() + "/replay")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"channel deployed\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        relay.runOnce();
+        assertThat(deliveryStatus(seeded.deliveryId())).isEqualTo("SENT");
+        awaitBrokerReceived(loanId);
+        assertThat(auditCount("SENT", seeded.eventId().toString()))
+                .isEqualTo(1);
+
+        // Skip poison khac co audit unified.
+        Seeded poison = seedDelivery(
+                "eventRegistry:q5Missing" + suffix,
+                "L-Q5SKIP-" + UUID.randomUUID());
+        relay.runOnce();
+        assertThat(deliveryStatus(poison.deliveryId()))
+                .isEqualTo("FAILED");
+        mockMvc.perform(post("/api/event-registry/ops/deliveries/"
+                        + poison.deliveryId() + "/skip")
+                        .header("X-User", "q5-ops")
+                        .header("X-Tenant", TENANT)
+                        .header("X-Groups", "access-events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"poison q5\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SKIPPED"));
+        assertThat(deliveryStatus(poison.deliveryId()))
+                .isEqualTo("SKIPPED");
+        Long skipAudit = jdbc.queryForObject("""
+                select count(*) from unified_audit
+                 where tenant_id = ? and action = 'event.delivery.skip'
+                   and resource_id = ? and actor = 'q5-ops'
+                """, Long.class, TENANT, poison.deliveryId().toString());
+        assertThat(skipAudit).isEqualTo(1);
+        Long replayAudit = jdbc.queryForObject("""
+                select count(*) from unified_audit
+                 where tenant_id = ? and action = 'event.delivery.replay'
+                   and resource_id = ? and actor = 'q5-ops'
+                """, Long.class, TENANT, seeded.deliveryId().toString());
+        assertThat(replayAudit).isEqualTo(1);
+        System.out.println("Q5-DLQ-EVIDENCE deliveryId="
+                + seeded.deliveryId() + " skippedId="
+                + poison.deliveryId());
     }
 }

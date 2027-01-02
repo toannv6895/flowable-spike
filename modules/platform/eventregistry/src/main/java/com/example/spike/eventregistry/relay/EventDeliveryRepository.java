@@ -246,6 +246,29 @@ public class EventDeliveryRepository {
                 deliveryId) == 1;
     }
 
+    /** Tenant-scoped delivery list for the ops DLQ view (Q5). */
+    public List<DeliveryRow> listByStatus(String tenantId,
+                                          String status, int limit) {
+        int bounded = Math.max(1, Math.min(limit, 500));
+        return jdbc.query("""
+                select id, event_id, tenant_id, consumer_key,
+                       consumer_kind, status, attempts, last_error
+                  from event_delivery
+                 where tenant_id = ? and status = ?
+                 order by created_at desc, id desc
+                 limit ?
+                """, (rs, row) -> new DeliveryRow(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("event_id", UUID.class),
+                        rs.getString("tenant_id"),
+                        rs.getString("consumer_key"),
+                        rs.getString("consumer_kind"),
+                        rs.getString("status"),
+                        rs.getInt("attempts"),
+                        rs.getString("last_error")),
+                tenantId, status, bounded);
+    }
+
     /** Delivery counts by status, for ops metrics. */
     public Map<String, Long> countByStatus() {
         Map<String, Long> counts = new java.util.LinkedHashMap<>();
