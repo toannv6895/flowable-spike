@@ -8,6 +8,7 @@ import java.util.regex.PatternSyntaxException;
 
 import com.example.spike.datadictionary.api.DataDictionaryDefinition;
 import com.example.spike.datadictionary.api.DataDictionaryException;
+import com.example.spike.datadictionary.api.DictionaryFieldTaint;
 import com.example.spike.datadictionary.api.ErrorCodes;
 import com.example.spike.datadictionary.api.TypeKinds;
 import org.springframework.stereotype.Component;
@@ -46,6 +47,21 @@ public class DictionaryDefinitionValidator {
                 }
                 requireResolvable(definition, field.typeRef(), "field " + type.name() + "." + field.name());
                 validateConstraints(definition, type, field);
+                // QA Q2 vong 2 deploy-gate: computed/default suy duoc
+                // taint thi runtime mask (pay2=salary*2 deploy duoc,
+                // bi mask); khong suy duoc (parse fail/dinh danh la)
+                // trong type co sensitive thi chan deploy, khong de
+                // lot thanh oracle. Dinh nghia cu da deploy duoc
+                // runtime mask fail-closed.
+                String unprovable = DictionaryFieldTaint
+                        .unprovableReason(definition, type, field);
+                if (unprovable != null) {
+                    throw invalid("Computed/default field "
+                            + type.name() + "." + field.name()
+                            + " cannot be proven free of sensitive "
+                            + "fields (" + unprovable + "); fix the "
+                            + "expression or mark the field sensitive");
+                }
             }
         }
     }

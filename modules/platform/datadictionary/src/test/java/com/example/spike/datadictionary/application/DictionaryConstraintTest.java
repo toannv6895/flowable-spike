@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.example.spike.datadictionary.api.DataDictionaryDefinition;
 import com.example.spike.datadictionary.api.DataDictionaryException;
+import com.example.spike.datadictionary.api.DictionaryFieldTaint;
 import com.example.spike.datadictionary.api.TypeKinds;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -137,5 +138,65 @@ class DictionaryConstraintTest {
                 .anyMatch(e -> e.contains("2027-01-01"));
         assertThat(valueValidator.validate(dictionary, "Order",
                 mapper.readTree("{\"due\": \"2027-06-01\"}"))).isEmpty();
+    }
+
+    private DataDictionaryDefinition.FieldDef sensitive(String name) {
+        return new DataDictionaryDefinition.FieldDef(name, "decimal", false,
+                null, Map.of(), 1, null, null, null, null, null, null, null,
+                null, null, null, true);
+    }
+
+    /** QA Q2 vong 2: pay2 suy duoc taint thi deploy duoc, runtime mask. */
+    @Test
+    void computedFromSensitiveDeploysAndTaintsTransitively() {
+        var dict = dictionary(
+                field("amount", "decimal", null, null, null, null, null,
+                        null, null),
+                sensitive("salary"),
+                field("total", "decimal", null, null, null, "amount * 2",
+                        null, null, null),
+                field("pay2", "decimal", null, null, null, "salary * 2",
+                        null, null, null),
+                field("pay4", "decimal", null, null, null,
+                        "round(pay2 * 2, 0)", null, null, null));
+        definitionValidator.validate(dict);
+        var tainted = DictionaryFieldTaint.taintedFieldNames(dict,
+                dict.type("Order"));
+        assertThat(tainted).containsExactlyInAnyOrder("salary", "pay2",
+                "pay4");
+    }
+
+    /** Khong suy duoc taint + co sensitive: chan deploy. */
+    @Test
+    void unprovableComputedWithSensitiveRejectedAtDeploy() {
+        assertThatThrownBy(() -> definitionValidator.validate(dictionary(
+                field("amount", "decimal", null, null, null, null, null,
+                        null, null),
+                sensitive("salary"),
+                field("calc", "decimal", null, null, null, "amount * (2",
+                        null, null, null))))
+                .isInstanceOf(DataDictionaryException.class)
+                .hasMessageContaining("cannot be proven free of sensitive");
+        assertThatThrownBy(() -> definitionValidator.validate(dictionary(
+                field("amount", "decimal", null, null, null, null, null,
+                        null, null),
+                sensitive("salary"),
+                field("calc", "decimal", null, null, null,
+                        "secretFn(amount)", null, null, null))))
+                .isInstanceOf(DataDictionaryException.class)
+                .hasMessageContaining("unknown identifier secretFn");
+    }
+
+    /** Khong co sensitive thi bieu thuc la khong bi chan/mask oan. */
+    @Test
+    void unprovableComputedWithoutSensitiveStillDeploys() {
+        var dict = dictionary(
+                field("amount", "decimal", null, null, null, null, null,
+                        null, null),
+                field("calc", "decimal", null, null, null,
+                        "secretFn(amount)", null, null, null));
+        definitionValidator.validate(dict);
+        assertThat(DictionaryFieldTaint.taintedFieldNames(dict,
+                dict.type("Order"))).isEmpty();
     }
 }

@@ -33,6 +33,7 @@ class GridPushdownTest {
 
     private JdbcTemplate jdbc;
     private GridDataQueryService service;
+    private CurrentUserContext userContext;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @BeforeEach
@@ -77,13 +78,18 @@ class GridPushdownTest {
                                                 null),
                                         field("status", "string", null, null,
                                                 null),
-                                        sensitiveField()),
+                                        sensitiveField(),
+                                        computedField("total", "amount * 2"),
+                                        computedField("pay2", "salary * 2"),
+                                        computedField("pay4", "pay2 * 2"),
+                                        computedField("opaqueCalc",
+                                                "amount * (2")),
                                 null, null, Map.of()))));
         var cutover = mock(CutoverStateService.class);
         when(cutover.state("t1", "order")).thenReturn(CutoverState.LEGACY);
         @SuppressWarnings("unchecked")
         ObjectProvider<RecordStore> recordStore = mock(ObjectProvider.class);
-        var userContext = new CurrentUserContext();
+        userContext = new CurrentUserContext();
         userContext.set(new CurrentUserContext.Principal("u1", "t1",
                 Set.of()));
         service = new GridDataQueryService(definitions,
@@ -103,6 +109,13 @@ class GridPushdownTest {
 
     private DataDictionaryDefinition.FieldDef sensitiveField() {
         return field("salary", "decimal", null, null, true);
+    }
+
+    private DataDictionaryDefinition.FieldDef computedField(String name,
+                                                            String expr) {
+        return new DataDictionaryDefinition.FieldDef(name, "decimal", false,
+                null, Map.of(), 1, null, null, null, null, null, null, expr,
+                null, null, null, null);
     }
 
     private GridDataQuery.Request request(List<GridDataQuery.Filter> filters,
@@ -218,5 +231,67 @@ class GridPushdownTest {
                 List.of(), "c-4", List.of("code"), List.of(), 0, 50, null,
                 List.of(), List.of()));
         assertThat(result.total()).isEqualTo(11); // C-4, C-40..C-49
+    }
+
+    /** QA Q2 vong 2 seeded: computed taint pay2 + chuoi 2 tang pay4. */
+    @Test
+    void computedFromSensitiveIsMaskedTransitively() throws Exception {
+        var schema = service.schema("order");
+        for (String name : List.of("salary", "pay2", "pay4",
+                "opaqueCalc")) {
+            assertThat(schema.fields()).anyMatch(f -> f.field().equals(name)
+                    && f.masked() && !f.editable() && !f.searchable());
+        }
+        assertThat(schema.fields()).anyMatch(f -> f.field().equals("total")
+                && !f.masked() && f.computed());
+        assertThat(schema.fields()).anyMatch(f -> f.field().equals("amount")
+                && !f.masked());
+        assertThatThrownBy(() -> service.query(request(
+                List.of(new GridDataQuery.Filter("pay2", "eq",
+                        mapper.readTree("2002"))),
+                List.of(), 0, 10, null)))
+                .isInstanceOf(DataObjectException.class)
+                .hasMessageContaining("masked");
+        assertThatThrownBy(() -> service.query(request(List.of(),
+                List.of(new GridDataQuery.Sort("pay4", true)), 0, 10, null)))
+                .isInstanceOf(DataObjectException.class)
+                .hasMessageContaining("masked");
+        assertThatThrownBy(() -> service.query(new GridDataQuery.Request(
+                "order", List.of(), null, List.of(), List.of(), 0, 10, null,
+                List.of("pay2"), List.of())))
+                .isInstanceOf(DataObjectException.class)
+                .hasMessageContaining("masked");
+        assertThatThrownBy(() -> service.query(new GridDataQuery.Request(
+                "order", List.of(), null, List.of(), List.of(), 0, 10, null,
+                List.of(), List.of(new GridDataQuery.Measure("pay2", "sum",
+                        "x")))))
+                .isInstanceOf(DataObjectException.class)
+                .hasMessageContaining("masked");
+        assertThatThrownBy(() -> service.query(new GridDataQuery.Request(
+                "order", List.of(), "2002", List.of("pay2"), List.of(), 0,
+                10, null, List.of(), List.of())))
+                .isInstanceOf(DataObjectException.class)
+                .hasMessageContaining("masked");
+        var oracle = service.query(new GridDataQuery.Request("order",
+                List.of(), "2002", List.of(), List.of(), 0, 50, null,
+                List.of(), List.of()));
+        assertThat(oracle.total()).isZero();
+    }
+
+    /** Caller co quyen xem sensitive (data-steward) thi khong mask. */
+    @Test
+    void stewardSeesSensitiveAndDerivationsUnmasked() throws Exception {
+        userContext.set(new CurrentUserContext.Principal("steward", "t1",
+                Set.of("data-steward")));
+        var schema = service.schema("order");
+        for (String name : List.of("salary", "pay2", "pay4")) {
+            assertThat(schema.fields()).anyMatch(f -> f.field().equals(name)
+                    && !f.masked());
+        }
+        var result = service.query(request(
+                List.of(new GridDataQuery.Filter("salary", "eq",
+                        mapper.readTree("1001"))),
+                List.of(), 0, 10, null));
+        assertThat(result.total()).isEqualTo(1);
     }
 }

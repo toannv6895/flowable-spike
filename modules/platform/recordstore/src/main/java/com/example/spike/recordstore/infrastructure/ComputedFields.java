@@ -104,13 +104,29 @@ class ComputedFields {
                                 Map<String, List<Map<String, Object>>> children,
                                 ActorContext actor) {
         Map<String, Object> out = new LinkedHashMap<>();
-        for (FieldDef field : def.fields()) {
-            if (field.computedExpression() != null) {
-                Object value = evaluate(field.computedExpression(), def,
-                        data, children, actor);
-                if (value != null) {
-                    out.put(field.name(), value);
+        // QA Q2 vong 2: computed chuoi nhieu tang (pay4 = pay2 * 2,
+        // pay2 = salary * 2) phai thay gia tri computed vua suy ra,
+        // khong chi data goc — lap fixpoint co tran so truong,
+        // dung khi khong doi (chu trinh thi tran chan, khong treo).
+        Map<String, Object> working = new LinkedHashMap<>(
+                data == null ? Map.of() : data);
+        int rounds = Math.max(1, def.fields().size());
+        for (int round = 0; round < rounds; round++) {
+            boolean changed = false;
+            for (FieldDef field : def.fields()) {
+                if (field.computedExpression() != null) {
+                    Object value = evaluate(field.computedExpression(),
+                            def, working, children, actor);
+                    if (value != null && !value.equals(
+                            working.get(field.name()))) {
+                        working.put(field.name(), value);
+                        out.put(field.name(), value);
+                        changed = true;
+                    }
                 }
+            }
+            if (!changed) {
+                break;
             }
         }
         return out;

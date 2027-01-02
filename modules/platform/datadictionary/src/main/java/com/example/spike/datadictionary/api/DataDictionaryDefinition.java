@@ -41,6 +41,17 @@ public record DataDictionaryDefinition(String key, String name, String tenantId,
             if (kind == null || kind.isBlank()) return TypeKinds.OBJECT;
             return TypeKinds.CONTENT_ITEM.equalsIgnoreCase(kind) ? TypeKinds.CONTENT_ITEM : kind.toLowerCase();
         }
+
+        /**
+         * Truong taint cua type nay: sensitive + computed/default
+         * suy dien tu sensitive (de quy). Xem
+         * {@link DictionaryFieldTaint}.
+         */
+        public java.util.Set<String> taintedFieldNames(
+                DataDictionaryDefinition definition) {
+            return DictionaryFieldTaint.taintedFieldNames(definition,
+                    this);
+        }
     }
 
     /**

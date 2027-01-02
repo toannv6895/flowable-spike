@@ -117,10 +117,18 @@ public class GridDataQueryService implements GridDataQuery {
         }
         Set<String> groups = groups();
         Set<String> masked = new java.util.HashSet<>();
-        if (!groups.contains(UNMASK_GROUP)) {
-            fields.values().stream()
-                    .filter(f -> Boolean.TRUE.equals(f.sensitive()))
-                    .forEach(f -> masked.add(f.name()));
+        if (!groups.contains(UNMASK_GROUP) && dictionary != null
+                && definition.typeName() != null) {
+            // QA Q2 vong 2: taint propagation — computed/default doc
+            // truong sensitive (truc tiep/gian tiep, de quy) thi bi
+            // mask nhu truong goc; moi be mat grid deu qua set nay
+            // (schema/effectiveMasked/filter/sort/group/aggregate/
+            // keyword/lookup/header/pivot/tree/export/batch).
+            // Caller data-steward thay sensitive thi khong mask.
+            var type = dictionary.type(definition.typeName());
+            if (type != null) {
+                masked.addAll(type.taintedFieldNames(dictionary));
+            }
         }
         return new Ctx(tenant, definition, fields, dictionary, masked,
                 new ArrayList<>());
@@ -168,7 +176,8 @@ public class GridDataQueryService implements GridDataQuery {
                     field.required(), enumValues, field.minValue(),
                     field.maxValue(), field.pattern(), masked,
                     !masked && !computed, computed, field.uniqueOrFalse(),
-                    field.searchable() == null || field.searchable(),
+                    !masked && (field.searchable() == null
+                            || field.searchable()),
                     field.indexedOrFalse()));
         }
         return new Schema(definitionKey, ctx.definition().version(), out);
