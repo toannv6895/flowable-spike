@@ -137,9 +137,6 @@ public final class HubConstants {
      * cap is hit (carry-over, design §3.3).
      */
     public static final int DETAIL_CAP = 2000;
-    /** @deprecated alias kept for detail sub-lists; see DETAIL_CAP. */
-    @Deprecated
-    public static final int MERGE_CAP = DETAIL_CAP;
     public static final int DEFAULT_JOB_RETRIES = 3;
     public static final int MAX_VARIABLES = 200;
     public static final int MAX_VARIABLE_TEXT = 2000;

@@ -1,6 +1,6 @@
 # Model types đợt 1 — action / query / security / sequence (backend + frontend)
 
-Ngày: 2026-12-18. Phạm vi: backend + frontend + verify + push. File cũ `model-types-1-status.md` nay là pointer sang file này. Clean-room:
+Ngày: 2026-12-18. Phạm vi: backend + frontend + verify + push. Clean-room:
 schema/hành vi theo demo observed trong research, không sao chép
 text/asset proprietary. Không dùng cookie, không push, không redeploy.
 

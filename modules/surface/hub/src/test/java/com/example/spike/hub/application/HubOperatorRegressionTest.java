@@ -83,12 +83,12 @@ class HubOperatorRegressionTest {
     void pageMarksTruncatedTotalAsLowerBound() {
         var rows = List.of(Map.<String, Object>of("id", "a"));
         var truncated = support.page(rows, 0, 20, true,
-                HubConstants.MERGE_CAP);
+                HubConstants.DETAIL_CAP);
         assertThat(truncated)
                 .containsEntry("total", 1)
                 .containsEntry("truncated", true)
                 .containsEntry("totalIsLowerBound", true)
-                .containsEntry("scanLimit", HubConstants.MERGE_CAP);
+                .containsEntry("scanLimit", HubConstants.DETAIL_CAP);
         var complete = support.page(rows, 0, 20);
         assertThat(complete)
                 .containsEntry("truncated", false)

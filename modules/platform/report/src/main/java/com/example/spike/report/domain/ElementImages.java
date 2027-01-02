@@ -14,7 +14,7 @@ import java.util.Map;
 
 /**
  * Rasterisers for catalog elements JasperReports has no native element
- * for (gauge, sparkline, tile map). Own code on {@link Graphics2D}:
+ * for (sparkline, tile map). Own code on {@link Graphics2D}:
  * no extra dependency, no network, no external tiles/fonts. Values
  * reaching here already passed tenant/RBAC/field masking upstream.
  *
@@ -30,50 +30,6 @@ public final class ElementImages {
     private static final Color INK = new Color(0x1E, 0x29, 0x3B);
 
     private ElementImages() {
-    }
-
-    /** Semicircle gauge; value clamped to [min, max], null renders empty track. */
-    public static BufferedImage gauge(Object value, double min, double max,
-                                      String label) {
-        int w = 360;
-        int h = 210;
-        BufferedImage image = canvas(w, h);
-        Graphics2D g = graphics(image);
-        int cx = w / 2;
-        int cy = 160;
-        int r = 130;
-        g.setStroke(new BasicStroke(26, BasicStroke.CAP_ROUND,
-                BasicStroke.JOIN_ROUND));
-        g.setColor(TRACK);
-        g.drawArc(cx - r, cy - r, 2 * r, 2 * r, 0, 180);
-        BigDecimal number = ReportExpressionEvaluator.decimal(value);
-        double fraction = 0;
-        if (number != null && max > min) {
-            fraction = (number.doubleValue() - min) / (max - min);
-            fraction = Math.max(0, Math.min(1, fraction));
-        }
-        if (fraction > 0) {
-            g.setColor(TEAL);
-            g.drawArc(cx - r, cy - r, 2 * r, 2 * r, 180,
-                    -(int) Math.round(180 * fraction));
-        }
-        double angle = Math.PI * (1 - fraction);
-        g.setStroke(new BasicStroke(5, BasicStroke.CAP_ROUND,
-                BasicStroke.JOIN_ROUND));
-        g.setColor(INK);
-        g.drawLine(cx, cy, cx + (int) ((r - 34) * Math.cos(angle)),
-                cy - (int) ((r - 34) * Math.sin(angle)));
-        g.fillOval(cx - 9, cy - 9, 18, 18);
-        g.setFont(new Font("DejaVu Sans", Font.BOLD, 30));
-        String text = number == null ? "—"
-                : ReportMath.formatNumber(number, "#,##0.##");
-        drawCentered(g, text, cx, cy + 42);
-        if (label != null && !label.isBlank()) {
-            g.setFont(new Font("DejaVu Sans", Font.PLAIN, 20));
-            drawCentered(g, label, cx, 24);
-        }
-        g.dispose();
-        return image;
     }
 
     /** Line sparkline over the row series, in row order; nulls break the line. */
