@@ -11,6 +11,7 @@ import com.example.spike.dataobject.api.DataObjectException;
 import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.dataobject.api.DataObjectInstanceService;
 import com.example.spike.dataobject.api.GridDataQuery;
+import com.example.spike.dataobject.api.InstanceEgressScope;
 import com.example.spike.form.api.FormException;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.GridTypes;
@@ -171,9 +172,13 @@ public class GridBatchEditService {
                     continue;
                 }
                 DataObjectInstance saved = writeRow(
-                        () -> instances.updateExpected(definitionKey,
-                                edit.current().id(), edit.mergedData(),
-                                edit.current().version()),
+                        () -> InstanceEgressScope.guardedWrite(
+                                edit.changedFields(),
+                                () -> instances.updateExpected(
+                                        definitionKey,
+                                        edit.current().id(),
+                                        edit.mergedData(),
+                                        edit.current().version())),
                         edit, null, definitionKey);
                 savedById.put(edit.current().id(),
                         rowView(definitionKey, saved));
@@ -286,10 +291,12 @@ public class GridBatchEditService {
             throwIfInvalid(validator, conflicts);
 
             DataObjectInstance savedMaster = masterChanged
-                    ? writeRow(() -> instances.updateExpected(masterKey,
-                            masterEdit.current().id(),
-                            masterEdit.mergedData(),
-                            masterEdit.current().version()),
+                    ? writeRow(() -> InstanceEgressScope.guardedWrite(
+                            masterEdit.changedFields(),
+                            () -> instances.updateExpected(masterKey,
+                                    masterEdit.current().id(),
+                                    masterEdit.mergedData(),
+                                    masterEdit.current().version())),
                             masterEdit, "master", masterKey)
                     : masterEdit.current();
             Map<Long, ObjectNode> savedDetails = new LinkedHashMap<>();
@@ -297,9 +304,11 @@ public class GridBatchEditService {
                 ObjectNode merged = edit.mergedData();
                 merged.put(parentField, parentValue);
                 DataObjectInstance saved = writeRow(
-                        () -> instances.updateExpected(detailKey,
-                                edit.current().id(), merged,
-                                edit.current().version()),
+                        () -> InstanceEgressScope.guardedWrite(
+                                edit.changedFields(),
+                                () -> instances.updateExpected(detailKey,
+                                        edit.current().id(), merged,
+                                        edit.current().version())),
                         edit, "detail", detailKey);
                 savedDetails.put(edit.current().id(),
                         rowView(detailKey, saved));

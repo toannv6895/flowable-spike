@@ -23,11 +23,49 @@ public final class InstanceEgressScope {
     private static final ThreadLocal<Integer> DEPTH =
             ThreadLocal.withInitial(() -> 0);
 
+    /**
+     * Trường client sửa tường minh trong một write hướng người dùng
+     * không qua egress REST (grid batch/master-detail: payload ghi là
+     * bản merge raw + changes, nên chỉ {@code changedFields} mới là
+     * chạm tường minh). {@code null} = không có guarded write.
+     */
+    private static final ThreadLocal<java.util.Set<String>> GUARDED =
+            new ThreadLocal<>();
+
     private InstanceEgressScope() {
     }
 
     public static boolean active() {
         return DEPTH.get() > 0;
+    }
+
+    /**
+     * Chạy một write hướng người dùng (batch/master-detail) với tập
+     * trường client sửa tường minh: service chặn non-steward đặt giá
+     * trị khác {@code ***} vào trường sensitive/taint trong tập này
+     * (QA Q2 vòng 4, blind-write), trường merge nguyên trạng từ bản
+     * lưu không bị coi là chạm.
+     */
+    public static <T> T guardedWrite(java.util.Set<String> changedFields,
+                                     Supplier<T> body) {
+        java.util.Set<String> previous = GUARDED.get();
+        GUARDED.set(changedFields == null ? java.util.Set.of()
+                : java.util.Set.copyOf(changedFields));
+        try {
+            return body.get();
+        } finally {
+            if (previous == null) {
+                GUARDED.remove();
+            } else {
+                GUARDED.set(previous);
+            }
+        }
+    }
+
+    /** Trường sửa tường minh của guarded write hiện tại, hoặc
+     *  {@code null} khi không có guarded write nào đang mở. */
+    public static java.util.Set<String> guardedChangedFields() {
+        return GUARDED.get();
     }
 
     /** Chạy {@code body} trong scope egress-mask. */

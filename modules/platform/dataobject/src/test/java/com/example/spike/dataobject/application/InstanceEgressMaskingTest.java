@@ -91,6 +91,17 @@ class InstanceEgressMaskingTest {
                 "code", "code", List.of("access-design"), List.of());
         var definitions = mock(DataObjectDefinitionService.class);
         when(definitions.getRequired("t1", "order")).thenReturn(definition);
+        // QA Q2 vong 4: externalId suy tu pay2 (taint) + service-backed.
+        when(definitions.getRequired("t1", "extorder")).thenReturn(
+                new DataObjectDefinition("extorder", "ExtOrder", "t1", 1,
+                        "dict", "Order", StorageTypes.INTERNAL, null,
+                        Map.of(), "code", "pay2",
+                        List.of("access-design"), List.of()));
+        when(definitions.getRequired("t1", "svcorder")).thenReturn(
+                new DataObjectDefinition("svcorder", "SvcOrder", "t1", 1,
+                        "dict", "Order", StorageTypes.SERVICE, "svc",
+                        Map.of("update", "op-update"), "code", "code",
+                        List.of("access-design"), List.of()));
         when(definitions.getRequired(eq("other"), anyString()))
                 .thenThrow(new DataObjectException("NOT_FOUND", 404,
                         "not found"));
@@ -127,6 +138,10 @@ class InstanceEgressMaskingTest {
                 1L)).thenReturn(Optional.of(entity));
         when(instances.findByTenantIdAndDefinitionKeyAndExternalId("t1",
                 "order", "V-1")).thenReturn(Optional.of(entity));
+        when(instances.findByTenantIdAndDefinitionKeyAndExternalId("t1",
+                "extorder", "14002")).thenReturn(Optional.of(entity));
+        when(instances.findByTenantIdAndDefinitionKeyAndId("t1",
+                "extorder", 1L)).thenReturn(Optional.of(entity));
         when(instances.findByTenantIdAndDefinitionKeyOrderByIdAsc("t1",
                 "order")).thenReturn(List.of(entity));
         when(instances.save(any())).thenAnswer(inv -> {
@@ -330,6 +345,126 @@ class InstanceEgressMaskingTest {
         assertThat(InstanceEgressScope.masked(
                 () -> service.get("order", 1L)).data().get("salary")
                 .asInt()).isEqualTo(7001);
+    }
+
+    /** QA Q2 vong 4 root 1: lookup externalId-taint khong oracle. */
+    @Test
+    void lookupExternalIdTaintUniform404NonSteward() {
+        as("t1", "admin", "access-design");
+        for (String guess : List.of("14002", "14003")) {
+            assertThatThrownBy(() -> InstanceEgressScope.masked(
+                    () -> service.lookup("extorder", guess)))
+                    .isInstanceOf(DataObjectException.class)
+                    .satisfies(e -> assertThat(
+                            ((DataObjectException) e).getStatus())
+                            .isEqualTo(404));
+        }
+        // Steward + duong noi bo lookup binh thuong, gia tri tho.
+        as("t1", "access-design", "data-steward");
+        assertThat(InstanceEgressScope.masked(
+                () -> service.lookup("extorder", "14002"))
+                .data().get("salary").asInt()).isEqualTo(7001);
+        as("t1", "admin", "access-design");
+        assertThat(service.lookup("extorder", "14002")
+                .data().get("salary").asInt()).isEqualTo(7001);
+        // ExternalId sach van lookup duoc, response mask.
+        assertMasked(InstanceEgressScope.masked(
+                () -> service.lookup("order", "V-1")));
+    }
+
+    /** QA Q2 vong 4 root 3: blind-write egress bi chan 400. */
+    @Test
+    void egressBlindWriteTaintRejected400StoredUnchanged() {
+        as("t1", "access-design");
+        for (String payload : List.of(
+                "{\"code\":\"V-1\",\"amount\":101,\"salary\":null}",
+                "{\"code\":\"V-1\",\"amount\":101,\"salary\":0}",
+                "{\"code\":\"V-1\",\"amount\":101,\"salary\":7001}",
+                "{\"code\":\"V-1\",\"amount\":101,\"salary\":9999}",
+                "{\"code\":\"V-1\",\"amount\":101,\"pay2\":1}",
+                "{\"code\":\"V-1\",\"amount\":101,\"bonus\":\"\"}")) {
+            assertThatThrownBy(() -> InstanceEgressScope.masked(
+                    () -> service.update("order", 1L,
+                            jsonUnchecked(payload))))
+                    .isInstanceOf(DataObjectException.class)
+                    .satisfies(e -> assertThat(
+                            ((DataObjectException) e).getStatus())
+                            .isEqualTo(400));
+            assertThat(entity.getDataJson())
+                    .contains("\"salary\":7001")
+                    .contains("\"amount\":100");
+        }
+        // Steward ghi binh thuong; duong noi bo (process) khong doi.
+        as("t1", "access-design", "data-steward");
+        InstanceEgressScope.masked(() -> service.update("order", 1L,
+                jsonUnchecked("{\"code\":\"V-1\",\"amount\":101,"
+                        + "\"salary\":8000}")));
+        assertThat(entity.getDataJson()).contains("\"salary\":8000");
+        as("t1", "access-design");
+        service.update("order", 1L, jsonUnchecked(
+                "{\"code\":\"V-1\",\"amount\":102,\"salary\":7002}"));
+        assertThat(entity.getDataJson()).contains("\"salary\":7002");
+    }
+
+    /** Root 3 batch/master-detail: chi changedFields la cham. */
+    @Test
+    void guardedWriteBatchSemantics() {
+        as("t1", "access-design");
+        String merged = "{\"code\":\"V-1\",\"amount\":103,"
+                + "\"salary\":7001,\"pay2\":14002,\"pay8\":56008,"
+                + "\"bonus\":21003,\"total\":206}";
+        // Merge nguyen trang truong taint, chi sua amount: qua.
+        InstanceEgressScope.guardedWrite(Set.of("amount"),
+                () -> service.updateExpected("order", 1L,
+                        jsonUnchecked(merged), 1));
+        assertThat(entity.getDataJson()).contains("\"salary\":7001")
+                .contains("\"amount\":103");
+        // Sua tuong minh salary (0 / bang gia tri luu): 400.
+        for (String payload : List.of(
+                merged.replace("\"salary\":7001", "\"salary\":0"),
+                merged)) {
+            assertThatThrownBy(() -> InstanceEgressScope.guardedWrite(
+                    Set.of("amount", "salary"),
+                    () -> service.updateExpected("order", 1L,
+                            jsonUnchecked(payload), 1)))
+                    .isInstanceOf(DataObjectException.class)
+                    .satisfies(e -> assertThat(
+                            ((DataObjectException) e).getStatus())
+                            .isEqualTo(400));
+        }
+        // Echo "***" tuong minh: preserve gia tri dang luu.
+        InstanceEgressScope.guardedWrite(Set.of("amount", "salary"),
+                () -> service.updateExpected("order", 1L,
+                        jsonUnchecked(merged
+                                .replace("\"amount\":103",
+                                        "\"amount\":104")
+                                .replace("\"salary\":7001",
+                                        "\"salary\":\"***\"")), 1));
+        assertThat(entity.getDataJson()).contains("\"salary\":7001")
+                .contains("\"amount\":104");
+    }
+
+    /** Root 3 service-backed: cham tuong minh taint ke ca echo. */
+    @Test
+    void serviceBackedBlindWriteRejectedOmitAllowed() {
+        as("t1", "access-design");
+        for (String payload : List.of(
+                "{\"code\":\"V-1\",\"salary\":0}",
+                "{\"code\":\"V-1\",\"salary\":\"***\"}")) {
+            assertThatThrownBy(() -> InstanceEgressScope.masked(
+                    () -> service.update("svcorder", 1L,
+                            jsonUnchecked(payload))))
+                    .isInstanceOf(DataObjectException.class)
+                    .satisfies(e -> assertThat(
+                            ((DataObjectException) e).getStatus())
+                            .isEqualTo(400));
+        }
+        // Omit truong taint: di tiep duong service nhu cu.
+        InstanceEgressScope.masked(() -> service.update("svcorder", 1L,
+                jsonUnchecked("{\"code\":\"V-1\",\"amount\":5}")));
+        as("t1", "access-design", "data-steward");
+        InstanceEgressScope.masked(() -> service.update("svcorder", 1L,
+                jsonUnchecked("{\"code\":\"V-1\",\"salary\":1}")));
     }
 
     private JsonNode jsonUnchecked(String text) {

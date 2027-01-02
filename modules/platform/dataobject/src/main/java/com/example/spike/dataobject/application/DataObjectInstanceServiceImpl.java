@@ -270,9 +270,28 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     @Override
     public DataObjectInstance lookup(String definitionKey, String externalId) {
         return routed("instance.lookup", definitionKey, false, routing -> {
+            checkAllowed(routing.definition());
+            if (egressMasked()) {
+                // QA Q2 vong 4: externalId suy tu truong taint thi
+                // lookup dung/sai gia tri la oracle doan-xac-nhan
+                // (200/404) du response da mask. Non-steward nhan
+                // 404 dong nhat nhu khong ton tai, steward binh
+                // thuong; allowedGroups 403 o tren giu nguyen.
+                Taint taint = taintFor(routing.tenant(),
+                        routing.definition());
+                String externalField = effectiveExternalIdField(
+                        routing.definition());
+                if (taint.maskAll() || (externalField != null
+                        && taint.masked().contains(externalField))) {
+                    throw new DataObjectException(
+                            ErrorCodes.INSTANCE_NOT_FOUND, 404,
+                            "No " + definitionKey
+                                    + " instance with externalId "
+                                    + externalId);
+                }
+            }
             DataObjectInstance found;
             if (routing.record()) {
-                checkAllowed(routing.definition());
                 found = recordAdapter.lookup(routing.tenant(),
                         routing.definition(), externalId);
             } else {
@@ -280,6 +299,17 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
             }
             return maskIfEgress(routing, found);
         });
+    }
+
+    /** Truong suy ra externalId: khai tuong minh, service-backed
+     *  khong khai thi mac dinh "externalId" (legacyLookup), con lai
+     *  external_id luon null nen khong co oracle. */
+    private static String effectiveExternalIdField(
+            DataObjectDefinition definition) {
+        if (definition.externalIdField() != null) {
+            return definition.externalIdField();
+        }
+        return definition.serviceBacked() ? "externalId" : null;
     }
 
     @Override
@@ -812,8 +842,10 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
             return instance;
         }
         String externalId = instance.externalId();
+        String externalField = effectiveExternalIdField(definition);
         if (externalId != null && (taint.maskAll()
-                || taint.masked().contains(definition.externalIdField()))) {
+                || (externalField != null
+                        && taint.masked().contains(externalField)))) {
             externalId = MASK;
         }
         String businessKey = instance.businessKey();
@@ -929,20 +961,48 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     }
 
     /**
-     * Update egress non-steward: payload echo tu ban da mask
-     * (truong taint = "***") hoac bo sot truong taint thi giu gia tri
-     * dang luu, khong ghi de/xoa du lieu sensitive. Steward va duong
-     * noi bo giu nguyen ngu nghia ghi de toan bo. Service-backed
-     * khong co ban ghi de doi chieu nen giu nguyen payload.
+     * Blind-write guard (QA Q2 vong 3+4): write huong nguoi dung cua
+     * non-steward khong duoc cham truong sensitive/taint ngoai bo
+     * sot (omit) hoac echo "***" (giu gia tri dang luu). Dat gia
+     * tri khac, ke ca null/0/bang gia tri dang luu, bi chan 400 va
+     * khong ghi gi (bang gia tri dang luu cung la oracle doan-xac-
+     * nhan neu cho qua). Egress REST: moi truong trong payload la
+     * tuong minh. Batch/master-detail (guardedWrite): chi
+     * changedFields la tuong minh, truong merge nguyen trang tu ban
+     * luu khong bi coi la cham. Steward va duong noi bo (process
+     * task) giu nguyen ngu nghia ghi de toan bo. Service-backed
+     * khong co ban doi chieu de preserve nen cham tuong minh truong
+     * taint, ke ca echo "***", bi chan 400 ro rang thay vi ghi de.
      */
     private JsonNode preserveTaintedOnUpdate(Routing routing, Long id,
                                              JsonNode data) {
-        if (!egressMasked() || data == null || !data.isObject()
-                || routing.definition().serviceBacked()) {
+        java.util.Set<String> guarded =
+                InstanceEgressScope.guardedChangedFields();
+        boolean egress = egressMasked();
+        if (steward() || (!egress && guarded == null)
+                || data == null || !data.isObject()) {
             return data;
         }
+        // null = moi truong payload tuong minh (egress REST).
+        java.util.Set<String> explicit = egress ? null : guarded;
         Taint taint = taintFor(routing.tenant(), routing.definition());
         if (!taint.maskAll() && taint.masked().isEmpty()) {
+            return data;
+        }
+        if (routing.definition().serviceBacked()) {
+            checkAllowed(routing.definition());
+            java.util.Set<String> fields = new java.util.HashSet<>();
+            if (taint.maskAll()) {
+                data.propertyNames().forEach(fields::add);
+            } else {
+                fields.addAll(taint.masked());
+            }
+            for (String field : fields) {
+                if (data.has(field) && (explicit == null
+                        || explicit.contains(field))) {
+                    throw blindWrite(field);
+                }
+            }
             return data;
         }
         JsonNode existing;
@@ -953,6 +1013,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         } else {
             existing = parse(requireEntity(routing.tenant(),
                     routing.definition().key(), id).getDataJson());
+            checkAllowed(routing.definition());
         }
         if (existing == null || !existing.isObject()) {
             return data;
@@ -961,6 +1022,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         java.util.Set<String> fields = new java.util.HashSet<>();
         if (taint.maskAll()) {
             existing.properties().forEach(e -> fields.add(e.getKey()));
+            merged.properties().forEach(e -> fields.add(e.getKey()));
         } else {
             fields.addAll(taint.masked());
         }
@@ -974,9 +1036,20 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                 } else {
                     merged.remove(field);
                 }
+            } else if (explicit == null || explicit.contains(field)) {
+                throw blindWrite(field);
             }
+            // Batch merge nguyen trang truong taint (khong nam trong
+            // changedFields): giu nguyen gia tri dang luu.
         }
         return merged;
+    }
+
+    private DataObjectException blindWrite(String field) {
+        return new DataObjectException(ErrorCodes.INSTANCE_INVALID, 400,
+                "Field " + field + " is sensitive and cannot be "
+                        + "changed by a non-steward caller; omit it or "
+                        + "send \"***\" to keep the stored value");
     }
 
     // ---------- internals ----------

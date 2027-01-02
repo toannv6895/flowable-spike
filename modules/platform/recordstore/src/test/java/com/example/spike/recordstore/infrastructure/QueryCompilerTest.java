@@ -94,6 +94,30 @@ class QueryCompilerTest {
                 .hasMessageContaining("không có trong định nghĩa");
     }
 
+    /** QA Q2 vong 4 root 2: CONTAINS cot he thong text. */
+    @Test
+    void systemTextContainsCompilesToIlike() {
+        QueryCompiler compiler = new QueryCompiler(def(), Map.of(), actor,
+                t -> null);
+        var compiled = compiler.compileFilter(
+                new RecordQuery.FilterNode.Or(List.of(
+                        new RecordQuery.FilterNode.Comparison("status",
+                                RecordQuery.FilterOp.CONTAINS, "pen"),
+                        new RecordQuery.FilterNode.Comparison(
+                                "businessKey",
+                                RecordQuery.FilterOp.CONTAINS, "V-1"),
+                        new RecordQuery.FilterNode.Comparison(
+                                "externalId",
+                                RecordQuery.FilterOp.CONTAINS, "V%"))),
+                "r");
+        assertThat(compiled.sql())
+                .contains("r.status ILIKE ? ESCAPE '\\'")
+                .contains("r.business_key ILIKE ? ESCAPE '\\'")
+                .contains("r.external_id ILIKE ? ESCAPE '\\'");
+        assertThat(compiled.params())
+                .containsExactly("%pen%", "%V-1%", "%V\\%%");
+    }
+
     @Test
     void sensitiveFieldIsNotFilterOracleForNonAdmin() {
         ActorContext sales = new ActorContext("tenant-a", "u2",

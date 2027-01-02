@@ -267,6 +267,15 @@ final class QueryCompiler {
                             + "%");
                     yield expr + " LIKE ? ESCAPE '\\'";
                 }
+                case CONTAINS -> {
+                    // QA Q2 vong 4: datasource search tren cot he
+                    // thong text (status/businessKey/externalId/
+                    // createdBy/updatedBy) la substring nhu truong
+                    // du lieu searchable.
+                    params.add("%" + escapeLike(requireTextValue(cmp))
+                            + "%");
+                    yield expr + " ILIKE ? ESCAPE '\\'";
+                }
                 default -> throw notAllowed("Trường " + cmp.field()
                         + " không lọc được với toán tử này");
             };

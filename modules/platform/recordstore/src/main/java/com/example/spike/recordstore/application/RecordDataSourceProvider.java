@@ -35,6 +35,7 @@ import com.example.spike.recordstore.api.AggregateQuery;
 import com.example.spike.recordstore.api.RecordPage;
 import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordStore;
+import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.RecordView;
 
 /**
@@ -101,7 +102,8 @@ public class RecordDataSourceProvider implements DataSourceProvider {
             DataSourceDescriptor descriptor, QueryRequest request) {
         String typeKey = typeKey(descriptor.id());
         RecordQuery.FilterNode filter = convert(request.filter());
-        filter = withSearch(descriptor, filter, request.search());
+        filter = withSearch(actor, descriptor, typeKey, filter,
+                request.search());
         List<RecordQuery.SortKey> sort = request.sort().stream()
                 .map(key -> new RecordQuery.SortKey(key.field(),
                         key.ascending())).toList();
@@ -110,8 +112,13 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         String cursor = request.page().cursor();
         Integer offset = cursor == null || cursor.isBlank()
                 ? request.page().offset() : null;
-        RecordPage page = store.query(actorContext(actor), typeKey,
-                new RecordQuery(filter, sort, cursor, limit, offset));
+        RecordPage page;
+        try {
+            page = store.query(actorContext(actor), typeKey,
+                    new RecordQuery(filter, sort, cursor, limit, offset));
+        } catch (RecordStoreException e) {
+            throw translate(e);
+        }
         List<Map<String, Object>> rows = page.items().stream()
                 .map(view -> maskRow(actor.groups().contains("data-steward")
                         ? java.util.Set.of()
@@ -143,10 +150,15 @@ public class RecordDataSourceProvider implements DataSourceProvider {
                         AggregateQuery.AggregateFunction.valueOf(
                                 m.function().name()),
                         m.field())).toList();
-        AggregateQuery.AggregateResult raw = store.aggregate(
-                actorContext(actor), typeKey(descriptor.id()),
-                new AggregateQuery(groupBy, measures,
-                        convert(request.filter())));
+        AggregateQuery.AggregateResult raw;
+        try {
+            raw = store.aggregate(
+                    actorContext(actor), typeKey(descriptor.id()),
+                    new AggregateQuery(groupBy, measures,
+                            convert(request.filter())));
+        } catch (RecordStoreException e) {
+            throw translate(e);
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Map<String, Object> rawRow : raw.rows()) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -200,8 +212,14 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         while (rows.size() <= scanCap) {
             int limit = Math.min(STORE_PAGE_CAP,
                     scanCap + 1 - rows.size());
-            RecordPage page = store.query(actorContext(actor), typeKey,
-                    new RecordQuery(null, List.of(), cursor, limit, null));
+            RecordPage page;
+            try {
+                page = store.query(actorContext(actor), typeKey,
+                        new RecordQuery(null, List.of(), cursor, limit,
+                                null));
+            } catch (RecordStoreException e) {
+                throw translate(e);
+            }
             if (page.totalCount() > scanCap) {
                 throw new DataSourceException(
                         ErrorCodes.SCAN_CAP_EXCEEDED, 400,
@@ -328,16 +346,50 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         return row;
     }
 
-    private RecordQuery.FilterNode withSearch(
-            DataSourceDescriptor descriptor,
+    /** Cot he thong text compiler ho tro CONTAINS (khong gom id:
+     *  id khong phai truong dinh nghia, dua vao search la 500 cu). */
+    private static final java.util.Set<String> SYSTEM_SEARCH_FIELDS =
+            java.util.Set.of("status", "businessKey", "externalId",
+                    "createdBy", "updatedBy");
+
+    /**
+     * Search substring chi tren truong compiler chap nhan CONTAINS:
+     * cot he thong text + truong du lieu chuoi khai searchable,
+     * khong sensitive/taint doi voi actor (descriptor da fullMask
+     * taint cho non-steward, kiem lai theo dinh nghia cho chac).
+     * Truong chuoi khong searchable bi bo qua thay vi lam hong ca
+     * query; gia tri taint khong bao gio thanh oracle search.
+     */
+    private RecordQuery.FilterNode withSearch(DataSourceActor actor,
+            DataSourceDescriptor descriptor, String typeKey,
             RecordQuery.FilterNode filter, String search) {
         if (search == null || search.isBlank()) {
             return filter;
         }
+        boolean steward = actor.groups().contains("data-steward");
+        java.util.Set<String> searchableData = new java.util.HashSet<>();
+        definitions.published(actor.tenantId(), typeKey)
+                .ifPresent(def -> {
+                    java.util.Set<String> tainted =
+                            def.taintedFieldNames();
+                    def.safeFields().stream()
+                            .filter(f -> f.searchable()
+                                    && (f.effectiveKind()
+                                            == FieldKind.SCALAR
+                                            || f.effectiveKind()
+                                                    == FieldKind.REFERENCE)
+                                    && (steward
+                                            || !tainted.contains(f.name())))
+                            .forEach(f -> searchableData.add(f.name()));
+                });
+        java.util.Set<String> seen = new java.util.HashSet<>();
         List<RecordQuery.FilterNode> contains = descriptor.fields()
                 .stream()
                 .filter(f -> f.filterable() && !f.sensitive()
-                        && f.type() == FieldType.STRING)
+                        && f.type() == FieldType.STRING
+                        && seen.add(f.key())
+                        && (SYSTEM_SEARCH_FIELDS.contains(f.key())
+                                || searchableData.contains(f.key())))
                 .map(f -> (RecordQuery.FilterNode)
                         new RecordQuery.FilterNode.Comparison(f.key(),
                                 RecordQuery.FilterOp.CONTAINS, search))
@@ -351,6 +403,29 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         return filter == null ? searchNode
                 : new RecordQuery.FilterNode.And(
                         List.of(filter, searchNode));
+    }
+
+    /** Loi store o be mat datasource la loi query cua caller
+     *  (400/403/404), khong phai 500 INTERNAL_ERROR. */
+    private DataSourceException translate(RecordStoreException e) {
+        String code = e.errorCode() == null ? "" : e.errorCode();
+        int status = switch (code) {
+            case com.example.spike.recordstore.api.ErrorCodes.NOT_FOUND,
+                    com.example.spike.recordstore.api.ErrorCodes
+                            .ACTION_NOT_FOUND -> 404;
+            case com.example.spike.recordstore.api.ErrorCodes
+                    .ACCESS_FORBIDDEN,
+                    com.example.spike.recordstore.api.ErrorCodes
+                            .FIELD_ACCESS_DENIED,
+                    com.example.spike.recordstore.api.ErrorCodes
+                            .FIELD_NOT_QUERYABLE -> 403;
+            case com.example.spike.recordstore.api.ErrorCodes
+                    .REQUIRES_POSTGRES -> 503;
+            default -> 400;
+        };
+        return new DataSourceException(
+                code.isBlank() ? ErrorCodes.INVALID_QUERY : code,
+                status, e.getMessage());
     }
 
     private RecordQuery.FilterNode convert(FilterNode node) {

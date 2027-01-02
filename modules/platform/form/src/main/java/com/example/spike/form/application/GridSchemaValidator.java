@@ -87,7 +87,10 @@ final class GridSchemaValidator {
                         "Trường " + label(field)
                                 + " là trường tính toán, không sửa trực tiếp được",
                         scope));
-            } else if (field.masked()) {
+            } else if (field.masked() && !isEchoMask(data.get(changed))) {
+                // QA Q2 vong 4: echo "***" la giu nguyen gia tri dang
+                // luu (preserve o instance service), gia tri khac ke
+                // ca null/0 la blind-write bi chan.
                 errors.add(new Issue(rowIndex, rowId, changed, "error",
                         "type",
                         "Trường " + label(field)
@@ -109,6 +112,11 @@ final class GridSchemaValidator {
         });
         for (GridDataQuery.Field field : schema.fields()) {
             JsonNode value = data.get(field.field());
+            if (field.masked() && isEchoMask(value)) {
+                // Echo "***": khong validate kieu/enum/range tren
+                // gia tri mask, ban luu duoc preserve khi ghi.
+                continue;
+            }
             boolean missing = value == null || value.isNull()
                     || value.isString() && value.asString().isBlank();
             if (missing) {
@@ -138,6 +146,11 @@ final class GridSchemaValidator {
             }
             validateRange(field, value, rowIndex, rowId, scope);
         }
+    }
+
+    private boolean isEchoMask(JsonNode value) {
+        return value != null && value.isString()
+                && "***".equals(value.asString());
     }
 
     private String label(GridDataQuery.Field field) {
