@@ -76,6 +76,23 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                         || p.equals("/scim/v2")
                         || p.startsWith("/scim/v2/"))
                 .map(RbacEnforceInterceptor::normalizePath)
+                // Q1-fix (QA2 minor): "/api/" normalises to "/api",
+                // which would own-gate every unknown /api/** and
+                // silently disable the fail-closed registry. A
+                // prefix must name at least one segment under /api.
+                .filter(p -> {
+                    boolean ok = !p.equals("/api");
+                    if (!ok) {
+                        System.getLogger(
+                                RbacEnforceInterceptor.class.getName())
+                                .log(System.Logger.Level.ERROR,
+                                        "spike.rbac.own-gate-prefixes"
+                                                + " entry normalises to"
+                                                + " /api and is rejected"
+                                                + " (too broad)");
+                    }
+                    return ok;
+                })
                 .toList();
     }
 

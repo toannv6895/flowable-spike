@@ -650,6 +650,24 @@ class RbacEnforceInterceptorTest {
     }
 
     @Test
+    void ownGatePrefixNormalisingToApiIsRejected()
+            throws Exception {
+        // QA2 minor: "/api/" normalises to "/api" and would
+        // own-gate every unknown /api/**, disabling fail-closed.
+        interceptor.setExtraOwnGatePrefixes("/api/");
+        assertThat(call("GET", "/api/unknown-thing", "u-none",
+                "users").passed()).isFalse();
+        assertThat(call("GET", "/api/unknown-thing", "u-none",
+                "users").status()).isEqualTo(404);
+        // A named segment prefix still works as declared.
+        interceptor.setExtraOwnGatePrefixes("/api/test-rse");
+        assertThat(call("GET", "/api/test-rse/x", "u-none",
+                "users").passed()).isTrue();
+        assertThat(call("GET", "/api/unknown-thing", "u-none",
+                "users").passed()).isFalse();
+    }
+
+    @Test
     void prefixVariantsCannotBypassRouting() throws Exception {
         // Variants of a routed prefix must still hit the hub gate
         // (403 for a caller without hub access), never fall through.

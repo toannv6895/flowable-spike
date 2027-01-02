@@ -227,6 +227,20 @@ public class WorkInstanceService {
         };
         boolean noPolicyKeys = !abacResources.hasAnyPolicyKeys(tenant,
                 "cmmn");
+        // Q1-fix (QA1 major): gate once per list request before
+        // the fast path (warn logs + counts once, enforce returns
+        // an empty list, same contract as per-row filtering).
+        Boolean[] noPolicyMemo = new Boolean[1];
+        java.util.function.Supplier<Boolean> noPolicyOk = () -> {
+            if (noPolicyMemo[0] == null) {
+                noPolicyMemo[0] = securityPolicies.noPolicyAllows(
+                        tenant, userId, "case.view");
+            }
+            return noPolicyMemo[0];
+        };
+        if (noPolicyKeys && !noPolicyOk.get()) {
+            return emptyCompletedView(size);
+        }
         if (noPolicyKeys && size > 0) {
             long total = 0;
             List<org.flowable.cmmn.api.history.HistoricCaseInstance>
@@ -280,8 +294,7 @@ public class WorkInstanceService {
             java.util.Set<String> keys = abacResources
                     .policyKeysForDefinition(tenant, "cmmn",
                             instance.getCaseDefinitionKey());
-            if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
-                    tenant, userId, "case.view")) {
+            if (keys.isEmpty() && !noPolicyOk.get()) {
                 continue;
             }
             if (!keys.isEmpty() && !securityPolicies.allowsPermission(
@@ -452,31 +465,100 @@ public class WorkInstanceService {
         Map<String, Object> cases = completedCaseInstances(tenantId,
                 userId, groups, 0, limit, query, null);
         String tenant = effectiveTenant(tenantId);
+        java.util.Set<String> effective = effectiveGroups(tenant,
+                userId, groups);
         String needle = needle(query);
         Map<String, String> definitionNames = new HashMap<>();
         List<Map<String, Object>> processItems = new java.util.ArrayList<>();
         long processTotal = 0;
-        for (boolean without : tenantVariants(tenant)) {
-            var q = historyService.createHistoricProcessInstanceQuery()
-                    .finished();
-            if (without) {
-                q.processInstanceWithoutTenantId();
+        // Q1-fix (same root cause as QA1 major, found by rescan):
+        // the completed-process half had no ABAC filtering at
+        // all, so rows and the completed chip total leaked in
+        // enforce mode. No policy keys -> gate once per request;
+        // policy keys -> per-row evaluation like completed cases.
+        boolean noPolicyKeys = !abacResources.hasAnyPolicyKeys(tenant,
+                "bpmn");
+        Boolean[] noPolicyMemo = new Boolean[1];
+        java.util.function.Supplier<Boolean> noPolicyOk = () -> {
+            if (noPolicyMemo[0] == null) {
+                noPolicyMemo[0] = securityPolicies.noPolicyAllows(
+                        tenant, userId, "process.view");
+            }
+            return noPolicyMemo[0];
+        };
+        if (!noPolicyKeys || noPolicyOk.get()) {
+            java.util.Map<String, org.flowable.engine.history
+                    .HistoricProcessInstance> byId =
+                    new LinkedHashMap<>();
+            for (boolean without : tenantVariants(tenant)) {
+                var q = historyService
+                        .createHistoricProcessInstanceQuery().finished();
+                if (without) {
+                    q.processInstanceWithoutTenantId();
+                } else {
+                    q.processInstanceTenantId(tenant);
+                }
+                if (needle != null) {
+                    String like = WorkTaskService.likePattern(needle);
+                    q.or().processInstanceNameLikeIgnoreCase(like)
+                            .processInstanceBusinessKeyLikeIgnoreCase(like)
+                            .processDefinitionKeyLikeIgnoreCase(like)
+                            .processDefinitionNameLikeIgnoreCase(like)
+                            .startedBy(query.trim()).endOr();
+                }
+                if (noPolicyKeys) {
+                    processTotal += q.count();
+                    q.orderByProcessInstanceEndTime().desc()
+                            .listPage(0, Math.max(limit, 1))
+                            .forEach(i -> byId.putIfAbsent(i.getId(), i));
+                } else {
+                    q.orderByProcessInstanceEndTime().desc().list()
+                            .forEach(i -> byId.putIfAbsent(i.getId(), i));
+                }
+            }
+            List<org.flowable.engine.history.HistoricProcessInstance>
+                    historic = new java.util.ArrayList<>(byId.values());
+            historic.sort(Comparator.comparing(
+                    org.flowable.engine.history
+                            .HistoricProcessInstance::getEndTime,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+            if (noPolicyKeys) {
+                historic.stream().limit(Math.max(limit, 1)).forEach(
+                        i -> processItems.add(completedProcessItem(i,
+                                definitionNames)));
             } else {
-                q.processInstanceTenantId(tenant);
+                Map<String, java.util.Set<String>> variableKeys =
+                        abacResources.historicVariablePolicyKeysByOwner();
+                Map<String, java.util.Set<String>> definitionKeys =
+                        new HashMap<>();
+                for (var instance : historic) {
+                    java.util.Set<String> keys =
+                            new java.util.LinkedHashSet<>(
+                                    definitionKeys.computeIfAbsent(
+                                            instance
+                                                    .getProcessDefinitionKey(),
+                                            k -> abacResources
+                                                    .policyKeysForDefinition(
+                                                            tenant, "bpmn",
+                                                            k)));
+                    keys.addAll(variableKeys.getOrDefault(
+                            instance.getId(), java.util.Set.of()));
+                    if (keys.isEmpty() && !noPolicyOk.get()) {
+                        continue;
+                    }
+                    if (!keys.isEmpty()
+                            && !securityPolicies.allowsPermission(tenant,
+                                    userId, effective, keys,
+                                    "process.view", null)) {
+                        continue;
+                    }
+                    processTotal++;
+                    if (processItems.size() < Math.max(limit, 1)) {
+                        processItems.add(completedProcessItem(instance,
+                                definitionNames));
+                    }
+                }
             }
-            if (needle != null) {
-                String like = WorkTaskService.likePattern(needle);
-                q.or().processInstanceNameLikeIgnoreCase(like)
-                        .processInstanceBusinessKeyLikeIgnoreCase(like)
-                        .processDefinitionKeyLikeIgnoreCase(like)
-                        .processDefinitionNameLikeIgnoreCase(like)
-                        .startedBy(query.trim()).endOr();
-            }
-            processTotal += q.count();
-            q.orderByProcessInstanceEndTime().desc()
-                    .listPage(0, Math.max(limit, 1))
-                    .forEach(i -> processItems.add(
-                            completedProcessItem(i, definitionNames)));
         }
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = new java.util.ArrayList<>(
@@ -624,13 +706,39 @@ public class WorkInstanceService {
         // totals all happen in engine queries (listPage/count)
         // instead of loading the tenant. SLA filter/sort and
         // ABAC policy keys keep the exact in-memory path below.
+        // Q1-fix (QA1 major): gate once per list request (per
+        // included kind) before the fast path; enforce returns
+        // an empty list, warn logs + counts once per kind. The
+        // memos keep the counter per-request on the slow path.
+        boolean noPolicyKeys = !abacResources.hasAnyPolicyKeys(tenant,
+                "bpmn", "cmmn");
+        Boolean[] noPolicyMemoProcess = new Boolean[1];
+        java.util.function.Supplier<Boolean> noPolicyOkProcess = () -> {
+            if (noPolicyMemoProcess[0] == null) {
+                noPolicyMemoProcess[0] = securityPolicies
+                        .noPolicyAllows(tenant, userId, "process.view");
+            }
+            return noPolicyMemoProcess[0];
+        };
+        Boolean[] noPolicyMemoCase = new Boolean[1];
+        java.util.function.Supplier<Boolean> noPolicyOkCase = () -> {
+            if (noPolicyMemoCase[0] == null) {
+                noPolicyMemoCase[0] = securityPolicies.noPolicyAllows(
+                        tenant, userId, "case.view");
+            }
+            return noPolicyMemoCase[0];
+        };
+        if (noPolicyKeys
+                && ((includeProcess && !noPolicyOkProcess.get())
+                        || (includeCase && !noPolicyOkCase.get()))) {
+            return emptyInstancesView(size);
+        }
         if (size > 0 && !slaActive
                 && (sort == null || sort.isBlank()
                         || "default".equals(sort)
                         || "newest".equals(sort)
                         || "oldest".equals(sort))
-                && !abacResources.hasAnyPolicyKeys(tenant,
-                        "bpmn", "cmmn")) {
+                && noPolicyKeys) {
             return instancesEnginePaged(tenant, userId, start, size,
                     !"oldest".equals(sort), mineOnly, mineScopes,
                     includeProcess, includeCase, definitionNames,
@@ -664,8 +772,7 @@ public class WorkInstanceService {
                                 i.getProcessDefinitionKey()));
                 keys.addAll(variableKeys.getOrDefault(i.getId(),
                         java.util.Set.of()));
-                if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
-                        tenant, userId, "process.view")) {
+                if (keys.isEmpty() && !noPolicyOkProcess.get()) {
                     continue;
                 }
                 if (!keys.isEmpty()) {
@@ -691,8 +798,7 @@ public class WorkInstanceService {
                                 i.getCaseDefinitionKey()));
                 keys.addAll(variableKeys.getOrDefault(i.getId(),
                         java.util.Set.of()));
-                if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
-                        tenant, userId, "case.view")) {
+                if (keys.isEmpty() && !noPolicyOkCase.get()) {
                     continue;
                 }
                 if (!keys.isEmpty()) {
@@ -824,6 +930,33 @@ public class WorkInstanceService {
         return view;
     }
 
+
+    /** Enforce-mode no-policy list contract: empty, counts zero. */
+    private Map<String, Object> emptyInstancesView(int size) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("case", 0);
+        counts.put("process", 0);
+        Map<String, Integer> filterCounts = new LinkedHashMap<>();
+        filterCounts.put("mine", 0);
+        filterCounts.put("open", 0);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", new java.util.ArrayList<>());
+        view.put("total", 0);
+        view.put("start", 0);
+        view.put("size", size <= 0 ? 0 : size);
+        view.put("counts", counts);
+        view.put("filterCounts", filterCounts);
+        return view;
+    }
+
+    private Map<String, Object> emptyCompletedView(int size) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", new java.util.ArrayList<>());
+        view.put("total", 0);
+        view.put("start", 0);
+        view.put("size", size <= 0 ? 0 : size);
+        return view;
+    }
 
     /** Engine-paged Work inbox; see fast-path conditions above. */
     private Map<String, Object> instancesEnginePaged(String tenant,

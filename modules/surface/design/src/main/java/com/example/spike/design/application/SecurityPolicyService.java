@@ -140,8 +140,20 @@ public class SecurityPolicyService {
         this.abacEvaluator = abacEvaluator;
         this.audit = audit;
         this.references = references;
-        this.noPolicyEnforce = "enforce".equalsIgnoreCase(
-                noPolicyMode == null ? "" : noPolicyMode.trim());
+        String mode = noPolicyMode == null ? ""
+                : noPolicyMode.trim().toLowerCase(java.util.Locale.ROOT);
+        if (mode.isEmpty()) {
+            mode = "warn";
+        }
+        // Q1-fix (QA2 minor): an unrecognised mode (e.g. a typo
+        // like "enforced") must fail startup, never silently fall
+        // back to warn while the operator believes enforce is on.
+        if (!mode.equals("warn") && !mode.equals("enforce")) {
+            throw new IllegalStateException(
+                    "spike.abac.no-policy.mode must be 'warn' or "
+                            + "'enforce', got '" + noPolicyMode + "'");
+        }
+        this.noPolicyEnforce = mode.equals("enforce");
     }
 
     /**
@@ -160,7 +172,14 @@ public class SecurityPolicyService {
         return !noPolicyEnforce;
     }
 
-    /** Would-deny counter (metric/log inventory for Q1). */
+    /**
+     * Would-deny counter (Q1): one increment per no-policy
+     * decision. List endpoints gate once per request (per kind),
+     * detail/entry calls once per call, so the count tracks
+     * requests/decisions, not rows. Exposed as the Prometheus
+     * counter {@code abac_no_policy_would_deny} (ObservabilityConfig)
+     * and in every {@code abac.no-policy} log line.
+     */
     public long noPolicyWouldDenyCount() {
         return noPolicyWouldDeny.get();
     }

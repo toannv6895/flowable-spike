@@ -1,6 +1,7 @@
 package com.example.spike;
 
 import com.example.spike.audit.application.AuditFailureMonitor;
+import com.example.spike.design.application.SecurityPolicyService;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
@@ -41,6 +42,19 @@ public class ObservabilityConfig {
                         AuditFailureMonitor::failures)
                 .description("Failed audit writes (fail-open, "
                         + "never silent; alert AuditWriteFailures)")
+                .register(registry);
+    }
+
+    /** Q1: ABAC no-policy would-deny decisions as a counter. */
+    @Bean
+    MeterBinder abacNoPolicyMeterBinder(
+            SecurityPolicyService securityPolicies) {
+        return (MeterRegistry registry) -> FunctionCounter
+                .builder("abac_no_policy_would_deny", securityPolicies,
+                        SecurityPolicyService::noPolicyWouldDenyCount)
+                .description("ABAC no-policy would-deny decisions "
+                        + "(warn inventory / enforce denials; list "
+                        + "endpoints count once per request)")
                 .register(registry);
     }
 

@@ -91,6 +91,22 @@ class Q1AbacNoPolicyTest {
     }
 
     @Test
+    void invalidModeFailsFastInsteadOfSilentWarn() {
+        // QA2 minor: a typo like "enforced" must not silently warn.
+        assertThatThrownBy(() -> service("enforced"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("warn")
+                .hasMessageContaining("enforce");
+        assertThatThrownBy(() -> service("off"))
+                .isInstanceOf(IllegalStateException.class);
+        // Case/whitespace variants of the real values still work.
+        assertThat(service(" ENFORCE ").noPolicyAllows("tenant-a",
+                "alice", "read")).isFalse();
+        assertThat(service("").noPolicyAllows("tenant-a", "alice",
+                "read")).isTrue();
+    }
+
+    @Test
     void defaultConstructorIsWarn() {
         DesignSecurityPolicyRepository policies =
                 mock(DesignSecurityPolicyRepository.class);

@@ -284,6 +284,26 @@ public class WorkTaskService {
         // (status computed from the SLA tables, not engine columns)
         // and tenants carrying ABAC policy keys (per-row policy
         // evaluation) keep the exact in-memory path below.
+        // Q1-fix (QA1 major): a tenant with no ABAC policy keys
+        // must still pass the no-policy gate once per list request
+        // before any engine-paged fast path (warn logs + counts
+        // once, enforce returns an empty list — the same contract
+        // as per-row filtering below and the queue gate; detail
+        // stays 403). The memo also keeps the would-deny counter
+        // per-request, not per-row, on the in-memory path.
+        boolean noPolicyKeys = !abacResources.hasAnyPolicyKeys(tenant,
+                "bpmn", "cmmn");
+        Boolean[] noPolicyMemo = new Boolean[1];
+        java.util.function.Supplier<Boolean> noPolicyOk = () -> {
+            if (noPolicyMemo[0] == null) {
+                noPolicyMemo[0] = securityPolicies.noPolicyAllows(
+                        tenant, userId, "task.view");
+            }
+            return noPolicyMemo[0];
+        };
+        if (noPolicyKeys && !noPolicyOk.get()) {
+            return emptyTasksView(wanted, size);
+        }
         boolean slaWanted = slaFilter != null && !slaFilter.isBlank()
                 && !"all".equals(slaFilter);
         if (size > 0 && !slaWanted
@@ -292,8 +312,7 @@ public class WorkTaskService {
                         || "newest".equals(sort)
                         || "oldest".equals(sort)
                         || "name".equals(sort))
-                && !abacResources.hasAnyPolicyKeys(tenant,
-                        "bpmn", "cmmn")) {
+                && noPolicyKeys) {
             return tasksEnginePaged(tenant, wanted, userId,
                     userGroups, start, size,
                     sort == null || sort.isBlank() ? "default" : sort,
@@ -319,8 +338,7 @@ public class WorkTaskService {
                     && !assignee.equals(task.getAssignee())) continue;
             Set<String> keys = policyKeysOf(tenant, task, variableKeys,
                     definitionKeys);
-            if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
-                    tenant, userId, "task.view")) {
+            if (keys.isEmpty() && !noPolicyOk.get()) {
                 continue;
             }
             if (!keys.isEmpty()) {
@@ -334,7 +352,7 @@ public class WorkTaskService {
             open.add(task);
         }
         List<HistoricTaskInstance> completed = historicCompleted(
-                tenant, userId, userGroups);
+                tenant, userId, userGroups, noPolicyOk);
         if (assignee != null && !assignee.isBlank()) {
             completed.removeIf(t -> !assignee.equals(t.getAssignee()));
         }
@@ -526,6 +544,27 @@ public class WorkTaskService {
 
 
     /** Engine-paged task inbox; see fast-path conditions above. */
+    /** Enforce-mode no-policy list contract: empty, counts zero. */
+    private Map<String, Object> emptyTasksView(String wanted,
+                                               int size) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("mine", 0);
+        counts.put("forMe", 0);
+        counts.put("unassigned", 0);
+        counts.put("open", 0);
+        counts.put("completed", 0);
+        counts.put("all", 0);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", new ArrayList<>());
+        view.put("total", 0);
+        view.put("start", 0);
+        view.put("size", size <= 0 ? 0 : size);
+        view.put("counts", counts);
+        view.put("totalCounts", counts);
+        view.put("filter", wanted);
+        return view;
+    }
+
     private Map<String, Object> tasksEnginePaged(String tenant,
             String wanted, String userId, Set<String> userGroups,
             int start, int size, String sort, String needle,
@@ -958,7 +997,10 @@ public class WorkTaskService {
      */
     private List<HistoricTaskInstance> historicCompleted(String tenant,
                                                          String userId,
-                                                         Set<String> groups) {
+                                                         Set<String> groups,
+                                                         java.util.function
+                                                                 .Supplier<Boolean>
+                                                                 noPolicyOk) {
         List<HistoricTaskInstance> completed = new ArrayList<>();
         Map<String, HistoricTaskInstance> byId = new LinkedHashMap<>();
         var query = historyService.createHistoricTaskInstanceQuery()
@@ -996,8 +1038,7 @@ public class WorkTaskService {
                 keys.addAll(variableKeys.getOrDefault(
                         task.getProcessInstanceId(), Set.of()));
             }
-            if (keys.isEmpty() && !securityPolicies.noPolicyAllows(
-                    tenant, userId, "task.view")) {
+            if (keys.isEmpty() && !noPolicyOk.get()) {
                 continue;
             }
             if (!keys.isEmpty()) {
@@ -1283,7 +1324,8 @@ public class WorkTaskService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("minUrgency", threshold);
         view.put("queue", queueName);
-        view.put("considered", open.size());
+        // Enforce no-policy: do not leak even the considered count.
+        view.put("considered", noPolicyOk ? open.size() : 0);
         view.put("eligible", eligible.size());
         view.put("belowThreshold", belowThreshold);
         if (eligible.isEmpty()) {
